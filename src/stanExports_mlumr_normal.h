@@ -13,353 +13,353 @@ namespace model_mlumr_normal_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 946> locations_array__ =
+static constexpr std::array<const char*, 449> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_normal', line 1109, column 2 to column 51)",
-  " (in 'mlumr_normal', line 1110, column 2 to column 22)",
-  " (in 'mlumr_normal', line 1114, column 2 to column 28)",
-  " (in 'mlumr_normal', line 1115, column 2 to column 45)",
-  " (in 'mlumr_normal', line 1116, column 2 to column 36)",
-  " (in 'mlumr_normal', line 1117, column 2 to column 39)",
-  " (in 'mlumr_normal', line 1122, column 2 to column 21)",
-  " (in 'mlumr_normal', line 1123, column 2 to column 18)",
-  " (in 'mlumr_normal', line 1124, column 2 to column 36)",
-  " (in 'mlumr_normal', line 1126, column 2 to column 26)",
-  " (in 'mlumr_normal', line 1208, column 2 to column 25)",
-  " (in 'mlumr_normal', line 1212, column 2 to column 28)",
-  " (in 'mlumr_normal', line 1213, column 2 to column 33)",
-  " (in 'mlumr_normal', line 1215, column 2 to column 42)",
-  " (in 'mlumr_normal', line 1218, column 2 to column 28)",
-  " (in 'mlumr_normal', line 1219, column 2 to column 33)",
-  " (in 'mlumr_normal', line 1281, column 2 to column 42)",
-  " (in 'mlumr_normal', line 1332, column 2 to column 34)",
-  " (in 'mlumr_normal', line 1137, column 6 to column 27)",
-  " (in 'mlumr_normal', line 1135, column 6 to column 35)",
-  " (in 'mlumr_normal', line 1134, column 4 to line 1137, column 27)",
-  " (in 'mlumr_normal', line 1138, column 4 to column 36)",
-  " (in 'mlumr_normal', line 1132, column 9 to line 1139, column 3)",
-  " (in 'mlumr_normal', line 1128, column 11 to column 13)",
-  " (in 'mlumr_normal', line 1128, column 4 to line 1129, column 71)",
-  " (in 'mlumr_normal', line 1130, column 4 to column 39)",
-  " (in 'mlumr_normal', line 1131, column 4 to column 30)",
-  " (in 'mlumr_normal', line 1127, column 20 to line 1132, column 3)",
-  " (in 'mlumr_normal', line 1127, column 2 to line 1139, column 3)",
-  " (in 'mlumr_normal', line 1140, column 2 to column 27)",
-  " (in 'mlumr_normal', line 1141, column 2 to column 66)",
-  " (in 'mlumr_normal', line 1221, column 11 to column 16)",
-  " (in 'mlumr_normal', line 1221, column 4 to column 43)",
-  " (in 'mlumr_normal', line 1223, column 11 to column 16)",
-  " (in 'mlumr_normal', line 1223, column 4 to column 46)",
-  " (in 'mlumr_normal', line 1227, column 11 to column 21)",
-  " (in 'mlumr_normal', line 1227, column 4 to column 29)",
-  " (in 'mlumr_normal', line 1229, column 13 to column 18)",
-  " (in 'mlumr_normal', line 1229, column 6 to column 51)",
-  " (in 'mlumr_normal', line 1230, column 6 to line 1231, column 52)",
-  " (in 'mlumr_normal', line 1228, column 28 to line 1232, column 5)",
-  " (in 'mlumr_normal', line 1228, column 4 to line 1232, column 5)",
-  " (in 'mlumr_normal', line 1243, column 14 to column 26)",
-  " (in 'mlumr_normal', line 1243, column 8 to column 69)",
-  " (in 'mlumr_normal', line 1244, column 15 to column 27)",
-  " (in 'mlumr_normal', line 1244, column 8 to column 56)",
-  " (in 'mlumr_normal', line 1245, column 8 to line 1247, column 60)",
-  " (in 'mlumr_normal', line 1238, column 13 to line 1248, column 7)",
-  " (in 'mlumr_normal', line 1235, column 14 to column 26)",
-  " (in 'mlumr_normal', line 1235, column 8 to column 69)",
-  " (in 'mlumr_normal', line 1236, column 8 to line 1237, column 71)",
-  " (in 'mlumr_normal', line 1234, column 28 to line 1238, column 7)",
-  " (in 'mlumr_normal', line 1234, column 6 to line 1248, column 7)",
-  " (in 'mlumr_normal', line 1249, column 6 to column 73)",
-  " (in 'mlumr_normal', line 1233, column 23 to line 1250, column 5)",
-  " (in 'mlumr_normal', line 1233, column 4 to line 1250, column 5)",
-  " (in 'mlumr_normal', line 1220, column 20 to line 1251, column 3)",
-  " (in 'mlumr_normal', line 1220, column 2 to line 1251, column 3)",
-  " (in 'mlumr_normal', line 1253, column 4 to column 25)",
-  " (in 'mlumr_normal', line 1254, column 4 to column 26)",
-  " (in 'mlumr_normal', line 1255, column 4 to column 26)",
-  " (in 'mlumr_normal', line 1256, column 4 to line 1257, column 78)",
-  " (in 'mlumr_normal', line 1252, column 24 to line 1258, column 3)",
-  " (in 'mlumr_normal', line 1252, column 2 to line 1258, column 3)",
-  " (in 'mlumr_normal', line 1260, column 4 to column 62)",
-  " (in 'mlumr_normal', line 1259, column 2 to line 1260, column 62)",
-  " (in 'mlumr_normal', line 1263, column 4 to line 1265, column 40)",
-  " (in 'mlumr_normal', line 1262, column 2 to line 1265, column 40)",
-  " (in 'mlumr_normal', line 1267, column 11 to column 16)",
-  " (in 'mlumr_normal', line 1267, column 4 to line 1268, column 74)",
-  " (in 'mlumr_normal', line 1277, column 6 to column 61)",
-  " (in 'mlumr_normal', line 1278, column 6 to column 69)",
-  " (in 'mlumr_normal', line 1276, column 11 to line 1279, column 5)",
-  " (in 'mlumr_normal', line 1274, column 6 to column 47)",
-  " (in 'mlumr_normal', line 1275, column 6 to column 72)",
-  " (in 'mlumr_normal', line 1273, column 26 to line 1276, column 5)",
-  " (in 'mlumr_normal', line 1273, column 11 to line 1279, column 5)",
-  " (in 'mlumr_normal', line 1270, column 6 to column 74)",
-  " (in 'mlumr_normal', line 1271, column 6 to line 1272, column 46)",
-  " (in 'mlumr_normal', line 1269, column 25 to line 1273, column 5)",
-  " (in 'mlumr_normal', line 1269, column 4 to line 1279, column 5)",
-  " (in 'mlumr_normal', line 1266, column 26 to line 1280, column 3)",
-  " (in 'mlumr_normal', line 1266, column 2 to line 1280, column 3)",
-  " (in 'mlumr_normal', line 1291, column 4 to column 14)",
-  " (in 'mlumr_normal', line 1292, column 4 to column 24)",
-  " (in 'mlumr_normal', line 1311, column 8 to line 1314, column 64)",
-  " (in 'mlumr_normal', line 1310, column 6 to line 1314, column 64)",
-  " (in 'mlumr_normal', line 1309, column 11 to line 1315, column 5)",
-  " (in 'mlumr_normal', line 1294, column 6 to line 1297, column 61)",
-  " (in 'mlumr_normal', line 1299, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1300, column 8 to line 1303, column 73)",
-  " (in 'mlumr_normal', line 1298, column 21 to line 1304, column 7)",
-  " (in 'mlumr_normal', line 1298, column 6 to line 1304, column 7)",
-  " (in 'mlumr_normal', line 1305, column 6 to column 13)",
-  " (in 'mlumr_normal', line 1306, column 6 to line 1308, column 54)",
-  " (in 'mlumr_normal', line 1293, column 22 to line 1309, column 5)",
-  " (in 'mlumr_normal', line 1293, column 4 to line 1315, column 5)",
-  " (in 'mlumr_normal', line 1317, column 6 to column 13)",
-  " (in 'mlumr_normal', line 1318, column 6 to column 26)",
-  " (in 'mlumr_normal', line 1320, column 14 to column 22)",
-  " (in 'mlumr_normal', line 1320, column 8 to column 57)",
-  " (in 'mlumr_normal', line 1321, column 8 to line 1325, column 63)",
-  " (in 'mlumr_normal', line 1319, column 27 to line 1326, column 7)",
-  " (in 'mlumr_normal', line 1319, column 6 to line 1326, column 7)",
-  " (in 'mlumr_normal', line 1316, column 19 to line 1327, column 5)",
-  " (in 'mlumr_normal', line 1316, column 4 to line 1327, column 5)",
-  " (in 'mlumr_normal', line 1290, column 2 to line 1328, column 3)",
-  " (in 'mlumr_normal', line 1329, column 2 to line 1331, column 56)",
-  " (in 'mlumr_normal', line 1157, column 6 to line 1158, column 75)",
-  " (in 'mlumr_normal', line 1156, column 4 to line 1158, column 75)",
-  " (in 'mlumr_normal', line 1155, column 9 to line 1159, column 3)",
-  " (in 'mlumr_normal', line 1146, column 4 to line 1148, column 51)",
-  " (in 'mlumr_normal', line 1149, column 4 to line 1151, column 61)",
-  " (in 'mlumr_normal', line 1152, column 4 to line 1153, column 60)",
-  " (in 'mlumr_normal', line 1154, column 4 to column 36)",
-  " (in 'mlumr_normal', line 1145, column 20 to line 1155, column 3)",
-  " (in 'mlumr_normal', line 1145, column 2 to line 1159, column 3)",
-  " (in 'mlumr_normal', line 1169, column 12 to column 20)",
-  " (in 'mlumr_normal', line 1169, column 6 to column 55)",
-  " (in 'mlumr_normal', line 1170, column 6 to line 1172, column 52)",
-  " (in 'mlumr_normal', line 1168, column 11 to line 1173, column 5)",
-  " (in 'mlumr_normal', line 1165, column 6 to line 1167, column 52)",
-  " (in 'mlumr_normal', line 1164, column 27 to line 1168, column 5)",
-  " (in 'mlumr_normal', line 1164, column 4 to line 1173, column 5)",
-  " (in 'mlumr_normal', line 1163, column 23 to line 1174, column 3)",
-  " (in 'mlumr_normal', line 1163, column 2 to line 1174, column 3)",
-  " (in 'mlumr_normal', line 1176, column 2 to line 1177, column 62)",
-  " (in 'mlumr_normal', line 1188, column 4 to column 42)",
-  " (in 'mlumr_normal', line 1187, column 9 to line 1189, column 3)",
-  " (in 'mlumr_normal', line 1186, column 6 to column 71)",
-  " (in 'mlumr_normal', line 1184, column 6 to column 71)",
-  " (in 'mlumr_normal', line 1183, column 9 to line 1186, column 71)",
-  " (in 'mlumr_normal', line 1182, column 6 to column 39)",
-  " (in 'mlumr_normal', line 1181, column 4 to line 1186, column 71)",
-  " (in 'mlumr_normal', line 1180, column 17 to line 1187, column 3)",
-  " (in 'mlumr_normal', line 1180, column 2 to line 1189, column 3)",
-  " (in 'mlumr_normal', line 1202, column 4 to column 66)",
-  " (in 'mlumr_normal', line 1201, column 9 to line 1203, column 3)",
-  " (in 'mlumr_normal', line 1199, column 4 to line 1200, column 25)",
-  " (in 'mlumr_normal', line 1198, column 27 to line 1201, column 3)",
-  " (in 'mlumr_normal', line 1198, column 9 to line 1203, column 3)",
-  " (in 'mlumr_normal', line 1194, column 11 to column 32)",
-  " (in 'mlumr_normal', line 1194, column 4 to column 41)",
-  " (in 'mlumr_normal', line 1195, column 22 to column 58)",
-  " (in 'mlumr_normal', line 1195, column 4 to column 58)",
-  " (in 'mlumr_normal', line 1196, column 4 to line 1197, column 67)",
-  " (in 'mlumr_normal', line 1192, column 16 to line 1198, column 3)",
-  " (in 'mlumr_normal', line 1192, column 2 to line 1203, column 3)",
-  " (in 'mlumr_normal', line 892, column 2 to column 21)",
-  " (in 'mlumr_normal', line 893, column 9 to column 14)",
-  " (in 'mlumr_normal', line 893, column 2 to column 22)",
-  " (in 'mlumr_normal', line 894, column 2 to column 21)",
-  " (in 'mlumr_normal', line 895, column 9 to column 14)",
-  " (in 'mlumr_normal', line 895, column 16 to column 21)",
-  " (in 'mlumr_normal', line 895, column 2 to column 29)",
-  " (in 'mlumr_normal', line 898, column 2 to column 26)",
-  " (in 'mlumr_normal', line 899, column 8 to column 18)",
-  " (in 'mlumr_normal', line 899, column 2 to column 31)",
-  " (in 'mlumr_normal', line 902, column 8 to column 18)",
-  " (in 'mlumr_normal', line 902, column 2 to column 45)",
-  " (in 'mlumr_normal', line 907, column 18 to column 28)",
-  " (in 'mlumr_normal', line 907, column 2 to column 41)",
-  " (in 'mlumr_normal', line 909, column 2 to column 21)",
-  " (in 'mlumr_normal', line 910, column 8 to column 18)",
-  " (in 'mlumr_normal', line 910, column 27 to column 32)",
-  " (in 'mlumr_normal', line 910, column 34 to column 39)",
-  " (in 'mlumr_normal', line 910, column 2 to column 47)",
-  " (in 'mlumr_normal', line 914, column 2 to column 32)",
-  " (in 'mlumr_normal', line 915, column 8 to column 33)",
-  " (in 'mlumr_normal', line 915, column 2 to column 67)",
-  " (in 'mlumr_normal', line 916, column 8 to column 33)",
-  " (in 'mlumr_normal', line 916, column 35 to column 40)",
-  " (in 'mlumr_normal', line 916, column 2 to column 61)",
-  " (in 'mlumr_normal', line 923, column 2 to column 20)",
-  " (in 'mlumr_normal', line 924, column 2 to column 23)",
-  " (in 'mlumr_normal', line 925, column 8 to column 12)",
-  " (in 'mlumr_normal', line 925, column 2 to column 53)",
-  " (in 'mlumr_normal', line 926, column 8 to column 13)",
-  " (in 'mlumr_normal', line 926, column 2 to column 46)",
-  " (in 'mlumr_normal', line 927, column 8 to column 18)",
-  " (in 'mlumr_normal', line 927, column 2 to column 51)",
-  " (in 'mlumr_normal', line 933, column 2 to column 26)",
-  " (in 'mlumr_normal', line 934, column 2 to column 18)",
-  " (in 'mlumr_normal', line 935, column 9 to column 14)",
-  " (in 'mlumr_normal', line 935, column 16 to column 18)",
-  " (in 'mlumr_normal', line 935, column 2 to column 27)",
-  " (in 'mlumr_normal', line 936, column 8 to column 18)",
-  " (in 'mlumr_normal', line 936, column 27 to column 32)",
-  " (in 'mlumr_normal', line 936, column 34 to column 36)",
-  " (in 'mlumr_normal', line 936, column 2 to column 45)",
-  " (in 'mlumr_normal', line 937, column 9 to column 11)",
-  " (in 'mlumr_normal', line 937, column 13 to column 15)",
-  " (in 'mlumr_normal', line 937, column 2 to column 23)",
-  " (in 'mlumr_normal', line 944, column 2 to column 28)",
-  " (in 'mlumr_normal', line 945, column 2 to column 35)",
-  " (in 'mlumr_normal', line 946, column 2 to column 44)",
-  " (in 'mlumr_normal', line 947, column 2 to column 35)",
-  " (in 'mlumr_normal', line 948, column 8 to column 15)",
-  " (in 'mlumr_normal', line 948, column 24 to column 29)",
-  " (in 'mlumr_normal', line 948, column 2 to column 48)",
-  " (in 'mlumr_normal', line 949, column 8 to column 15)",
-  " (in 'mlumr_normal', line 949, column 33 to column 38)",
-  " (in 'mlumr_normal', line 949, column 2 to column 55)",
-  " (in 'mlumr_normal', line 950, column 8 to column 15)",
-  " (in 'mlumr_normal', line 950, column 2 to column 55)",
-  " (in 'mlumr_normal', line 951, column 8 to column 15)",
-  " (in 'mlumr_normal', line 951, column 2 to column 46)",
-  " (in 'mlumr_normal', line 958, column 2 to column 27)",
-  " (in 'mlumr_normal', line 959, column 8 to column 15)",
-  " (in 'mlumr_normal', line 959, column 17 to column 22)",
-  " (in 'mlumr_normal', line 959, column 2 to column 65)",
-  " (in 'mlumr_normal', line 969, column 2 to column 36)",
-  " (in 'mlumr_normal', line 970, column 2 to column 21)",
-  " (in 'mlumr_normal', line 971, column 8 to column 12)",
-  " (in 'mlumr_normal', line 971, column 2 to column 49)",
-  " (in 'mlumr_normal', line 972, column 2 to column 22)",
-  " (in 'mlumr_normal', line 973, column 2 to column 29)",
-  " (in 'mlumr_normal', line 974, column 2 to column 38)",
-  " (in 'mlumr_normal', line 975, column 2 to column 29)",
-  " (in 'mlumr_normal', line 976, column 2 to column 26)",
-  " (in 'mlumr_normal', line 977, column 2 to column 32)",
-  " (in 'mlumr_normal', line 978, column 2 to column 38)",
-  " (in 'mlumr_normal', line 979, column 2 to column 29)",
-  " (in 'mlumr_normal', line 991, column 0 to column 26)",
-  " (in 'mlumr_normal', line 992, column 0 to column 32)",
-  " (in 'mlumr_normal', line 993, column 0 to column 38)",
-  " (in 'mlumr_normal', line 994, column 0 to column 29)",
-  " (in 'mlumr_normal', line 995, column 2 to column 28)",
-  " (in 'mlumr_normal', line 1002, column 2 to column 21)",
-  " (in 'mlumr_normal', line 1003, column 8 to column 13)",
-  " (in 'mlumr_normal', line 1003, column 2 to column 48)",
-  " (in 'mlumr_normal', line 1004, column 8 to column 18)",
-  " (in 'mlumr_normal', line 1004, column 2 to column 53)",
-  " (in 'mlumr_normal', line 1008, column 2 to column 24)",
-  " (in 'mlumr_normal', line 1009, column 8 to column 16)",
-  " (in 'mlumr_normal', line 1009, column 2 to column 52)",
-  " (in 'mlumr_normal', line 1010, column 8 to column 16)",
-  " (in 'mlumr_normal', line 1010, column 2 to column 53)",
-  " (in 'mlumr_normal', line 1011, column 8 to column 16)",
-  " (in 'mlumr_normal', line 1011, column 2 to column 54)",
-  " (in 'mlumr_normal', line 1015, column 2 to column 23)",
-  " (in 'mlumr_normal', line 1016, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1016, column 2 to column 56)",
-  " (in 'mlumr_normal', line 1017, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1017, column 2 to column 54)",
-  " (in 'mlumr_normal', line 1025, column 2 to column 57)",
-  " (in 'mlumr_normal', line 1026, column 2 to column 41)",
-  " (in 'mlumr_normal', line 1028, column 2 to column 78)",
-  " (in 'mlumr_normal', line 1032, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1032, column 17 to column 22)",
-  " (in 'mlumr_normal', line 1032, column 2 to column 42)",
-  " (in 'mlumr_normal', line 1033, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1033, column 2 to column 51)",
-  " (in 'mlumr_normal', line 1034, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1034, column 17 to column 22)",
-  " (in 'mlumr_normal', line 1034, column 2 to column 67)",
-  " (in 'mlumr_normal', line 1037, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1037, column 2 to column 57)",
-  " (in 'mlumr_normal', line 1039, column 8 to column 13)",
-  " (in 'mlumr_normal', line 1039, column 2 to column 51)",
-  " (in 'mlumr_normal', line 1040, column 8 to column 13)",
-  " (in 'mlumr_normal', line 1040, column 2 to column 51)",
-  " (in 'mlumr_normal', line 1041, column 8 to column 13)",
-  " (in 'mlumr_normal', line 1041, column 15 to column 20)",
-  " (in 'mlumr_normal', line 1041, column 2 to column 66)",
-  " (in 'mlumr_normal', line 1044, column 8 to column 13)",
-  " (in 'mlumr_normal', line 1044, column 15 to column 28)",
-  " (in 'mlumr_normal', line 1044, column 2 to line 1045, column 72)",
-  " (in 'mlumr_normal', line 1048, column 4 to column 48)",
-  " (in 'mlumr_normal', line 1047, column 2 to line 1048, column 48)",
-  " (in 'mlumr_normal', line 1050, column 10 to column 21)",
-  " (in 'mlumr_normal', line 1050, column 4 to column 60)",
-  " (in 'mlumr_normal', line 1053, column 8 to column 53)",
-  " (in 'mlumr_normal', line 1055, column 10 to column 36)",
-  " (in 'mlumr_normal', line 1056, column 10 to column 24)",
-  " (in 'mlumr_normal', line 1057, column 10 to column 35)",
-  " (in 'mlumr_normal', line 1054, column 40 to line 1058, column 9)",
-  " (in 'mlumr_normal', line 1054, column 8 to line 1058, column 9)",
-  " (in 'mlumr_normal', line 1052, column 25 to line 1059, column 7)",
-  " (in 'mlumr_normal', line 1052, column 6 to line 1059, column 7)",
-  " (in 'mlumr_normal', line 1051, column 25 to line 1060, column 5)",
-  " (in 'mlumr_normal', line 1051, column 4 to line 1060, column 5)",
-  " (in 'mlumr_normal', line 1062, column 6 to column 69)",
-  " (in 'mlumr_normal', line 1061, column 4 to line 1062, column 69)",
-  " (in 'mlumr_normal', line 1064, column 6 to column 59)",
-  " (in 'mlumr_normal', line 1067, column 10 to column 29)",
-  " (in 'mlumr_normal', line 1066, column 8 to line 1067, column 29)",
-  " (in 'mlumr_normal', line 1065, column 25 to line 1068, column 7)",
-  " (in 'mlumr_normal', line 1065, column 6 to line 1068, column 7)",
-  " (in 'mlumr_normal', line 1063, column 25 to line 1069, column 5)",
-  " (in 'mlumr_normal', line 1063, column 4 to line 1069, column 5)",
-  " (in 'mlumr_normal', line 1049, column 2 to line 1070, column 3)",
-  " (in 'mlumr_normal', line 1077, column 10 to line 1078, column 74)",
-  " (in 'mlumr_normal', line 1076, column 8 to line 1078, column 74)",
-  " (in 'mlumr_normal', line 1075, column 24 to line 1079, column 7)",
-  " (in 'mlumr_normal', line 1075, column 6 to line 1079, column 7)",
-  " (in 'mlumr_normal', line 1074, column 20 to line 1080, column 5)",
-  " (in 'mlumr_normal', line 1074, column 4 to line 1080, column 5)",
-  " (in 'mlumr_normal', line 1073, column 26 to line 1081, column 3)",
-  " (in 'mlumr_normal', line 1073, column 2 to line 1081, column 3)",
-  " (in 'mlumr_normal', line 1083, column 45 to column 59)",
-  " (in 'mlumr_normal', line 1083, column 4 to column 59)",
-  " (in 'mlumr_normal', line 1084, column 29 to column 40)",
-  " (in 'mlumr_normal', line 1084, column 4 to column 40)",
-  " (in 'mlumr_normal', line 1086, column 6 to column 33)",
-  " (in 'mlumr_normal', line 1087, column 6 to column 56)",
-  " (in 'mlumr_normal', line 1085, column 24 to line 1088, column 5)",
-  " (in 'mlumr_normal', line 1085, column 4 to line 1088, column 5)",
-  " (in 'mlumr_normal', line 1082, column 21 to line 1089, column 3)",
-  " (in 'mlumr_normal', line 1082, column 2 to line 1089, column 3)",
-  " (in 'mlumr_normal', line 1092, column 6 to column 33)",
-  " (in 'mlumr_normal', line 1093, column 6 to column 56)",
-  " (in 'mlumr_normal', line 1091, column 24 to line 1094, column 5)",
-  " (in 'mlumr_normal', line 1091, column 4 to line 1094, column 5)",
-  " (in 'mlumr_normal', line 1090, column 29 to line 1095, column 3)",
-  " (in 'mlumr_normal', line 1090, column 2 to line 1095, column 3)",
-  " (in 'mlumr_normal', line 1098, column 6 to column 81)",
-  " (in 'mlumr_normal', line 1097, column 4 to line 1098, column 81)",
-  " (in 'mlumr_normal', line 1096, column 21 to line 1099, column 3)",
-  " (in 'mlumr_normal', line 1096, column 2 to line 1099, column 3)",
-  " (in 'mlumr_normal', line 1100, column 8 to column 18)",
-  " (in 'mlumr_normal', line 1100, column 2 to line 1101, column 63)",
-  " (in 'mlumr_normal', line 1102, column 8 to column 18)",
-  " (in 'mlumr_normal', line 1102, column 27 to column 32)",
-  " (in 'mlumr_normal', line 1102, column 2 to line 1103, column 64)",
-  " (in 'mlumr_normal', line 1109, column 9 to column 38)",
-  " (in 'mlumr_normal', line 1114, column 9 to column 21)",
-  " (in 'mlumr_normal', line 1115, column 9 to column 37)",
-  " (in 'mlumr_normal', line 1116, column 18 to column 30)",
-  " (in 'mlumr_normal', line 1117, column 9 to column 32)",
-  " (in 'mlumr_normal', line 1122, column 9 to column 11)",
-  " (in 'mlumr_normal', line 1123, column 9 to column 13)",
-  " (in 'mlumr_normal', line 1124, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1124, column 24 to column 29)",
-  " (in 'mlumr_normal', line 1126, column 9 to column 14)",
-  " (in 'mlumr_normal', line 1208, column 9 to column 17)",
-  " (in 'mlumr_normal', line 1212, column 9 to column 13)",
-  " (in 'mlumr_normal', line 1212, column 15 to column 20)",
-  " (in 'mlumr_normal', line 1213, column 9 to column 13)",
-  " (in 'mlumr_normal', line 1213, column 15 to column 20)",
-  " (in 'mlumr_normal', line 1215, column 8 to column 15)",
-  " (in 'mlumr_normal', line 1215, column 24 to column 29)",
-  " (in 'mlumr_normal', line 1218, column 9 to column 14)",
-  " (in 'mlumr_normal', line 1219, column 9 to column 19)",
-  " (in 'mlumr_normal', line 1281, column 9 to column 27)",
+  " (in 'mlumr_normal', line 419, column 2 to column 51)",
+  " (in 'mlumr_normal', line 420, column 2 to column 22)",
+  " (in 'mlumr_normal', line 424, column 2 to column 28)",
+  " (in 'mlumr_normal', line 425, column 2 to column 45)",
+  " (in 'mlumr_normal', line 426, column 2 to column 36)",
+  " (in 'mlumr_normal', line 427, column 2 to column 39)",
+  " (in 'mlumr_normal', line 432, column 2 to column 21)",
+  " (in 'mlumr_normal', line 433, column 2 to column 18)",
+  " (in 'mlumr_normal', line 434, column 2 to column 36)",
+  " (in 'mlumr_normal', line 436, column 2 to column 26)",
+  " (in 'mlumr_normal', line 518, column 2 to column 25)",
+  " (in 'mlumr_normal', line 522, column 2 to column 28)",
+  " (in 'mlumr_normal', line 523, column 2 to column 33)",
+  " (in 'mlumr_normal', line 525, column 2 to column 42)",
+  " (in 'mlumr_normal', line 528, column 2 to column 28)",
+  " (in 'mlumr_normal', line 529, column 2 to column 33)",
+  " (in 'mlumr_normal', line 591, column 2 to column 42)",
+  " (in 'mlumr_normal', line 642, column 2 to column 34)",
+  " (in 'mlumr_normal', line 447, column 6 to column 27)",
+  " (in 'mlumr_normal', line 445, column 6 to column 35)",
+  " (in 'mlumr_normal', line 444, column 4 to line 447, column 27)",
+  " (in 'mlumr_normal', line 448, column 4 to column 36)",
+  " (in 'mlumr_normal', line 442, column 9 to line 449, column 3)",
+  " (in 'mlumr_normal', line 438, column 11 to column 13)",
+  " (in 'mlumr_normal', line 438, column 4 to line 439, column 71)",
+  " (in 'mlumr_normal', line 440, column 4 to column 39)",
+  " (in 'mlumr_normal', line 441, column 4 to column 30)",
+  " (in 'mlumr_normal', line 437, column 20 to line 442, column 3)",
+  " (in 'mlumr_normal', line 437, column 2 to line 449, column 3)",
+  " (in 'mlumr_normal', line 450, column 2 to column 27)",
+  " (in 'mlumr_normal', line 451, column 2 to column 66)",
+  " (in 'mlumr_normal', line 531, column 11 to column 16)",
+  " (in 'mlumr_normal', line 531, column 4 to column 43)",
+  " (in 'mlumr_normal', line 533, column 11 to column 16)",
+  " (in 'mlumr_normal', line 533, column 4 to column 46)",
+  " (in 'mlumr_normal', line 537, column 11 to column 21)",
+  " (in 'mlumr_normal', line 537, column 4 to column 29)",
+  " (in 'mlumr_normal', line 539, column 13 to column 18)",
+  " (in 'mlumr_normal', line 539, column 6 to column 51)",
+  " (in 'mlumr_normal', line 540, column 6 to line 541, column 52)",
+  " (in 'mlumr_normal', line 538, column 28 to line 542, column 5)",
+  " (in 'mlumr_normal', line 538, column 4 to line 542, column 5)",
+  " (in 'mlumr_normal', line 553, column 14 to column 26)",
+  " (in 'mlumr_normal', line 553, column 8 to column 69)",
+  " (in 'mlumr_normal', line 554, column 15 to column 27)",
+  " (in 'mlumr_normal', line 554, column 8 to column 56)",
+  " (in 'mlumr_normal', line 555, column 8 to line 557, column 60)",
+  " (in 'mlumr_normal', line 548, column 13 to line 558, column 7)",
+  " (in 'mlumr_normal', line 545, column 14 to column 26)",
+  " (in 'mlumr_normal', line 545, column 8 to column 69)",
+  " (in 'mlumr_normal', line 546, column 8 to line 547, column 71)",
+  " (in 'mlumr_normal', line 544, column 28 to line 548, column 7)",
+  " (in 'mlumr_normal', line 544, column 6 to line 558, column 7)",
+  " (in 'mlumr_normal', line 559, column 6 to column 73)",
+  " (in 'mlumr_normal', line 543, column 23 to line 560, column 5)",
+  " (in 'mlumr_normal', line 543, column 4 to line 560, column 5)",
+  " (in 'mlumr_normal', line 530, column 20 to line 561, column 3)",
+  " (in 'mlumr_normal', line 530, column 2 to line 561, column 3)",
+  " (in 'mlumr_normal', line 563, column 4 to column 25)",
+  " (in 'mlumr_normal', line 564, column 4 to column 26)",
+  " (in 'mlumr_normal', line 565, column 4 to column 26)",
+  " (in 'mlumr_normal', line 566, column 4 to line 567, column 78)",
+  " (in 'mlumr_normal', line 562, column 24 to line 568, column 3)",
+  " (in 'mlumr_normal', line 562, column 2 to line 568, column 3)",
+  " (in 'mlumr_normal', line 570, column 4 to column 62)",
+  " (in 'mlumr_normal', line 569, column 2 to line 570, column 62)",
+  " (in 'mlumr_normal', line 573, column 4 to line 575, column 40)",
+  " (in 'mlumr_normal', line 572, column 2 to line 575, column 40)",
+  " (in 'mlumr_normal', line 577, column 11 to column 16)",
+  " (in 'mlumr_normal', line 577, column 4 to line 578, column 74)",
+  " (in 'mlumr_normal', line 587, column 6 to column 61)",
+  " (in 'mlumr_normal', line 588, column 6 to column 69)",
+  " (in 'mlumr_normal', line 586, column 11 to line 589, column 5)",
+  " (in 'mlumr_normal', line 584, column 6 to column 47)",
+  " (in 'mlumr_normal', line 585, column 6 to column 72)",
+  " (in 'mlumr_normal', line 583, column 26 to line 586, column 5)",
+  " (in 'mlumr_normal', line 583, column 11 to line 589, column 5)",
+  " (in 'mlumr_normal', line 580, column 6 to column 74)",
+  " (in 'mlumr_normal', line 581, column 6 to line 582, column 46)",
+  " (in 'mlumr_normal', line 579, column 25 to line 583, column 5)",
+  " (in 'mlumr_normal', line 579, column 4 to line 589, column 5)",
+  " (in 'mlumr_normal', line 576, column 26 to line 590, column 3)",
+  " (in 'mlumr_normal', line 576, column 2 to line 590, column 3)",
+  " (in 'mlumr_normal', line 601, column 4 to column 14)",
+  " (in 'mlumr_normal', line 602, column 4 to column 24)",
+  " (in 'mlumr_normal', line 621, column 8 to line 624, column 64)",
+  " (in 'mlumr_normal', line 620, column 6 to line 624, column 64)",
+  " (in 'mlumr_normal', line 619, column 11 to line 625, column 5)",
+  " (in 'mlumr_normal', line 604, column 6 to line 607, column 61)",
+  " (in 'mlumr_normal', line 609, column 8 to column 15)",
+  " (in 'mlumr_normal', line 610, column 8 to line 613, column 73)",
+  " (in 'mlumr_normal', line 608, column 21 to line 614, column 7)",
+  " (in 'mlumr_normal', line 608, column 6 to line 614, column 7)",
+  " (in 'mlumr_normal', line 615, column 6 to column 13)",
+  " (in 'mlumr_normal', line 616, column 6 to line 618, column 54)",
+  " (in 'mlumr_normal', line 603, column 22 to line 619, column 5)",
+  " (in 'mlumr_normal', line 603, column 4 to line 625, column 5)",
+  " (in 'mlumr_normal', line 627, column 6 to column 13)",
+  " (in 'mlumr_normal', line 628, column 6 to column 26)",
+  " (in 'mlumr_normal', line 630, column 14 to column 22)",
+  " (in 'mlumr_normal', line 630, column 8 to column 57)",
+  " (in 'mlumr_normal', line 631, column 8 to line 635, column 63)",
+  " (in 'mlumr_normal', line 629, column 27 to line 636, column 7)",
+  " (in 'mlumr_normal', line 629, column 6 to line 636, column 7)",
+  " (in 'mlumr_normal', line 626, column 19 to line 637, column 5)",
+  " (in 'mlumr_normal', line 626, column 4 to line 637, column 5)",
+  " (in 'mlumr_normal', line 600, column 2 to line 638, column 3)",
+  " (in 'mlumr_normal', line 639, column 2 to line 641, column 56)",
+  " (in 'mlumr_normal', line 467, column 6 to line 468, column 75)",
+  " (in 'mlumr_normal', line 466, column 4 to line 468, column 75)",
+  " (in 'mlumr_normal', line 465, column 9 to line 469, column 3)",
+  " (in 'mlumr_normal', line 456, column 4 to line 458, column 51)",
+  " (in 'mlumr_normal', line 459, column 4 to line 461, column 61)",
+  " (in 'mlumr_normal', line 462, column 4 to line 463, column 60)",
+  " (in 'mlumr_normal', line 464, column 4 to column 36)",
+  " (in 'mlumr_normal', line 455, column 20 to line 465, column 3)",
+  " (in 'mlumr_normal', line 455, column 2 to line 469, column 3)",
+  " (in 'mlumr_normal', line 479, column 12 to column 20)",
+  " (in 'mlumr_normal', line 479, column 6 to column 55)",
+  " (in 'mlumr_normal', line 480, column 6 to line 482, column 52)",
+  " (in 'mlumr_normal', line 478, column 11 to line 483, column 5)",
+  " (in 'mlumr_normal', line 475, column 6 to line 477, column 52)",
+  " (in 'mlumr_normal', line 474, column 27 to line 478, column 5)",
+  " (in 'mlumr_normal', line 474, column 4 to line 483, column 5)",
+  " (in 'mlumr_normal', line 473, column 23 to line 484, column 3)",
+  " (in 'mlumr_normal', line 473, column 2 to line 484, column 3)",
+  " (in 'mlumr_normal', line 486, column 2 to line 487, column 62)",
+  " (in 'mlumr_normal', line 498, column 4 to column 42)",
+  " (in 'mlumr_normal', line 497, column 9 to line 499, column 3)",
+  " (in 'mlumr_normal', line 496, column 6 to column 71)",
+  " (in 'mlumr_normal', line 494, column 6 to column 71)",
+  " (in 'mlumr_normal', line 493, column 9 to line 496, column 71)",
+  " (in 'mlumr_normal', line 492, column 6 to column 39)",
+  " (in 'mlumr_normal', line 491, column 4 to line 496, column 71)",
+  " (in 'mlumr_normal', line 490, column 17 to line 497, column 3)",
+  " (in 'mlumr_normal', line 490, column 2 to line 499, column 3)",
+  " (in 'mlumr_normal', line 512, column 4 to column 66)",
+  " (in 'mlumr_normal', line 511, column 9 to line 513, column 3)",
+  " (in 'mlumr_normal', line 509, column 4 to line 510, column 25)",
+  " (in 'mlumr_normal', line 508, column 27 to line 511, column 3)",
+  " (in 'mlumr_normal', line 508, column 9 to line 513, column 3)",
+  " (in 'mlumr_normal', line 504, column 11 to column 32)",
+  " (in 'mlumr_normal', line 504, column 4 to column 41)",
+  " (in 'mlumr_normal', line 505, column 22 to column 58)",
+  " (in 'mlumr_normal', line 505, column 4 to column 58)",
+  " (in 'mlumr_normal', line 506, column 4 to line 507, column 67)",
+  " (in 'mlumr_normal', line 502, column 16 to line 508, column 3)",
+  " (in 'mlumr_normal', line 502, column 2 to line 513, column 3)",
+  " (in 'mlumr_normal', line 202, column 2 to column 21)",
+  " (in 'mlumr_normal', line 203, column 9 to column 14)",
+  " (in 'mlumr_normal', line 203, column 2 to column 22)",
+  " (in 'mlumr_normal', line 204, column 2 to column 21)",
+  " (in 'mlumr_normal', line 205, column 9 to column 14)",
+  " (in 'mlumr_normal', line 205, column 16 to column 21)",
+  " (in 'mlumr_normal', line 205, column 2 to column 29)",
+  " (in 'mlumr_normal', line 208, column 2 to column 26)",
+  " (in 'mlumr_normal', line 209, column 8 to column 18)",
+  " (in 'mlumr_normal', line 209, column 2 to column 31)",
+  " (in 'mlumr_normal', line 212, column 8 to column 18)",
+  " (in 'mlumr_normal', line 212, column 2 to column 45)",
+  " (in 'mlumr_normal', line 217, column 18 to column 28)",
+  " (in 'mlumr_normal', line 217, column 2 to column 41)",
+  " (in 'mlumr_normal', line 219, column 2 to column 21)",
+  " (in 'mlumr_normal', line 220, column 8 to column 18)",
+  " (in 'mlumr_normal', line 220, column 27 to column 32)",
+  " (in 'mlumr_normal', line 220, column 34 to column 39)",
+  " (in 'mlumr_normal', line 220, column 2 to column 47)",
+  " (in 'mlumr_normal', line 224, column 2 to column 32)",
+  " (in 'mlumr_normal', line 225, column 8 to column 33)",
+  " (in 'mlumr_normal', line 225, column 2 to column 67)",
+  " (in 'mlumr_normal', line 226, column 8 to column 33)",
+  " (in 'mlumr_normal', line 226, column 35 to column 40)",
+  " (in 'mlumr_normal', line 226, column 2 to column 61)",
+  " (in 'mlumr_normal', line 233, column 2 to column 20)",
+  " (in 'mlumr_normal', line 234, column 2 to column 23)",
+  " (in 'mlumr_normal', line 235, column 8 to column 12)",
+  " (in 'mlumr_normal', line 235, column 2 to column 53)",
+  " (in 'mlumr_normal', line 236, column 8 to column 13)",
+  " (in 'mlumr_normal', line 236, column 2 to column 46)",
+  " (in 'mlumr_normal', line 237, column 8 to column 18)",
+  " (in 'mlumr_normal', line 237, column 2 to column 51)",
+  " (in 'mlumr_normal', line 243, column 2 to column 26)",
+  " (in 'mlumr_normal', line 244, column 2 to column 18)",
+  " (in 'mlumr_normal', line 245, column 9 to column 14)",
+  " (in 'mlumr_normal', line 245, column 16 to column 18)",
+  " (in 'mlumr_normal', line 245, column 2 to column 27)",
+  " (in 'mlumr_normal', line 246, column 8 to column 18)",
+  " (in 'mlumr_normal', line 246, column 27 to column 32)",
+  " (in 'mlumr_normal', line 246, column 34 to column 36)",
+  " (in 'mlumr_normal', line 246, column 2 to column 45)",
+  " (in 'mlumr_normal', line 247, column 9 to column 11)",
+  " (in 'mlumr_normal', line 247, column 13 to column 15)",
+  " (in 'mlumr_normal', line 247, column 2 to column 23)",
+  " (in 'mlumr_normal', line 254, column 2 to column 28)",
+  " (in 'mlumr_normal', line 255, column 2 to column 35)",
+  " (in 'mlumr_normal', line 256, column 2 to column 44)",
+  " (in 'mlumr_normal', line 257, column 2 to column 35)",
+  " (in 'mlumr_normal', line 258, column 8 to column 15)",
+  " (in 'mlumr_normal', line 258, column 24 to column 29)",
+  " (in 'mlumr_normal', line 258, column 2 to column 48)",
+  " (in 'mlumr_normal', line 259, column 8 to column 15)",
+  " (in 'mlumr_normal', line 259, column 33 to column 38)",
+  " (in 'mlumr_normal', line 259, column 2 to column 55)",
+  " (in 'mlumr_normal', line 260, column 8 to column 15)",
+  " (in 'mlumr_normal', line 260, column 2 to column 55)",
+  " (in 'mlumr_normal', line 261, column 8 to column 15)",
+  " (in 'mlumr_normal', line 261, column 2 to column 46)",
+  " (in 'mlumr_normal', line 268, column 2 to column 27)",
+  " (in 'mlumr_normal', line 269, column 8 to column 15)",
+  " (in 'mlumr_normal', line 269, column 17 to column 22)",
+  " (in 'mlumr_normal', line 269, column 2 to column 65)",
+  " (in 'mlumr_normal', line 279, column 2 to column 36)",
+  " (in 'mlumr_normal', line 280, column 2 to column 21)",
+  " (in 'mlumr_normal', line 281, column 8 to column 12)",
+  " (in 'mlumr_normal', line 281, column 2 to column 49)",
+  " (in 'mlumr_normal', line 282, column 2 to column 22)",
+  " (in 'mlumr_normal', line 283, column 2 to column 29)",
+  " (in 'mlumr_normal', line 284, column 2 to column 38)",
+  " (in 'mlumr_normal', line 285, column 2 to column 29)",
+  " (in 'mlumr_normal', line 286, column 2 to column 26)",
+  " (in 'mlumr_normal', line 287, column 2 to column 32)",
+  " (in 'mlumr_normal', line 288, column 2 to column 38)",
+  " (in 'mlumr_normal', line 289, column 2 to column 29)",
+  " (in 'mlumr_normal', line 301, column 0 to column 26)",
+  " (in 'mlumr_normal', line 302, column 0 to column 32)",
+  " (in 'mlumr_normal', line 303, column 0 to column 38)",
+  " (in 'mlumr_normal', line 304, column 0 to column 29)",
+  " (in 'mlumr_normal', line 305, column 2 to column 28)",
+  " (in 'mlumr_normal', line 312, column 2 to column 21)",
+  " (in 'mlumr_normal', line 313, column 8 to column 13)",
+  " (in 'mlumr_normal', line 313, column 2 to column 48)",
+  " (in 'mlumr_normal', line 314, column 8 to column 18)",
+  " (in 'mlumr_normal', line 314, column 2 to column 53)",
+  " (in 'mlumr_normal', line 318, column 2 to column 24)",
+  " (in 'mlumr_normal', line 319, column 8 to column 16)",
+  " (in 'mlumr_normal', line 319, column 2 to column 52)",
+  " (in 'mlumr_normal', line 320, column 8 to column 16)",
+  " (in 'mlumr_normal', line 320, column 2 to column 53)",
+  " (in 'mlumr_normal', line 321, column 8 to column 16)",
+  " (in 'mlumr_normal', line 321, column 2 to column 54)",
+  " (in 'mlumr_normal', line 325, column 2 to column 23)",
+  " (in 'mlumr_normal', line 326, column 8 to column 15)",
+  " (in 'mlumr_normal', line 326, column 2 to column 56)",
+  " (in 'mlumr_normal', line 327, column 8 to column 15)",
+  " (in 'mlumr_normal', line 327, column 2 to column 54)",
+  " (in 'mlumr_normal', line 335, column 2 to column 57)",
+  " (in 'mlumr_normal', line 336, column 2 to column 41)",
+  " (in 'mlumr_normal', line 338, column 2 to column 78)",
+  " (in 'mlumr_normal', line 342, column 8 to column 15)",
+  " (in 'mlumr_normal', line 342, column 17 to column 22)",
+  " (in 'mlumr_normal', line 342, column 2 to column 42)",
+  " (in 'mlumr_normal', line 343, column 8 to column 15)",
+  " (in 'mlumr_normal', line 343, column 2 to column 51)",
+  " (in 'mlumr_normal', line 344, column 8 to column 15)",
+  " (in 'mlumr_normal', line 344, column 17 to column 22)",
+  " (in 'mlumr_normal', line 344, column 2 to column 67)",
+  " (in 'mlumr_normal', line 347, column 8 to column 15)",
+  " (in 'mlumr_normal', line 347, column 2 to column 57)",
+  " (in 'mlumr_normal', line 349, column 8 to column 13)",
+  " (in 'mlumr_normal', line 349, column 2 to column 51)",
+  " (in 'mlumr_normal', line 350, column 8 to column 13)",
+  " (in 'mlumr_normal', line 350, column 2 to column 51)",
+  " (in 'mlumr_normal', line 351, column 8 to column 13)",
+  " (in 'mlumr_normal', line 351, column 15 to column 20)",
+  " (in 'mlumr_normal', line 351, column 2 to column 66)",
+  " (in 'mlumr_normal', line 354, column 8 to column 13)",
+  " (in 'mlumr_normal', line 354, column 15 to column 28)",
+  " (in 'mlumr_normal', line 354, column 2 to line 355, column 72)",
+  " (in 'mlumr_normal', line 358, column 4 to column 48)",
+  " (in 'mlumr_normal', line 357, column 2 to line 358, column 48)",
+  " (in 'mlumr_normal', line 360, column 10 to column 21)",
+  " (in 'mlumr_normal', line 360, column 4 to column 60)",
+  " (in 'mlumr_normal', line 363, column 8 to column 53)",
+  " (in 'mlumr_normal', line 365, column 10 to column 36)",
+  " (in 'mlumr_normal', line 366, column 10 to column 24)",
+  " (in 'mlumr_normal', line 367, column 10 to column 35)",
+  " (in 'mlumr_normal', line 364, column 40 to line 368, column 9)",
+  " (in 'mlumr_normal', line 364, column 8 to line 368, column 9)",
+  " (in 'mlumr_normal', line 362, column 25 to line 369, column 7)",
+  " (in 'mlumr_normal', line 362, column 6 to line 369, column 7)",
+  " (in 'mlumr_normal', line 361, column 25 to line 370, column 5)",
+  " (in 'mlumr_normal', line 361, column 4 to line 370, column 5)",
+  " (in 'mlumr_normal', line 372, column 6 to column 69)",
+  " (in 'mlumr_normal', line 371, column 4 to line 372, column 69)",
+  " (in 'mlumr_normal', line 374, column 6 to column 59)",
+  " (in 'mlumr_normal', line 377, column 10 to column 29)",
+  " (in 'mlumr_normal', line 376, column 8 to line 377, column 29)",
+  " (in 'mlumr_normal', line 375, column 25 to line 378, column 7)",
+  " (in 'mlumr_normal', line 375, column 6 to line 378, column 7)",
+  " (in 'mlumr_normal', line 373, column 25 to line 379, column 5)",
+  " (in 'mlumr_normal', line 373, column 4 to line 379, column 5)",
+  " (in 'mlumr_normal', line 359, column 2 to line 380, column 3)",
+  " (in 'mlumr_normal', line 387, column 10 to line 388, column 74)",
+  " (in 'mlumr_normal', line 386, column 8 to line 388, column 74)",
+  " (in 'mlumr_normal', line 385, column 24 to line 389, column 7)",
+  " (in 'mlumr_normal', line 385, column 6 to line 389, column 7)",
+  " (in 'mlumr_normal', line 384, column 20 to line 390, column 5)",
+  " (in 'mlumr_normal', line 384, column 4 to line 390, column 5)",
+  " (in 'mlumr_normal', line 383, column 26 to line 391, column 3)",
+  " (in 'mlumr_normal', line 383, column 2 to line 391, column 3)",
+  " (in 'mlumr_normal', line 393, column 45 to column 59)",
+  " (in 'mlumr_normal', line 393, column 4 to column 59)",
+  " (in 'mlumr_normal', line 394, column 29 to column 40)",
+  " (in 'mlumr_normal', line 394, column 4 to column 40)",
+  " (in 'mlumr_normal', line 396, column 6 to column 33)",
+  " (in 'mlumr_normal', line 397, column 6 to column 56)",
+  " (in 'mlumr_normal', line 395, column 24 to line 398, column 5)",
+  " (in 'mlumr_normal', line 395, column 4 to line 398, column 5)",
+  " (in 'mlumr_normal', line 392, column 21 to line 399, column 3)",
+  " (in 'mlumr_normal', line 392, column 2 to line 399, column 3)",
+  " (in 'mlumr_normal', line 402, column 6 to column 33)",
+  " (in 'mlumr_normal', line 403, column 6 to column 56)",
+  " (in 'mlumr_normal', line 401, column 24 to line 404, column 5)",
+  " (in 'mlumr_normal', line 401, column 4 to line 404, column 5)",
+  " (in 'mlumr_normal', line 400, column 29 to line 405, column 3)",
+  " (in 'mlumr_normal', line 400, column 2 to line 405, column 3)",
+  " (in 'mlumr_normal', line 408, column 6 to column 81)",
+  " (in 'mlumr_normal', line 407, column 4 to line 408, column 81)",
+  " (in 'mlumr_normal', line 406, column 21 to line 409, column 3)",
+  " (in 'mlumr_normal', line 406, column 2 to line 409, column 3)",
+  " (in 'mlumr_normal', line 410, column 8 to column 18)",
+  " (in 'mlumr_normal', line 410, column 2 to line 411, column 63)",
+  " (in 'mlumr_normal', line 412, column 8 to column 18)",
+  " (in 'mlumr_normal', line 412, column 27 to column 32)",
+  " (in 'mlumr_normal', line 412, column 2 to line 413, column 64)",
+  " (in 'mlumr_normal', line 419, column 9 to column 38)",
+  " (in 'mlumr_normal', line 424, column 9 to column 21)",
+  " (in 'mlumr_normal', line 425, column 9 to column 37)",
+  " (in 'mlumr_normal', line 426, column 18 to column 30)",
+  " (in 'mlumr_normal', line 427, column 9 to column 32)",
+  " (in 'mlumr_normal', line 432, column 9 to column 11)",
+  " (in 'mlumr_normal', line 433, column 9 to column 13)",
+  " (in 'mlumr_normal', line 434, column 8 to column 15)",
+  " (in 'mlumr_normal', line 434, column 24 to column 29)",
+  " (in 'mlumr_normal', line 436, column 9 to column 14)",
+  " (in 'mlumr_normal', line 518, column 9 to column 17)",
+  " (in 'mlumr_normal', line 522, column 9 to column 13)",
+  " (in 'mlumr_normal', line 522, column 15 to column 20)",
+  " (in 'mlumr_normal', line 523, column 9 to column 13)",
+  " (in 'mlumr_normal', line 523, column 15 to column 20)",
+  " (in 'mlumr_normal', line 525, column 8 to column 15)",
+  " (in 'mlumr_normal', line 525, column 24 to column 29)",
+  " (in 'mlumr_normal', line 528, column 9 to column 14)",
+  " (in 'mlumr_normal', line 529, column 9 to column 19)",
+  " (in 'mlumr_normal', line 591, column 9 to column 27)",
   " (in 'mlumr_normal', line 50, column 7 to column 78)",
   " (in 'mlumr_normal', line 49, column 22 to column 31)",
   " (in 'mlumr_normal', line 49, column 7 to line 50, column 78)",
@@ -386,580 +386,83 @@ static constexpr std::array<const char*, 946> locations_array__ =
   " (in 'mlumr_normal', line 61, column 17 to column 61)",
   " (in 'mlumr_normal', line 61, column 2 to line 66, column 76)",
   " (in 'mlumr_normal', line 60, column 79 to line 67, column 1)",
-  " (in 'mlumr_normal', line 84, column 7 to column 43)",
-  " (in 'mlumr_normal', line 83, column 17 to column 43)",
-  " (in 'mlumr_normal', line 83, column 2 to line 84, column 43)",
-  " (in 'mlumr_normal', line 82, column 55 to line 85, column 1)",
-  " (in 'mlumr_normal', line 88, column 2 to column 47)",
-  " (in 'mlumr_normal', line 87, column 32 to line 89, column 1)",
-  " (in 'mlumr_normal', line 92, column 2 to column 71)",
-  " (in 'mlumr_normal', line 91, column 61 to line 93, column 1)",
-  " (in 'mlumr_normal', line 101, column 4 to column 26)",
-  " (in 'mlumr_normal', line 100, column 2 to line 101, column 26)",
-  " (in 'mlumr_normal', line 106, column 4 to column 50)",
-  " (in 'mlumr_normal', line 104, column 4 to column 49)",
-  " (in 'mlumr_normal', line 103, column 7 to line 106, column 50)",
-  " (in 'mlumr_normal', line 102, column 22 to column 31)",
-  " (in 'mlumr_normal', line 102, column 2 to line 106, column 50)",
-  " (in 'mlumr_normal', line 97, column 44 to line 107, column 1)",
-  " (in 'mlumr_normal', line 116, column 7 to column 31)",
-  " (in 'mlumr_normal', line 115, column 27 to column 43)",
-  " (in 'mlumr_normal', line 115, column 7 to line 116, column 31)",
-  " (in 'mlumr_normal', line 114, column 22 to column 44)",
-  " (in 'mlumr_normal', line 114, column 2 to line 116, column 31)",
-  " (in 'mlumr_normal', line 113, column 46 to line 117, column 1)",
-  " (in 'mlumr_normal', line 120, column 2 to column 28)",
-  " (in 'mlumr_normal', line 121, column 9 to column 10)",
-  " (in 'mlumr_normal', line 121, column 2 to column 19)",
-  " (in 'mlumr_normal', line 122, column 17 to column 64)",
-  " (in 'mlumr_normal', line 122, column 2 to column 64)",
-  " (in 'mlumr_normal', line 123, column 2 to column 16)",
-  " (in 'mlumr_normal', line 119, column 54 to line 124, column 1)",
-  " (in 'mlumr_normal', line 132, column 7 to column 35)",
-  " (in 'mlumr_normal', line 131, column 22 to column 33)",
-  " (in 'mlumr_normal', line 131, column 7 to line 132, column 35)",
-  " (in 'mlumr_normal', line 130, column 27 to column 55)",
-  " (in 'mlumr_normal', line 130, column 7 to line 132, column 35)",
-  " (in 'mlumr_normal', line 129, column 22 to column 46)",
-  " (in 'mlumr_normal', line 129, column 2 to line 132, column 35)",
-  " (in 'mlumr_normal', line 128, column 52 to line 133, column 1)",
-  " (in 'mlumr_normal', line 148, column 7 to column 24)",
-  " (in 'mlumr_normal', line 147, column 27 to column 56)",
-  " (in 'mlumr_normal', line 147, column 7 to line 148, column 24)",
-  " (in 'mlumr_normal', line 136, column 22 to column 45)",
-  " (in 'mlumr_normal', line 136, column 2 to line 148, column 24)",
-  " (in 'mlumr_normal', line 135, column 55 to line 149, column 1)",
-  " (in 'mlumr_normal', line 152, column 2 to column 28)",
-  " (in 'mlumr_normal', line 153, column 9 to column 10)",
-  " (in 'mlumr_normal', line 153, column 2 to column 19)",
-  " (in 'mlumr_normal', line 154, column 17 to column 70)",
-  " (in 'mlumr_normal', line 154, column 2 to column 70)",
-  " (in 'mlumr_normal', line 155, column 2 to column 16)",
-  " (in 'mlumr_normal', line 151, column 60 to line 156, column 1)",
-  " (in 'mlumr_normal', line 159, column 2 to column 28)",
-  " (in 'mlumr_normal', line 160, column 9 to column 10)",
-  " (in 'mlumr_normal', line 160, column 2 to column 19)",
-  " (in 'mlumr_normal', line 161, column 17 to column 73)",
-  " (in 'mlumr_normal', line 161, column 2 to column 73)",
-  " (in 'mlumr_normal', line 162, column 2 to column 16)",
-  " (in 'mlumr_normal', line 158, column 63 to line 163, column 1)",
-  " (in 'mlumr_normal', line 166, column 2 to line 167, column 32)",
-  " (in 'mlumr_normal', line 165, column 54 to line 168, column 1)",
-  " (in 'mlumr_normal', line 171, column 2 to line 172, column 32)",
-  " (in 'mlumr_normal', line 170, column 57 to line 173, column 1)",
-  " (in 'mlumr_normal', line 176, column 14 to column 59)",
-  " (in 'mlumr_normal', line 176, column 2 to column 59)",
-  " (in 'mlumr_normal', line 177, column 2 to column 50)",
-  " (in 'mlumr_normal', line 175, column 57 to line 178, column 1)",
-  " (in 'mlumr_normal', line 191, column 2 to column 68)",
-  " (in 'mlumr_normal', line 192, column 13 to column 61)",
-  " (in 'mlumr_normal', line 192, column 2 to column 61)",
-  " (in 'mlumr_normal', line 193, column 13 to column 70)",
-  " (in 'mlumr_normal', line 193, column 2 to column 70)",
-  " (in 'mlumr_normal', line 194, column 2 to column 12)",
-  " (in 'mlumr_normal', line 188, column 71 to line 195, column 1)",
-  " (in 'mlumr_normal', line 205, column 2 to column 18)",
-  " (in 'mlumr_normal', line 206, column 32 to column 59)",
-  " (in 'mlumr_normal', line 206, column 2 to column 59)",
-  " (in 'mlumr_normal', line 207, column 2 to column 35)",
-  " (in 'mlumr_normal', line 204, column 38 to line 208, column 1)",
-  " (in 'mlumr_normal', line 243, column 2 to column 28)",
-  " (in 'mlumr_normal', line 244, column 9 to column 10)",
-  " (in 'mlumr_normal', line 244, column 2 to column 62)",
-  " (in 'mlumr_normal', line 245, column 9 to column 10)",
-  " (in 'mlumr_normal', line 245, column 2 to column 65)",
-  " (in 'mlumr_normal', line 246, column 2 to column 9)",
-  " (in 'mlumr_normal', line 247, column 2 to column 17)",
-  " (in 'mlumr_normal', line 248, column 2 to column 18)",
-  " (in 'mlumr_normal', line 249, column 2 to column 18)",
-  " (in 'mlumr_normal', line 250, column 2 to column 20)",
-  " (in 'mlumr_normal', line 251, column 2 to column 14)",
-  " (in 'mlumr_normal', line 252, column 2 to column 10)",
-  " (in 'mlumr_normal', line 253, column 2 to column 17)",
-  " (in 'mlumr_normal', line 254, column 2 to column 17)",
-  " (in 'mlumr_normal', line 259, column 6 to column 18)",
-  " (in 'mlumr_normal', line 260, column 6 to column 18)",
-  " (in 'mlumr_normal', line 258, column 48 to line 261, column 5)",
-  " (in 'mlumr_normal', line 258, column 11 to line 261, column 5)",
-  " (in 'mlumr_normal', line 257, column 6 to column 18)",
-  " (in 'mlumr_normal', line 256, column 41 to line 258, column 5)",
-  " (in 'mlumr_normal', line 256, column 4 to line 261, column 5)",
-  " (in 'mlumr_normal', line 255, column 17 to line 262, column 3)",
-  " (in 'mlumr_normal', line 255, column 2 to line 262, column 3)",
-  " (in 'mlumr_normal', line 266, column 4 to column 71)",
-  " (in 'mlumr_normal', line 263, column 19 to line 267, column 3)",
-  " (in 'mlumr_normal', line 263, column 2 to line 267, column 3)",
-  " (in 'mlumr_normal', line 271, column 4 to column 65)",
-  " (in 'mlumr_normal', line 272, column 15 to column 37)",
-  " (in 'mlumr_normal', line 272, column 4 to column 37)",
-  " (in 'mlumr_normal', line 273, column 15 to column 43)",
-  " (in 'mlumr_normal', line 273, column 4 to column 43)",
-  " (in 'mlumr_normal', line 274, column 4 to column 14)",
-  " (in 'mlumr_normal', line 270, column 60 to line 275, column 3)",
-  " (in 'mlumr_normal', line 270, column 2 to line 275, column 3)",
-  " (in 'mlumr_normal', line 277, column 2 to column 17)",
-  " (in 'mlumr_normal', line 278, column 2 to column 48)",
-  " (in 'mlumr_normal', line 279, column 2 to column 55)",
-  " (in 'mlumr_normal', line 280, column 2 to column 47)",
-  " (in 'mlumr_normal', line 292, column 4 to column 31)",
-  " (in 'mlumr_normal', line 291, column 56 to line 293, column 3)",
-  " (in 'mlumr_normal', line 291, column 2 to line 293, column 3)",
-  " (in 'mlumr_normal', line 296, column 14 to column 37)",
-  " (in 'mlumr_normal', line 296, column 2 to column 37)",
-  " (in 'mlumr_normal', line 297, column 2 to column 42)",
-  " (in 'mlumr_normal', line 302, column 18 to column 40)",
-  " (in 'mlumr_normal', line 302, column 2 to column 40)",
-  " (in 'mlumr_normal', line 310, column 4 to column 73)",
-  " (in 'mlumr_normal', line 309, column 9 to line 311, column 3)",
-  " (in 'mlumr_normal', line 308, column 4 to column 41)",
-  " (in 'mlumr_normal', line 307, column 28 to line 309, column 3)",
-  " (in 'mlumr_normal', line 307, column 2 to line 311, column 3)",
-  " (in 'mlumr_normal', line 312, column 2 to column 69)",
-  " (in 'mlumr_normal', line 313, column 13 to column 34)",
-  " (in 'mlumr_normal', line 313, column 2 to column 34)",
-  " (in 'mlumr_normal', line 314, column 2 to column 36)",
-  " (in 'mlumr_normal', line 315, column 2 to column 12)",
-  " (in 'mlumr_normal', line 242, column 72 to line 316, column 1)",
-  " (in 'mlumr_normal', line 332, column 2 to column 63)",
-  " (in 'mlumr_normal', line 333, column 13 to column 30)",
-  " (in 'mlumr_normal', line 333, column 2 to column 30)",
-  " (in 'mlumr_normal', line 334, column 13 to column 36)",
-  " (in 'mlumr_normal', line 334, column 2 to column 36)",
-  " (in 'mlumr_normal', line 335, column 2 to column 13)",
-  " (in 'mlumr_normal', line 331, column 63 to line 336, column 1)",
-  " (in 'mlumr_normal', line 344, column 2 to column 11)",
-  " (in 'mlumr_normal', line 345, column 2 to column 10)",
-  " (in 'mlumr_normal', line 346, column 2 to column 11)",
-  " (in 'mlumr_normal', line 347, column 2 to column 11)",
-  " (in 'mlumr_normal', line 348, column 2 to column 11)",
-  " (in 'mlumr_normal', line 349, column 2 to column 11)",
-  " (in 'mlumr_normal', line 350, column 2 to column 11)",
-  " (in 'mlumr_normal', line 351, column 2 to column 11)",
-  " (in 'mlumr_normal', line 352, column 2 to column 11)",
-  " (in 'mlumr_normal', line 353, column 2 to column 10)",
-  " (in 'mlumr_normal', line 354, column 33 to column 75)",
-  " (in 'mlumr_normal', line 354, column 2 to column 75)",
-  " (in 'mlumr_normal', line 355, column 14 to column 39)",
-  " (in 'mlumr_normal', line 355, column 2 to column 39)",
-  " (in 'mlumr_normal', line 356, column 15 to column 55)",
-  " (in 'mlumr_normal', line 356, column 2 to column 55)",
-  " (in 'mlumr_normal', line 360, column 18 to column 33)",
-  " (in 'mlumr_normal', line 360, column 6 to column 33)",
-  " (in 'mlumr_normal', line 361, column 22 to column 36)",
-  " (in 'mlumr_normal', line 361, column 6 to column 36)",
-  " (in 'mlumr_normal', line 362, column 6 to column 33)",
-  " (in 'mlumr_normal', line 359, column 15 to line 363, column 5)",
-  " (in 'mlumr_normal', line 359, column 4 to line 363, column 5)",
-  " (in 'mlumr_normal', line 364, column 4 to column 46)",
-  " (in 'mlumr_normal', line 357, column 14 to line 365, column 3)",
-  " (in 'mlumr_normal', line 357, column 2 to line 365, column 3)",
-  " (in 'mlumr_normal', line 368, column 2 to column 15)",
-  " (in 'mlumr_normal', line 369, column 2 to column 34)",
-  " (in 'mlumr_normal', line 370, column 2 to column 43)",
-  " (in 'mlumr_normal', line 371, column 2 to column 34)",
-  " (in 'mlumr_normal', line 372, column 2 to column 18)",
-  " (in 'mlumr_normal', line 376, column 7 to column 47)",
-  " (in 'mlumr_normal', line 375, column 13 to column 54)",
-  " (in 'mlumr_normal', line 375, column 2 to line 376, column 47)",
-  " (in 'mlumr_normal', line 377, column 2 to column 45)",
-  " (in 'mlumr_normal', line 378, column 2 to column 17)",
-  " (in 'mlumr_normal', line 379, column 2 to column 35)",
-  " (in 'mlumr_normal', line 380, column 2 to column 17)",
-  " (in 'mlumr_normal', line 384, column 11 to column 22)",
-  " (in 'mlumr_normal', line 384, column 4 to column 77)",
-  " (in 'mlumr_normal', line 386, column 17 to column 23)",
-  " (in 'mlumr_normal', line 386, column 6 to column 23)",
-  " (in 'mlumr_normal', line 387, column 6 to column 50)",
-  " (in 'mlumr_normal', line 388, column 23 to line 389, column 83)",
-  " (in 'mlumr_normal', line 388, column 6 to line 389, column 83)",
-  " (in 'mlumr_normal', line 391, column 8 to column 81)",
-  " (in 'mlumr_normal', line 390, column 6 to line 391, column 81)",
-  " (in 'mlumr_normal', line 385, column 19 to line 392, column 5)",
-  " (in 'mlumr_normal', line 385, column 4 to line 392, column 5)",
-  " (in 'mlumr_normal', line 393, column 4 to column 30)",
-  " (in 'mlumr_normal', line 381, column 2 to line 394, column 3)",
-  " (in 'mlumr_normal', line 343, column 47 to line 395, column 1)",
-  " (in 'mlumr_normal', line 403, column 2 to column 15)",
-  " (in 'mlumr_normal', line 405, column 4 to column 24)",
-  " (in 'mlumr_normal', line 407, column 6 to column 30)",
-  " (in 'mlumr_normal', line 408, column 47 to column 66)",
-  " (in 'mlumr_normal', line 408, column 35 to column 66)",
-  " (in 'mlumr_normal', line 408, column 6 to column 66)",
-  " (in 'mlumr_normal', line 406, column 35 to line 409, column 5)",
-  " (in 'mlumr_normal', line 406, column 4 to line 409, column 5)",
-  " (in 'mlumr_normal', line 410, column 4 to column 29)",
-  " (in 'mlumr_normal', line 404, column 31 to line 411, column 3)",
-  " (in 'mlumr_normal', line 404, column 2 to line 411, column 3)",
-  " (in 'mlumr_normal', line 412, column 2 to column 13)",
-  " (in 'mlumr_normal', line 402, column 42 to line 413, column 1)",
-  " (in 'mlumr_normal', line 428, column 2 to column 12)",
-  " (in 'mlumr_normal', line 429, column 69 to column 76)",
-  " (in 'mlumr_normal', line 429, column 33 to column 76)",
-  " (in 'mlumr_normal', line 429, column 2 to column 76)",
-  " (in 'mlumr_normal', line 430, column 9 to column 10)",
-  " (in 'mlumr_normal', line 430, column 2 to column 18)",
-  " (in 'mlumr_normal', line 431, column 9 to column 10)",
-  " (in 'mlumr_normal', line 431, column 2 to column 18)",
-  " (in 'mlumr_normal', line 432, column 9 to column 10)",
-  " (in 'mlumr_normal', line 432, column 2 to column 15)",
-  " (in 'mlumr_normal', line 433, column 9 to column 10)",
-  " (in 'mlumr_normal', line 433, column 2 to column 14)",
-  " (in 'mlumr_normal', line 434, column 9 to column 10)",
-  " (in 'mlumr_normal', line 434, column 2 to column 34)",
-  " (in 'mlumr_normal', line 435, column 9 to column 10)",
-  " (in 'mlumr_normal', line 435, column 2 to column 34)",
-  " (in 'mlumr_normal', line 436, column 2 to column 11)",
-  " (in 'mlumr_normal', line 437, column 2 to column 11)",
-  " (in 'mlumr_normal', line 438, column 2 to column 13)",
-  " (in 'mlumr_normal', line 439, column 2 to column 13)",
-  " (in 'mlumr_normal', line 440, column 2 to column 13)",
-  " (in 'mlumr_normal', line 441, column 2 to column 9)",
-  " (in 'mlumr_normal', line 442, column 2 to column 9)",
-  " (in 'mlumr_normal', line 443, column 2 to column 9)",
-  " (in 'mlumr_normal', line 444, column 2 to column 10)",
-  " (in 'mlumr_normal', line 445, column 2 to column 9)",
-  " (in 'mlumr_normal', line 446, column 2 to column 10)",
-  " (in 'mlumr_normal', line 447, column 2 to column 12)",
-  " (in 'mlumr_normal', line 450, column 6 to column 13)",
-  " (in 'mlumr_normal', line 451, column 6 to column 58)",
-  " (in 'mlumr_normal', line 452, column 6 to column 61)",
-  " (in 'mlumr_normal', line 453, column 6 to column 23)",
-  " (in 'mlumr_normal', line 454, column 6 to column 22)",
-  " (in 'mlumr_normal', line 449, column 40 to line 455, column 5)",
-  " (in 'mlumr_normal', line 449, column 4 to line 455, column 5)",
-  " (in 'mlumr_normal', line 448, column 33 to line 456, column 3)",
-  " (in 'mlumr_normal', line 448, column 2 to line 456, column 3)",
-  " (in 'mlumr_normal', line 458, column 4 to column 70)",
-  " (in 'mlumr_normal', line 459, column 15 to column 49)",
-  " (in 'mlumr_normal', line 459, column 4 to column 49)",
-  " (in 'mlumr_normal', line 460, column 15 to column 55)",
-  " (in 'mlumr_normal', line 460, column 4 to column 55)",
-  " (in 'mlumr_normal', line 461, column 4 to column 14)",
-  " (in 'mlumr_normal', line 457, column 60 to line 462, column 3)",
-  " (in 'mlumr_normal', line 457, column 2 to line 462, column 3)",
-  " (in 'mlumr_normal', line 463, column 2 to column 32)",
-  " (in 'mlumr_normal', line 464, column 2 to column 32)",
-  " (in 'mlumr_normal', line 470, column 6 to column 28)",
-  " (in 'mlumr_normal', line 471, column 6 to column 24)",
-  " (in 'mlumr_normal', line 472, column 6 to column 16)",
-  " (in 'mlumr_normal', line 469, column 11 to line 473, column 5)",
-  " (in 'mlumr_normal', line 467, column 6 to column 28)",
-  " (in 'mlumr_normal', line 468, column 6 to column 24)",
-  " (in 'mlumr_normal', line 466, column 30 to line 469, column 5)",
-  " (in 'mlumr_normal', line 466, column 4 to line 473, column 5)",
-  " (in 'mlumr_normal', line 465, column 17 to line 474, column 3)",
-  " (in 'mlumr_normal', line 465, column 2 to line 474, column 3)",
-  " (in 'mlumr_normal', line 478, column 2 to column 25)",
-  " (in 'mlumr_normal', line 480, column 41 to column 48)",
-  " (in 'mlumr_normal', line 480, column 7 to column 48)",
-  " (in 'mlumr_normal', line 479, column 27 to column 34)",
-  " (in 'mlumr_normal', line 479, column 2 to line 480, column 48)",
-  " (in 'mlumr_normal', line 481, column 2 to column 12)",
-  " (in 'mlumr_normal', line 482, column 2 to column 18)",
-  " (in 'mlumr_normal', line 483, column 2 to column 25)",
-  " (in 'mlumr_normal', line 488, column 4 to column 52)",
-  " (in 'mlumr_normal', line 487, column 9 to line 489, column 3)",
-  " (in 'mlumr_normal', line 485, column 4 to line 486, column 55)",
-  " (in 'mlumr_normal', line 484, column 46 to line 487, column 3)",
-  " (in 'mlumr_normal', line 484, column 2 to line 489, column 3)",
-  " (in 'mlumr_normal', line 492, column 4 to column 65)",
-  " (in 'mlumr_normal', line 493, column 15 to column 85)",
-  " (in 'mlumr_normal', line 493, column 4 to column 85)",
-  " (in 'mlumr_normal', line 496, column 4 to column 74)",
-  " (in 'mlumr_normal', line 490, column 17 to line 497, column 3)",
-  " (in 'mlumr_normal', line 490, column 2 to line 497, column 3)",
-  " (in 'mlumr_normal', line 498, column 2 to column 63)",
-  " (in 'mlumr_normal', line 499, column 2 to column 60)",
-  " (in 'mlumr_normal', line 427, column 66 to line 500, column 1)",
-  " (in 'mlumr_normal', line 514, column 2 to column 14)",
-  " (in 'mlumr_normal', line 516, column 25 to column 63)",
-  " (in 'mlumr_normal', line 516, column 4 to column 63)",
-  " (in 'mlumr_normal', line 515, column 22 to line 517, column 3)",
-  " (in 'mlumr_normal', line 515, column 2 to line 517, column 3)",
-  " (in 'mlumr_normal', line 518, column 2 to column 13)",
-  " (in 'mlumr_normal', line 513, column 75 to line 519, column 1)",
-  " (in 'mlumr_normal', line 524, column 8 to column 14)",
-  " (in 'mlumr_normal', line 524, column 16 to column 21)",
-  " (in 'mlumr_normal', line 524, column 2 to column 61)",
-  " (in 'mlumr_normal', line 525, column 2 to column 14)",
-  " (in 'mlumr_normal', line 529, column 8 to column 24)",
-  " (in 'mlumr_normal', line 530, column 8 to column 31)",
-  " (in 'mlumr_normal', line 528, column 25 to line 531, column 7)",
-  " (in 'mlumr_normal', line 528, column 6 to line 531, column 7)",
-  " (in 'mlumr_normal', line 527, column 25 to line 532, column 5)",
-  " (in 'mlumr_normal', line 527, column 4 to line 532, column 5)",
-  " (in 'mlumr_normal', line 526, column 22 to line 533, column 3)",
-  " (in 'mlumr_normal', line 526, column 2 to line 533, column 3)",
-  " (in 'mlumr_normal', line 534, column 2 to column 13)",
-  " (in 'mlumr_normal', line 523, column 47 to line 535, column 1)",
-  " (in 'mlumr_normal', line 540, column 9 to column 17)",
-  " (in 'mlumr_normal', line 540, column 2 to column 23)",
-  " (in 'mlumr_normal', line 541, column 2 to column 14)",
-  " (in 'mlumr_normal', line 545, column 8 to column 28)",
-  " (in 'mlumr_normal', line 546, column 23 to column 56)",
-  " (in 'mlumr_normal', line 546, column 8 to column 56)",
-  " (in 'mlumr_normal', line 547, column 8 to column 21)",
-  " (in 'mlumr_normal', line 544, column 34 to line 548, column 7)",
-  " (in 'mlumr_normal', line 544, column 6 to line 548, column 7)",
-  " (in 'mlumr_normal', line 543, column 25 to line 549, column 5)",
-  " (in 'mlumr_normal', line 543, column 4 to line 549, column 5)",
-  " (in 'mlumr_normal', line 542, column 22 to line 550, column 3)",
-  " (in 'mlumr_normal', line 542, column 2 to line 550, column 3)",
-  " (in 'mlumr_normal', line 551, column 2 to column 13)",
-  " (in 'mlumr_normal', line 539, column 41 to line 552, column 1)",
-  " (in 'mlumr_normal', line 558, column 2 to column 28)",
-  " (in 'mlumr_normal', line 559, column 2 to column 17)",
-  " (in 'mlumr_normal', line 560, column 2 to column 23)",
-  " (in 'mlumr_normal', line 561, column 2 to column 27)",
-  " (in 'mlumr_normal', line 562, column 8 to column 9)",
-  " (in 'mlumr_normal', line 562, column 2 to column 20)",
-  " (in 'mlumr_normal', line 563, column 2 to column 17)",
-  " (in 'mlumr_normal', line 564, column 2 to column 16)",
-  " (in 'mlumr_normal', line 565, column 2 to column 19)",
-  " (in 'mlumr_normal', line 566, column 22 to column 49)",
-  " (in 'mlumr_normal', line 566, column 2 to column 49)",
-  " (in 'mlumr_normal', line 568, column 4 to column 16)",
-  " (in 'mlumr_normal', line 570, column 6 to column 56)",
-  " (in 'mlumr_normal', line 571, column 6 to column 59)",
-  " (in 'mlumr_normal', line 572, column 6 to column 29)",
-  " (in 'mlumr_normal', line 573, column 6 to column 29)",
-  " (in 'mlumr_normal', line 577, column 8 to column 20)",
-  " (in 'mlumr_normal', line 578, column 8 to column 20)",
-  " (in 'mlumr_normal', line 579, column 8 to column 22)",
-  " (in 'mlumr_normal', line 576, column 43 to line 580, column 7)",
-  " (in 'mlumr_normal', line 576, column 13 to line 580, column 7)",
-  " (in 'mlumr_normal', line 575, column 8 to column 18)",
-  " (in 'mlumr_normal', line 574, column 37 to line 576, column 7)",
-  " (in 'mlumr_normal', line 574, column 6 to line 580, column 7)",
-  " (in 'mlumr_normal', line 569, column 18 to line 581, column 5)",
-  " (in 'mlumr_normal', line 569, column 4 to line 581, column 5)",
-  " (in 'mlumr_normal', line 567, column 17 to line 582, column 3)",
-  " (in 'mlumr_normal', line 567, column 2 to line 582, column 3)",
-  " (in 'mlumr_normal', line 583, column 26 to column 53)",
-  " (in 'mlumr_normal', line 583, column 2 to column 53)",
-  " (in 'mlumr_normal', line 585, column 10 to column 16)",
-  " (in 'mlumr_normal', line 585, column 4 to column 26)",
-  " (in 'mlumr_normal', line 586, column 11 to column 17)",
-  " (in 'mlumr_normal', line 586, column 4 to column 22)",
-  " (in 'mlumr_normal', line 587, column 11 to column 17)",
-  " (in 'mlumr_normal', line 587, column 4 to column 22)",
-  " (in 'mlumr_normal', line 588, column 10 to column 16)",
-  " (in 'mlumr_normal', line 588, column 4 to column 25)",
-  " (in 'mlumr_normal', line 589, column 10 to column 16)",
-  " (in 'mlumr_normal', line 589, column 4 to column 28)",
-  " (in 'mlumr_normal', line 590, column 4 to column 14)",
-  " (in 'mlumr_normal', line 593, column 8 to column 58)",
-  " (in 'mlumr_normal', line 594, column 8 to column 61)",
-  " (in 'mlumr_normal', line 595, column 8 to column 15)",
-  " (in 'mlumr_normal', line 596, column 8 to column 19)",
-  " (in 'mlumr_normal', line 597, column 8 to column 29)",
-  " (in 'mlumr_normal', line 598, column 8 to column 29)",
-  " (in 'mlumr_normal', line 599, column 8 to column 21)",
-  " (in 'mlumr_normal', line 592, column 19 to line 600, column 7)",
-  " (in 'mlumr_normal', line 592, column 6 to line 600, column 7)",
-  " (in 'mlumr_normal', line 591, column 19 to line 601, column 5)",
-  " (in 'mlumr_normal', line 591, column 4 to line 601, column 5)",
-  " (in 'mlumr_normal', line 602, column 21 to column 63)",
-  " (in 'mlumr_normal', line 602, column 4 to column 63)",
-  " (in 'mlumr_normal', line 603, column 16 to column 54)",
-  " (in 'mlumr_normal', line 603, column 4 to column 54)",
-  " (in 'mlumr_normal', line 604, column 4 to column 22)",
-  " (in 'mlumr_normal', line 605, column 30 to line 606, column 69)",
-  " (in 'mlumr_normal', line 605, column 4 to line 606, column 69)",
-  " (in 'mlumr_normal', line 608, column 13 to column 18)",
-  " (in 'mlumr_normal', line 608, column 6 to column 65)",
-  " (in 'mlumr_normal', line 609, column 6 to column 22)",
-  " (in 'mlumr_normal', line 611, column 8 to line 612, column 43)",
-  " (in 'mlumr_normal', line 610, column 6 to line 612, column 43)",
-  " (in 'mlumr_normal', line 614, column 15 to column 20)",
-  " (in 'mlumr_normal', line 614, column 8 to column 69)",
-  " (in 'mlumr_normal', line 615, column 8 to column 56)",
-  " (in 'mlumr_normal', line 616, column 8 to column 55)",
-  " (in 'mlumr_normal', line 618, column 10 to column 37)",
-  " (in 'mlumr_normal', line 619, column 10 to column 35)",
-  " (in 'mlumr_normal', line 620, column 17 to column 32)",
-  " (in 'mlumr_normal', line 620, column 10 to column 40)",
-  " (in 'mlumr_normal', line 622, column 12 to line 623, column 68)",
-  " (in 'mlumr_normal', line 621, column 10 to line 623, column 68)",
-  " (in 'mlumr_normal', line 624, column 10 to column 44)",
-  " (in 'mlumr_normal', line 617, column 25 to line 625, column 9)",
-  " (in 'mlumr_normal', line 617, column 8 to line 625, column 9)",
-  " (in 'mlumr_normal', line 626, column 8 to column 20)",
-  " (in 'mlumr_normal', line 627, column 8 to column 21)",
-  " (in 'mlumr_normal', line 613, column 26 to line 628, column 7)",
-  " (in 'mlumr_normal', line 613, column 6 to line 628, column 7)",
-  " (in 'mlumr_normal', line 629, column 6 to column 24)",
-  " (in 'mlumr_normal', line 607, column 4 to line 630, column 5)",
-  " (in 'mlumr_normal', line 584, column 2 to line 631, column 3)",
-  " (in 'mlumr_normal', line 557, column 60 to line 632, column 1)",
-  " (in 'mlumr_normal', line 643, column 8 to column 14)",
-  " (in 'mlumr_normal', line 643, column 2 to column 24)",
-  " (in 'mlumr_normal', line 644, column 22 to column 60)",
-  " (in 'mlumr_normal', line 644, column 2 to column 60)",
-  " (in 'mlumr_normal', line 645, column 2 to column 13)",
-  " (in 'mlumr_normal', line 642, column 74 to line 646, column 1)",
-  " (in 'mlumr_normal', line 653, column 8 to column 14)",
-  " (in 'mlumr_normal', line 653, column 23 to column 28)",
-  " (in 'mlumr_normal', line 653, column 2 to column 36)",
-  " (in 'mlumr_normal', line 659, column 6 to column 48)",
-  " (in 'mlumr_normal', line 658, column 11 to line 660, column 5)",
-  " (in 'mlumr_normal', line 656, column 6 to column 38)",
-  " (in 'mlumr_normal', line 657, column 25 to column 64)",
-  " (in 'mlumr_normal', line 657, column 6 to column 64)",
-  " (in 'mlumr_normal', line 655, column 25 to line 658, column 5)",
-  " (in 'mlumr_normal', line 655, column 4 to line 660, column 5)",
-  " (in 'mlumr_normal', line 654, column 22 to line 661, column 3)",
-  " (in 'mlumr_normal', line 654, column 2 to line 661, column 3)",
-  " (in 'mlumr_normal', line 662, column 2 to column 15)",
-  " (in 'mlumr_normal', line 652, column 64 to line 663, column 1)",
-  " (in 'mlumr_normal', line 668, column 2 to column 32)",
-  " (in 'mlumr_normal', line 667, column 43 to line 669, column 1)",
-  " (in 'mlumr_normal', line 674, column 2 to column 68)",
-  " (in 'mlumr_normal', line 676, column 4 to column 78)",
-  " (in 'mlumr_normal', line 675, column 2 to line 676, column 78)",
-  " (in 'mlumr_normal', line 678, column 4 to line 679, column 41)",
-  " (in 'mlumr_normal', line 677, column 2 to line 679, column 41)",
-  " (in 'mlumr_normal', line 680, column 2 to column 12)",
-  " (in 'mlumr_normal', line 673, column 68 to line 681, column 1)",
-  " (in 'mlumr_normal', line 691, column 2 to column 12)",
-  " (in 'mlumr_normal', line 692, column 47 to column 54)",
-  " (in 'mlumr_normal', line 692, column 33 to column 54)",
-  " (in 'mlumr_normal', line 692, column 2 to column 54)",
-  " (in 'mlumr_normal', line 693, column 9 to column 10)",
-  " (in 'mlumr_normal', line 693, column 2 to column 18)",
-  " (in 'mlumr_normal', line 694, column 9 to column 10)",
-  " (in 'mlumr_normal', line 694, column 2 to column 18)",
-  " (in 'mlumr_normal', line 695, column 9 to column 10)",
-  " (in 'mlumr_normal', line 695, column 2 to column 18)",
-  " (in 'mlumr_normal', line 696, column 2 to column 19)",
-  " (in 'mlumr_normal', line 697, column 2 to column 15)",
-  " (in 'mlumr_normal', line 698, column 2 to column 12)",
-  " (in 'mlumr_normal', line 699, column 2 to column 9)",
-  " (in 'mlumr_normal', line 700, column 2 to column 17)",
-  " (in 'mlumr_normal', line 701, column 2 to column 18)",
-  " (in 'mlumr_normal', line 702, column 2 to column 18)",
-  " (in 'mlumr_normal', line 703, column 2 to column 20)",
-  " (in 'mlumr_normal', line 704, column 2 to column 14)",
-  " (in 'mlumr_normal', line 705, column 2 to column 10)",
-  " (in 'mlumr_normal', line 708, column 6 to column 13)",
-  " (in 'mlumr_normal', line 709, column 6 to column 58)",
-  " (in 'mlumr_normal', line 710, column 6 to column 61)",
-  " (in 'mlumr_normal', line 711, column 6 to column 30)",
-  " (in 'mlumr_normal', line 713, column 47 to column 60)",
-  " (in 'mlumr_normal', line 713, column 11 to column 60)",
-  " (in 'mlumr_normal', line 712, column 43 to column 56)",
-  " (in 'mlumr_normal', line 712, column 6 to line 713, column 60)",
-  " (in 'mlumr_normal', line 707, column 18 to line 714, column 5)",
-  " (in 'mlumr_normal', line 707, column 4 to line 714, column 5)",
-  " (in 'mlumr_normal', line 706, column 33 to line 715, column 3)",
-  " (in 'mlumr_normal', line 706, column 2 to line 715, column 3)",
-  " (in 'mlumr_normal', line 716, column 16 to column 61)",
-  " (in 'mlumr_normal', line 716, column 2 to column 61)",
-  " (in 'mlumr_normal', line 718, column 4 to column 65)",
-  " (in 'mlumr_normal', line 719, column 15 to column 56)",
-  " (in 'mlumr_normal', line 719, column 4 to column 56)",
-  " (in 'mlumr_normal', line 720, column 15 to column 62)",
-  " (in 'mlumr_normal', line 720, column 4 to column 62)",
-  " (in 'mlumr_normal', line 721, column 4 to column 14)",
-  " (in 'mlumr_normal', line 717, column 60 to line 722, column 3)",
-  " (in 'mlumr_normal', line 717, column 2 to line 722, column 3)",
-  " (in 'mlumr_normal', line 723, column 2 to column 17)",
-  " (in 'mlumr_normal', line 724, column 2 to column 46)",
-  " (in 'mlumr_normal', line 725, column 2 to column 53)",
-  " (in 'mlumr_normal', line 726, column 2 to column 47)",
-  " (in 'mlumr_normal', line 728, column 4 to column 31)",
-  " (in 'mlumr_normal', line 727, column 56 to line 729, column 3)",
-  " (in 'mlumr_normal', line 727, column 2 to line 729, column 3)",
-  " (in 'mlumr_normal', line 730, column 14 to column 56)",
-  " (in 'mlumr_normal', line 730, column 2 to column 56)",
-  " (in 'mlumr_normal', line 731, column 2 to column 42)",
-  " (in 'mlumr_normal', line 732, column 18 to column 40)",
-  " (in 'mlumr_normal', line 732, column 2 to column 40)",
-  " (in 'mlumr_normal', line 736, column 4 to column 71)",
-  " (in 'mlumr_normal', line 735, column 9 to line 737, column 3)",
-  " (in 'mlumr_normal', line 734, column 4 to column 41)",
-  " (in 'mlumr_normal', line 733, column 28 to line 735, column 3)",
-  " (in 'mlumr_normal', line 733, column 2 to line 737, column 3)",
-  " (in 'mlumr_normal', line 738, column 2 to column 69)",
-  " (in 'mlumr_normal', line 739, column 13 to column 34)",
-  " (in 'mlumr_normal', line 739, column 2 to column 34)",
-  " (in 'mlumr_normal', line 740, column 2 to column 36)",
-  " (in 'mlumr_normal', line 741, column 2 to column 12)",
-  " (in 'mlumr_normal', line 690, column 60 to line 742, column 1)",
-  " (in 'mlumr_normal', line 748, column 16 to column 29)",
-  " (in 'mlumr_normal', line 748, column 2 to column 29)",
-  " (in 'mlumr_normal', line 749, column 2 to column 37)",
-  " (in 'mlumr_normal', line 747, column 37 to line 750, column 1)",
-  " (in 'mlumr_normal', line 761, column 4 to line 764, column 81)",
-  " (in 'mlumr_normal', line 760, column 2 to line 764, column 81)",
-  " (in 'mlumr_normal', line 766, column 4 to line 767, column 53)",
-  " (in 'mlumr_normal', line 765, column 2 to line 767, column 53)",
-  " (in 'mlumr_normal', line 769, column 19 to column 75)",
-  " (in 'mlumr_normal', line 769, column 4 to column 75)",
-  " (in 'mlumr_normal', line 770, column 4 to column 59)",
-  " (in 'mlumr_normal', line 768, column 21 to line 771, column 3)",
-  " (in 'mlumr_normal', line 768, column 2 to line 771, column 3)",
-  " (in 'mlumr_normal', line 773, column 4 to column 79)",
-  " (in 'mlumr_normal', line 772, column 2 to line 773, column 79)",
-  " (in 'mlumr_normal', line 774, column 2 to column 73)",
-  " (in 'mlumr_normal', line 759, column 66 to line 775, column 1)",
-  " (in 'mlumr_normal', line 789, column 11 to column 26)",
-  " (in 'mlumr_normal', line 789, column 4 to column 71)",
-  " (in 'mlumr_normal', line 790, column 4 to line 792, column 59)",
-  " (in 'mlumr_normal', line 788, column 27 to line 793, column 3)",
-  " (in 'mlumr_normal', line 788, column 2 to line 793, column 3)",
-  " (in 'mlumr_normal', line 787, column 58 to line 794, column 1)",
-  " (in 'mlumr_normal', line 799, column 20 to column 58)",
-  " (in 'mlumr_normal', line 799, column 2 to column 58)",
-  " (in 'mlumr_normal', line 800, column 2 to column 61)",
-  " (in 'mlumr_normal', line 798, column 72 to line 801, column 1)",
-  " (in 'mlumr_normal', line 809, column 4 to line 811, column 73)",
-  " (in 'mlumr_normal', line 808, column 27 to line 812, column 3)",
-  " (in 'mlumr_normal', line 808, column 2 to line 812, column 3)",
-  " (in 'mlumr_normal', line 807, column 57 to line 813, column 1)",
-  " (in 'mlumr_normal', line 823, column 2 to column 34)",
-  " (in 'mlumr_normal', line 824, column 8 to column 15)",
-  " (in 'mlumr_normal', line 824, column 24 to column 29)",
-  " (in 'mlumr_normal', line 824, column 2 to column 36)",
-  " (in 'mlumr_normal', line 829, column 6 to column 42)",
-  " (in 'mlumr_normal', line 827, column 6 to column 56)",
-  " (in 'mlumr_normal', line 826, column 4 to line 829, column 42)",
-  " (in 'mlumr_normal', line 825, column 23 to line 830, column 3)",
-  " (in 'mlumr_normal', line 825, column 2 to line 830, column 3)",
-  " (in 'mlumr_normal', line 831, column 2 to column 14)",
-  " (in 'mlumr_normal', line 822, column 64 to line 832, column 1)",
-  " (in 'mlumr_normal', line 840, column 21 to column 39)",
-  " (in 'mlumr_normal', line 840, column 2 to column 39)",
-  " (in 'mlumr_normal', line 841, column 9 to column 32)",
-  " (in 'mlumr_normal', line 841, column 2 to column 76)",
-  " (in 'mlumr_normal', line 842, column 2 to column 69)",
-  " (in 'mlumr_normal', line 839, column 50 to line 843, column 1)",
-  " (in 'mlumr_normal', line 853, column 13 to column 18)",
-  " (in 'mlumr_normal', line 853, column 6 to column 53)",
-  " (in 'mlumr_normal', line 858, column 8 to column 63)",
-  " (in 'mlumr_normal', line 859, column 8 to column 49)",
-  " (in 'mlumr_normal', line 857, column 13 to line 860, column 7)",
-  " (in 'mlumr_normal', line 855, column 8 to column 49)",
-  " (in 'mlumr_normal', line 856, column 8 to column 52)",
-  " (in 'mlumr_normal', line 854, column 21 to line 857, column 7)",
-  " (in 'mlumr_normal', line 854, column 6 to line 860, column 7)",
-  " (in 'mlumr_normal', line 852, column 29 to line 861, column 5)",
-  " (in 'mlumr_normal', line 852, column 4 to line 861, column 5)",
-  " (in 'mlumr_normal', line 851, column 52 to line 862, column 3)",
-  " (in 'mlumr_normal', line 870, column 24 to column 62)",
-  " (in 'mlumr_normal', line 870, column 6 to column 62)",
-  " (in 'mlumr_normal', line 871, column 6 to column 25)",
-  " (in 'mlumr_normal', line 869, column 19 to line 872, column 5)",
-  " (in 'mlumr_normal', line 869, column 4 to line 872, column 5)",
-  " (in 'mlumr_normal', line 873, column 22 to column 57)",
-  " (in 'mlumr_normal', line 873, column 4 to column 57)",
-  " (in 'mlumr_normal', line 874, column 4 to column 35)",
-  " (in 'mlumr_normal', line 868, column 42 to line 875, column 3)",
-  " (in 'mlumr_normal', line 884, column 6 to line 885, column 46)",
-  " (in 'mlumr_normal', line 886, column 6 to column 59)",
-  " (in 'mlumr_normal', line 883, column 29 to line 887, column 5)",
-  " (in 'mlumr_normal', line 883, column 4 to line 887, column 5)",
-  " (in 'mlumr_normal', line 882, column 58 to line 888, column 3)"};
+  " (in 'mlumr_normal', line 70, column 2 to column 47)",
+  " (in 'mlumr_normal', line 69, column 32 to line 71, column 1)",
+  " (in 'mlumr_normal', line 74, column 2 to column 71)",
+  " (in 'mlumr_normal', line 73, column 61 to line 75, column 1)",
+  " (in 'mlumr_normal', line 83, column 4 to column 26)",
+  " (in 'mlumr_normal', line 82, column 2 to line 83, column 26)",
+  " (in 'mlumr_normal', line 88, column 4 to column 50)",
+  " (in 'mlumr_normal', line 86, column 4 to column 49)",
+  " (in 'mlumr_normal', line 85, column 7 to line 88, column 50)",
+  " (in 'mlumr_normal', line 84, column 22 to column 31)",
+  " (in 'mlumr_normal', line 84, column 2 to line 88, column 50)",
+  " (in 'mlumr_normal', line 79, column 44 to line 89, column 1)",
+  " (in 'mlumr_normal', line 97, column 8 to column 14)",
+  " (in 'mlumr_normal', line 97, column 2 to column 24)",
+  " (in 'mlumr_normal', line 98, column 22 to column 60)",
+  " (in 'mlumr_normal', line 98, column 2 to column 60)",
+  " (in 'mlumr_normal', line 99, column 2 to column 13)",
+  " (in 'mlumr_normal', line 96, column 74 to line 100, column 1)",
+  " (in 'mlumr_normal', line 107, column 8 to column 14)",
+  " (in 'mlumr_normal', line 107, column 23 to column 28)",
+  " (in 'mlumr_normal', line 107, column 2 to column 36)",
+  " (in 'mlumr_normal', line 113, column 6 to column 48)",
+  " (in 'mlumr_normal', line 112, column 11 to line 114, column 5)",
+  " (in 'mlumr_normal', line 110, column 6 to column 38)",
+  " (in 'mlumr_normal', line 111, column 25 to column 64)",
+  " (in 'mlumr_normal', line 111, column 6 to column 64)",
+  " (in 'mlumr_normal', line 109, column 25 to line 112, column 5)",
+  " (in 'mlumr_normal', line 109, column 4 to line 114, column 5)",
+  " (in 'mlumr_normal', line 108, column 22 to line 115, column 3)",
+  " (in 'mlumr_normal', line 108, column 2 to line 115, column 3)",
+  " (in 'mlumr_normal', line 116, column 2 to column 15)",
+  " (in 'mlumr_normal', line 106, column 64 to line 117, column 1)",
+  " (in 'mlumr_normal', line 122, column 2 to column 32)",
+  " (in 'mlumr_normal', line 121, column 43 to line 123, column 1)",
+  " (in 'mlumr_normal', line 133, column 2 to column 34)",
+  " (in 'mlumr_normal', line 134, column 8 to column 15)",
+  " (in 'mlumr_normal', line 134, column 24 to column 29)",
+  " (in 'mlumr_normal', line 134, column 2 to column 36)",
+  " (in 'mlumr_normal', line 139, column 6 to column 42)",
+  " (in 'mlumr_normal', line 137, column 6 to column 56)",
+  " (in 'mlumr_normal', line 136, column 4 to line 139, column 42)",
+  " (in 'mlumr_normal', line 135, column 23 to line 140, column 3)",
+  " (in 'mlumr_normal', line 135, column 2 to line 140, column 3)",
+  " (in 'mlumr_normal', line 141, column 2 to column 14)",
+  " (in 'mlumr_normal', line 132, column 64 to line 142, column 1)",
+  " (in 'mlumr_normal', line 150, column 21 to column 39)",
+  " (in 'mlumr_normal', line 150, column 2 to column 39)",
+  " (in 'mlumr_normal', line 151, column 9 to column 32)",
+  " (in 'mlumr_normal', line 151, column 2 to column 76)",
+  " (in 'mlumr_normal', line 152, column 2 to column 69)",
+  " (in 'mlumr_normal', line 149, column 50 to line 153, column 1)",
+  " (in 'mlumr_normal', line 163, column 13 to column 18)",
+  " (in 'mlumr_normal', line 163, column 6 to column 53)",
+  " (in 'mlumr_normal', line 168, column 8 to column 63)",
+  " (in 'mlumr_normal', line 169, column 8 to column 49)",
+  " (in 'mlumr_normal', line 167, column 13 to line 170, column 7)",
+  " (in 'mlumr_normal', line 165, column 8 to column 49)",
+  " (in 'mlumr_normal', line 166, column 8 to column 52)",
+  " (in 'mlumr_normal', line 164, column 21 to line 167, column 7)",
+  " (in 'mlumr_normal', line 164, column 6 to line 170, column 7)",
+  " (in 'mlumr_normal', line 162, column 29 to line 171, column 5)",
+  " (in 'mlumr_normal', line 162, column 4 to line 171, column 5)",
+  " (in 'mlumr_normal', line 161, column 52 to line 172, column 3)",
+  " (in 'mlumr_normal', line 180, column 24 to column 62)",
+  " (in 'mlumr_normal', line 180, column 6 to column 62)",
+  " (in 'mlumr_normal', line 181, column 6 to column 25)",
+  " (in 'mlumr_normal', line 179, column 19 to line 182, column 5)",
+  " (in 'mlumr_normal', line 179, column 4 to line 182, column 5)",
+  " (in 'mlumr_normal', line 183, column 22 to column 57)",
+  " (in 'mlumr_normal', line 183, column 4 to column 57)",
+  " (in 'mlumr_normal', line 184, column 4 to column 35)",
+  " (in 'mlumr_normal', line 178, column 42 to line 185, column 3)",
+  " (in 'mlumr_normal', line 194, column 6 to line 195, column 46)",
+  " (in 'mlumr_normal', line 196, column 6 to column 59)",
+  " (in 'mlumr_normal', line 193, column 29 to line 197, column 5)",
+  " (in 'mlumr_normal', line 193, column 4 to line 197, column 5)",
+  " (in 'mlumr_normal', line 192, column 58 to line 198, column 3)"};
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -1004,15 +507,6 @@ template <typename T0__, typename T1__, typename T2__, typename T3__,
 stan::return_type_t<T0__, T1__, T2__, T4__>
 log_prior_sigma(const T0__& sigma, const T1__& location, const T2__& scale,
                 const T3__& dist, const T4__& df, std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>, T2__>
-log_prior_std_vector(const T0__& z_arg__, const T1__& dist, const T2__& df,
-                     std::ostream* pstream__);
 template <typename T0__,
           stan::require_all_t<stan::is_col_vector<T0__>,
                               stan::is_vt_not_complex<T0__>>* = nullptr>
@@ -1033,205 +527,6 @@ template <typename T0__, typename T1__,
                                 stan::is_floating_point<T1__>>>* = nullptr>
 stan::return_type_t<T0__, T1__>
 exp_difference(const T0__& log_x, const T1__& log_y, std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>* = nullptr>
-stan::return_type_t<T0__>
-inv_link_binary(const T0__& eta, const T1__& link_code, std::ostream*
-                pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>* = nullptr>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-inv_link_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                    std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>* = nullptr>
-stan::return_type_t<T0__>
-log_event_prob_binary(const T0__& eta, const T1__& link_code, std::ostream*
-                      pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>* = nullptr>
-stan::return_type_t<T0__>
-log_nonevent_prob_binary(const T0__& eta, const T1__& link_code,
-                         std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>* = nullptr>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-log_event_prob_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                          std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>* = nullptr>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-log_nonevent_prob_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                             std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>>
-log_mean_event_binary(const T0__& eta_arg__, const T1__& link_code,
-                      std::ostream* pstream__);
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>>
-log_mean_nonevent_binary(const T0__& eta_arg__, const T1__& link_code,
-                         std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
-                                stan::is_floating_point<T1__>>,
-                              stan::is_integral<T2__>>* = nullptr>
-stan::return_type_t<T1__>
-bernoulli_link_lpmf(const T0__& y, const T1__& eta, const T2__& link_code,
-                    std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>>
-integrated_binomial_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
-                         const T3__& link_code, std::ostream* pstream__);
-template <typename T0__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>>
-binomial2_log_mean_exp(const T0__& x_arg__, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>>
-integrated_binomial2_lpmf(const T0__& r, const T1__& n, const T2__&
-                          eta_arg__, const T3__& link_code, std::ostream*
-                          pstream__);
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
-                                stan::is_floating_point<T1__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
-                                stan::is_floating_point<T3__>>>* = nullptr>
-stan::return_type_t<T0__, T1__, T2__, T3__>
-binomial_log_mass(const T0__& i, const T1__& m, const T2__& log_p,
-                  const T3__& log_q, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__, typename T6__,
-          typename T7__, typename T8__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
-                                stan::is_floating_point<T3__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T4__>,
-                                stan::is_floating_point<T4__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T5__>,
-                                stan::is_floating_point<T5__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T6__>,
-                                stan::is_floating_point<T6__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T7__>,
-                                stan::is_floating_point<T7__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T8__>,
-                                stan::is_floating_point<T8__>>>* = nullptr>
-stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
-  stan::return_type_t<T7__, T8__>>
-three_piece_lpmf(const T0__& t, const T1__& n, const T2__& lu, const T3__&
-                 l1u, const T4__& d0, const T5__& g, const T6__& k,
-                 const T7__& h, const T8__& hb, std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_col_vector<T1__>,
-                              stan::is_vt_not_complex<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>, T2__>
-pair_sum(const T0__& m_arg__, const T1__& x_arg__, const T2__& A,
-         std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>,
-                              stan::is_col_vector<T5__>,
-                              stan::is_vt_not_complex<T5__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>,
-  stan::base_type_t<T5__>>
-integrated_binomial_moments_lpmf(const T0__& r, const T1__& n, const T2__&
-                                 eta_arg__, const T3__& link_code,
-                                 const T4__& log_w_arg__, const T5__&
-                                 m_all_arg__, std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_std_vector<T1__>,
-                              stan::is_integral<stan::value_type_t<T1__>>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_std_vector<stan::value_type_t<T2__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T2__>>>>* = nullptr>
-int
-lchoose_size(const T0__& n_rows, const T1__& row_weighted, const T2__& c_all,
-             std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>,
-                              stan::is_std_vector<T3__>,
-                              stan::is_std_vector<stan::value_type_t<T3__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T3__>>>>* = nullptr>
-std::vector<std::vector<int>>
-lchoose_start(const T0__& n_rows, const T1__& n_int, const T2__&
-              row_weighted, const T3__& c_all, std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>,
-                              stan::is_std_vector<T3__>,
-                              stan::is_std_vector<stan::value_type_t<T3__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T3__>>>>* = nullptr>
-Eigen::Matrix<double,-1,1>
-lchoose_table(const T0__& size_out, const T1__& n_rows, const T2__&
-              row_weighted, const T3__& c_all, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_col_vector<T1__>,
-                              stan::is_vt_not_complex<T1__>,
-                              stan::is_integral<T2__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T1__>, stan::base_type_t<T4__>>
-integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
-                               const T2__& link_code, const std::vector<int>&
-                               c, const T4__& lch_arg__,
-                               const std::vector<int>& start, std::ostream*
-                               pstream__);
 template <typename T0__, typename T1__, typename T2__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_integral<T1__>,
@@ -1259,109 +554,6 @@ template <typename T0__, typename T1__,
 stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>>
 log_wmean_exp(const T0__& x_arg__, const T1__& log_w_arg__, std::ostream*
               pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
-integrated_binomial_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
-                                  eta_arg__, const T3__& link_code,
-                                  const T4__& log_w_arg__, std::ostream*
-                                  pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
-integrated_binomial2_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
-                                   eta_arg__, const T3__& link_code,
-                                   const T4__& log_w_all_arg__,
-                                   const std::vector<int>& c, std::ostream*
-                                   pstream__);
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_std_vector<stan::value_type_t<T2__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T2__>>>,
-                              stan::is_integral<T3__>>* = nullptr>
-std::vector<std::vector<int>>
-point_counts(const T0__& n_rows, const T1__& weighted, const T2__& c_int,
-             const T3__& n_int, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__, typename T6__,
-          typename T8__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_integral<T4__>,
-                              stan::is_integral<T5__>,
-                              stan::is_col_vector<T6__>,
-                              stan::is_vt_not_complex<T6__>,
-                              stan::is_col_vector<T8__>,
-                              stan::is_vt_not_complex<T8__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T6__>,
-  stan::base_type_t<T8__>>
-binary_row_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
-                const T3__& link_code, const T4__& code, const T5__&
-                row_weighted, const T6__& log_w_arg__,
-                const std::vector<int>& c, const T8__& lch_arg__,
-                const std::vector<int>& lch_start, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T4__, typename T10__,
-          typename T_lp__, typename T_lp_accum__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>,
-                              stan::is_col_vector<T10__>,
-                              stan::is_vt_not_complex<T10__>>* = nullptr>
-void
-binary_rows_weighted_lp(const T0__& coef_arg__,
-                        const std::vector<Eigen::Matrix<double,-1,-1>>&
-                        Xq_int, const std::vector<int>& r_agd,
-                        const std::vector<int>& n_agd, const T4__&
-                        log_offset_arg__, const int& link_code, const int&
-                        code, const std::vector<int>& row_weighted,
-                        const std::vector<Eigen::Matrix<double,-1,1>>& log_w,
-                        const std::vector<std::vector<int>>& c_all,
-                        const T10__& lch_arg__,
-                        const std::vector<std::vector<int>>& lch_start,
-                        T_lp__& lp__, T_lp_accum__& lp_accum__, std::ostream*
-                        pstream__);
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T2__>>
-row_log_mean_rate(const T0__& log_rate_arg__, const T1__& row_weighted,
-                  const T2__& log_w_arg__, std::ostream* pstream__);
-template <bool propto__, typename T0__, typename T_lp__,
-          typename T_lp_accum__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>>* = nullptr>
-void
-poisson_rows_weighted_lp(const T0__& coef_arg__,
-                         const std::vector<Eigen::Matrix<double,-1,-1>>&
-                         Xq_int, const std::vector<int>& r_agd,
-                         const std::vector<double>& E_agd,
-                         const std::vector<int>& row_weighted,
-                         const std::vector<Eigen::Matrix<double,-1,1>>&
-                         log_w, T_lp__& lp__, T_lp_accum__& lp_accum__,
-                         std::ostream* pstream__);
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           stan::require_all_t<stan::is_col_vector<T0__>,
                               stan::is_vt_not_complex<T0__>,
@@ -1611,41 +803,6 @@ log_prior_sigma(const T0__& sigma, const T1__& location, const T2__& scale,
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
-// real log_prior_std_vector(vector, int, real)
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>>*>
-stan::return_type_t<stan::base_type_t<T0__>, T2__>
-log_prior_std_vector(const T0__& z_arg__, const T1__& dist, const T2__& df,
-                     std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>, T2__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& z = stan::math::to_ref(z_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 374;
-    if (stan::math::logical_eq(dist, 0)) {
-      current_statement__ = 373;
-      return stan::math::std_normal_lpdf<false>(z);
-    } else {
-      current_statement__ = 372;
-      return stan::math::student_t_lpdf<false>(z, df, static_cast<double>(0),
-               static_cast<double>(1));
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
 // real log_mean_exp_vec(vector)
 template <typename T0__,
           stan::require_all_t<stan::is_col_vector<T0__>,
@@ -1664,7 +821,7 @@ log_mean_exp_vec(const T0__& x_arg__, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 376;
+    current_statement__ = 372;
     return (stan::math::log_sum_exp(x) -
            stan::math::log(stan::math::num_elements(x)));
   } catch (const std::exception& e) {
@@ -1694,7 +851,7 @@ log_weighted_mean_exp_vec(const T0__& log_x_arg__, const T1__& weights_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 378;
+    current_statement__ = 374;
     return (stan::math::log_sum_exp(
               stan::math::add(stan::math::log(weights), log_x))
            - stan::math::log_sum_exp(stan::math::log(weights)));
@@ -1721,1586 +878,31 @@ exp_difference(const T0__& log_x, const T1__& log_y, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 381;
+    current_statement__ = 377;
     if ((stan::math::primitive_value(
            (stan::math::primitive_value(
               (stan::math::primitive_value(stan::math::is_inf(log_x)) &&
               stan::math::primitive_value(stan::math::is_inf(log_y)))) &&
            stan::math::primitive_value(stan::math::logical_gt(log_x, 0))))
         && stan::math::primitive_value(stan::math::logical_gt(log_y, 0)))) {
-      current_statement__ = 380;
+      current_statement__ = 376;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::not_a_number());
     }
-    current_statement__ = 386;
+    current_statement__ = 382;
     if (stan::math::logical_eq(log_x, log_y)) {
-      current_statement__ = 385;
+      current_statement__ = 381;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     } else {
-      current_statement__ = 384;
+      current_statement__ = 380;
       if (stan::math::logical_gt(log_x, log_y)) {
-        current_statement__ = 383;
+        current_statement__ = 379;
         return stan::math::exp((log_x +
                  stan::math::log1m_exp((log_y - log_x))));
       } else {
-        current_statement__ = 382;
+        current_statement__ = 378;
         return -(stan::math::exp((log_y +
                    stan::math::log1m_exp((log_x - log_y)))));
-      }
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real inv_link_binary(real, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>*>
-stan::return_type_t<T0__>
-inv_link_binary(const T0__& eta, const T1__& link_code, std::ostream*
-                pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T0__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 392;
-    if (stan::math::logical_eq(link_code, 1)) {
-      current_statement__ = 391;
-      return stan::math::inv_logit(eta);
-    } else {
-      current_statement__ = 390;
-      if (stan::math::logical_eq(link_code, 2)) {
-        current_statement__ = 389;
-        return stan::math::Phi(eta);
-      } else {
-        current_statement__ = 388;
-        return stan::math::inv_cloglog(eta);
-      }
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// vector inv_link_binary_vec(vector, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>*>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-inv_link_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                    std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 394;
-    N = stan::math::num_elements(eta);
-    current_statement__ = 395;
-    stan::math::validate_non_negative_index("result", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> result =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 398;
-    for (int i = 1; i <= N; ++i) {
-      current_statement__ = 397;
-      stan::model::assign(result,
-        inv_link_binary(
-          stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-          link_code, pstream__), "assigning variable result",
-        stan::model::index_uni(i));
-    }
-    current_statement__ = 399;
-    return result;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real log_event_prob_binary(real, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>*>
-stan::return_type_t<T0__>
-log_event_prob_binary(const T0__& eta, const T1__& link_code, std::ostream*
-                      pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T0__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 407;
-    if (stan::math::logical_eq(link_code, 1)) {
-      current_statement__ = 406;
-      return -(stan::math::log1p_exp(-(eta)));
-    } else {
-      current_statement__ = 405;
-      if (stan::math::logical_eq(link_code, 2)) {
-        current_statement__ = 404;
-        return stan::math::std_normal_lcdf(eta);
-      } else {
-        current_statement__ = 403;
-        if (stan::math::logical_lt(eta, -(37))) {
-          current_statement__ = 402;
-          return eta;
-        } else {
-          current_statement__ = 401;
-          return stan::math::log1m_exp(-(stan::math::exp(eta)));
-        }
-      }
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real log_nonevent_prob_binary(real, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::is_integral<T1__>>*>
-stan::return_type_t<T0__>
-log_nonevent_prob_binary(const T0__& eta, const T1__& link_code,
-                         std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T0__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 413;
-    if (stan::math::logical_eq(link_code, 1)) {
-      current_statement__ = 412;
-      return -(stan::math::log1p_exp(eta));
-    } else {
-      current_statement__ = 411;
-      if (stan::math::logical_eq(link_code, 2)) {
-        current_statement__ = 410;
-        return stan::math::std_normal_lcdf(-(eta));
-      } else {
-        current_statement__ = 409;
-        return -(stan::math::exp(eta));
-      }
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// vector log_event_prob_binary_vec(vector, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>*>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-log_event_prob_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                          std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 415;
-    N = stan::math::num_elements(eta);
-    current_statement__ = 416;
-    stan::math::validate_non_negative_index("result", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> result =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 419;
-    for (int i = 1; i <= N; ++i) {
-      current_statement__ = 418;
-      stan::model::assign(result,
-        log_event_prob_binary(
-          stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-          link_code, pstream__), "assigning variable result",
-        stan::model::index_uni(i));
-    }
-    current_statement__ = 420;
-    return result;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// vector log_nonevent_prob_binary_vec(vector, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>*>
-Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>
-log_nonevent_prob_binary_vec(const T0__& eta_arg__, const T1__& link_code,
-                             std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 422;
-    N = stan::math::num_elements(eta);
-    current_statement__ = 423;
-    stan::math::validate_non_negative_index("result", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> result =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 426;
-    for (int i = 1; i <= N; ++i) {
-      current_statement__ = 425;
-      stan::model::assign(result,
-        log_nonevent_prob_binary(
-          stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-          link_code, pstream__), "assigning variable result",
-        stan::model::index_uni(i));
-    }
-    current_statement__ = 427;
-    return result;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real log_mean_event_binary(vector, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>*>
-stan::return_type_t<stan::base_type_t<T0__>>
-log_mean_event_binary(const T0__& eta_arg__, const T1__& link_code,
-                      std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 429;
-    return (stan::math::log_sum_exp(
-              log_event_prob_binary_vec(eta, link_code, pstream__))
-           - stan::math::log(stan::math::num_elements(eta)));
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real log_mean_nonevent_binary(vector, int)
-template <typename T0__, typename T1__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>>*>
-stan::return_type_t<stan::base_type_t<T0__>>
-log_mean_nonevent_binary(const T0__& eta_arg__, const T1__& link_code,
-                         std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 431;
-    return (stan::math::log_sum_exp(
-              log_nonevent_prob_binary_vec(eta, link_code, pstream__))
-           - stan::math::log(stan::math::num_elements(eta)));
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real bernoulli_link_lpmf(int, real, int)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
-                                stan::is_floating_point<T1__>>,
-                              stan::is_integral<T2__>>*>
-stan::return_type_t<T1__>
-bernoulli_link_lpmf(const T0__& y, const T1__& eta, const T2__& link_code,
-                    std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T1__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 434;
-    if (stan::math::logical_eq(y, 1)) {
-      current_statement__ = 433;
-      return log_event_prob_binary(eta, link_code, pstream__);
-    }
-    current_statement__ = 435;
-    return log_nonevent_prob_binary(eta, link_code, pstream__);
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real integrated_binomial_lpmf(int, int, vector, int)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>>*>
-stan::return_type_t<stan::base_type_t<T2__>>
-integrated_binomial_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
-                         const T3__& link_code, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 437;
-    lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
-      stan::math::lgamma(((n - r) + 1.0)));
-    current_statement__ = 439;
-    if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 438;
-      lp = (lp + (r * log_mean_event_binary(eta, link_code, pstream__)));
-    }
-    current_statement__ = 441;
-    if (stan::math::logical_lt(r, n)) {
-      current_statement__ = 440;
-      lp = (lp + ((n - r) *
-        log_mean_nonevent_binary(eta, link_code, pstream__)));
-    }
-    current_statement__ = 442;
-    return lp;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real binomial2_log_mean_exp(vector)
-template <typename T0__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>>*>
-stan::return_type_t<stan::base_type_t<T0__>>
-binomial2_log_mean_exp(const T0__& x_arg__, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& x = stan::math::to_ref(x_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ m = DUMMY_VAR__;
-    current_statement__ = 444;
-    m = stan::math::max(x);
-    current_statement__ = 446;
-    if (stan::math::logical_eq(m, stan::math::negative_infinity())) {
-      current_statement__ = 445;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity());
-    }
-    current_statement__ = 447;
-    return (m +
-           stan::math::log(
-             stan::math::mean(stan::math::exp(stan::math::subtract(x, m)))));
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real integrated_binomial2_lpmf(int, int, vector, int)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>>*>
-stan::return_type_t<stan::base_type_t<T2__>>
-integrated_binomial2_lpmf(const T0__& r, const T1__& n, const T2__&
-                          eta_arg__, const T3__& link_code, std::ostream*
-                          pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 449;
-    N = stan::math::num_elements(eta);
-    current_statement__ = 450;
-    stan::math::validate_non_negative_index("log_p", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_p =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 451;
-    stan::model::assign(log_p,
-      log_event_prob_binary_vec(eta, link_code, pstream__),
-      "assigning variable log_p");
-    current_statement__ = 452;
-    stan::math::validate_non_negative_index("log_q", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_q =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 453;
-    stan::model::assign(log_q,
-      log_nonevent_prob_binary_vec(eta, link_code, pstream__),
-      "assigning variable log_q");
-    local_scalar_t__ m = DUMMY_VAR__;
-    local_scalar_t__ log_p_bar = DUMMY_VAR__;
-    local_scalar_t__ log_p2_bar = DUMMY_VAR__;
-    local_scalar_t__ log_p_star = DUMMY_VAR__;
-    local_scalar_t__ log1m_p_star = DUMMY_VAR__;
-    local_scalar_t__ n_star = DUMMY_VAR__;
-    local_scalar_t__ lp = DUMMY_VAR__;
-    int n_ends = std::numeric_limits<int>::min();
-    current_statement__ = 461;
-    n_ends = 0;
-    int n_ones = std::numeric_limits<int>::min();
-    current_statement__ = 462;
-    n_ones = 0;
-    current_statement__ = 471;
-    for (int i = 1; i <= N; ++i) {
-      current_statement__ = 469;
-      if (stan::math::logical_eq(
-            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i)),
-            stan::math::negative_infinity())) {
-        current_statement__ = 467;
-        n_ends = (n_ends + 1);
-      } else {
-        current_statement__ = 466;
-        if (stan::math::logical_eq(
-              stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i)),
-              stan::math::negative_infinity())) {
-          current_statement__ = 463;
-          n_ends = (n_ends + 1);
-          current_statement__ = 464;
-          n_ones = (n_ones + 1);
-        }
-      }
-    }
-    current_statement__ = 474;
-    if (stan::math::logical_eq(n_ends, N)) {
-      current_statement__ = 472;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               (stan::math::logical_eq(((1.0 * r) * N), ((1.0 * n) * n_ones)) ? 0.0 : 
-               stan::math::negative_infinity()));
-    }
-    current_statement__ = 482;
-    if ((stan::math::primitive_value(
-           stan::math::logical_eq(stan::math::max(log_p),
-             stan::math::min(log_p)))
-        &&
-        stan::math::primitive_value(
-          stan::math::logical_eq(stan::math::max(log_q),
-            stan::math::min(log_q))))) {
-      current_statement__ = 475;
-      lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
-        stan::math::lgamma(((n - r) + 1.0)));
-      current_statement__ = 477;
-      if (stan::math::logical_gt(r, 0)) {
-        current_statement__ = 476;
-        lp = (lp + (r * stan::math::mean(log_p)));
-      }
-      current_statement__ = 479;
-      if (stan::math::logical_lt(r, n)) {
-        current_statement__ = 478;
-        lp = (lp + ((n - r) * stan::math::mean(log_q)));
-      }
-      current_statement__ = 480;
-      return lp;
-    }
-    current_statement__ = 483;
-    m = stan::math::max(log_p);
-    current_statement__ = 484;
-    log_p_bar = binomial2_log_mean_exp(stan::math::subtract(log_p, m),
-                  pstream__);
-    current_statement__ = 485;
-    log_p2_bar = binomial2_log_mean_exp(
-                   stan::math::multiply(static_cast<double>(2),
-                     stan::math::subtract(log_p, m)), pstream__);
-    current_statement__ = 486;
-    n_star = (n * stan::math::exp(((2 * log_p_bar) - log_p2_bar)));
-    current_statement__ = 489;
-    if (stan::math::logical_lt(n_star, (r * (1 - ((4.0 * N) *
-          stan::math::machine_precision()))))) {
-      current_statement__ = 487;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity());
-    }
-    current_statement__ = 491;
-    if (stan::math::logical_eq(r, n)) {
-      current_statement__ = 490;
-      return (n * stan::math::mean(log_p));
-    }
-    current_statement__ = 492;
-    log_p_star = ((log_p2_bar - log_p_bar) + m);
-    current_statement__ = 494;
-    if (stan::math::logical_lt(n_star, r)) {
-      current_statement__ = 493;
-      return (r * log_p_star);
-    }
-    current_statement__ = 499;
-    if (stan::math::logical_lt(log_p_star, -(stan::math::log2()))) {
-      current_statement__ = 497;
-      log1m_p_star = stan::math::log1m_exp(log_p_star);
-    } else {
-      current_statement__ = 495;
-      log1m_p_star = (binomial2_log_mean_exp(
-                        stan::math::subtract(stan::math::add(log_p, log_q), m),
-                        pstream__)
-        - log_p_bar);
-    }
-    current_statement__ = 500;
-    lp = ((stan::math::lgamma((n_star + 1)) - stan::math::lgamma((r + 1.0)))
-      - stan::math::lgamma(((n_star - r) + 1)));
-    current_statement__ = 502;
-    if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 501;
-      lp = (lp + (r * log_p_star));
-    }
-    current_statement__ = 503;
-    lp = (lp + ((n_star - r) * log1m_p_star));
-    current_statement__ = 504;
-    return lp;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real binomial_log_mass(real, real, real, real)
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
-                                stan::is_floating_point<T0__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
-                                stan::is_floating_point<T1__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
-                                stan::is_floating_point<T3__>>>*>
-stan::return_type_t<T0__, T1__, T2__, T3__>
-binomial_log_mass(const T0__& i, const T1__& m, const T2__& log_p,
-                  const T3__& log_q, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__, T3__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ out = DUMMY_VAR__;
-    current_statement__ = 506;
-    out = ((stan::math::lgamma((m + 1)) - stan::math::lgamma((i + 1))) -
-      stan::math::lgamma(((m - i) + 1)));
-    current_statement__ = 508;
-    if (stan::math::logical_gt(i, 0)) {
-      current_statement__ = 507;
-      out = (out + (i * log_p));
-    }
-    current_statement__ = 510;
-    if (stan::math::logical_lt(i, m)) {
-      current_statement__ = 509;
-      out = (out + ((m - i) * log_q));
-    }
-    current_statement__ = 511;
-    return out;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real three_piece_lpmf(int, int, real, real, real, real, real, real, real)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__, typename T6__,
-          typename T7__, typename T8__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
-                                stan::is_floating_point<T3__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T4__>,
-                                stan::is_floating_point<T4__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T5__>,
-                                stan::is_floating_point<T5__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T6__>,
-                                stan::is_floating_point<T6__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T7__>,
-                                stan::is_floating_point<T7__>>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T8__>,
-                                stan::is_floating_point<T8__>>>*>
-stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
-  stan::return_type_t<T7__, T8__>>
-three_piece_lpmf(const T0__& t, const T1__& n, const T2__& lu, const T3__&
-                 l1u, const T4__& d0, const T5__& g, const T6__& k,
-                 const T7__& h, const T8__& hb, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
-                             stan::return_type_t<T7__, T8__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ den = DUMMY_VAR__;
-    local_scalar_t__ ls = DUMMY_VAR__;
-    local_scalar_t__ l1s = DUMMY_VAR__;
-    local_scalar_t__ lp1 = DUMMY_VAR__;
-    local_scalar_t__ lq1 = DUMMY_VAR__;
-    local_scalar_t__ lph = DUMMY_VAR__;
-    local_scalar_t__ lqh = DUMMY_VAR__;
-    local_scalar_t__ lp0 = DUMMY_VAR__;
-    local_scalar_t__ lq0 = DUMMY_VAR__;
-    local_scalar_t__ m0 = DUMMY_VAR__;
-    current_statement__ = 524;
-    if (stan::math::logical_eq(lu, stan::math::negative_infinity())) {
-      current_statement__ = 523;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               (stan::math::logical_eq(t, 0) ? 0.0 : stan::math::negative_infinity(
-                                                       )));
-    }
-    current_statement__ = 526;
-    if (stan::math::logical_eq(n, 1)) {
-      current_statement__ = 525;
-      return (stan::math::logical_eq(t, 1) ? lu : l1u);
-    }
-    current_statement__ = 528;
-    if (stan::math::logical_lte(d0, 0)) {
-      current_statement__ = 527;
-      return binomial_log_mass(static_cast<double>(t),
-               static_cast<double>(n), lu, l1u, pstream__);
-    }
-    current_statement__ = 538;
-    if (stan::math::logical_lte(g, 0)) {
-      current_statement__ = 535;
-      if (stan::math::logical_gt(h, 0)) {
-        current_statement__ = 530;
-        if (stan::math::logical_eq(t, k)) {
-          current_statement__ = 529;
-          return stan::math::log(hb);
-        }
-        current_statement__ = 532;
-        if (stan::math::logical_eq(t, (k + 1))) {
-          current_statement__ = 531;
-          return stan::math::log(h);
-        }
-        current_statement__ = 533;
-        return stan::math::promote_scalar<local_scalar_t__>(
-                 stan::math::negative_infinity());
-      }
-      current_statement__ = 536;
-      return (stan::math::logical_eq(t, k) ? stan::math::promote_scalar<
-                                               local_scalar_t__>(0.0) : 
-             stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity()));
-    }
-    current_statement__ = 539;
-    den = (d0 + g);
-    current_statement__ = 540;
-    ls = (0.5 * (stan::math::log(d0) - stan::math::log(den)));
-    current_statement__ = 541;
-    l1s = ((stan::math::log(g) - stan::math::log(den)) -
-      stan::math::log1p(stan::math::exp(ls)));
-    current_statement__ = 542;
-    lp1 = stan::math::log_sum_exp((l1s + lu), ls);
-    current_statement__ = 543;
-    lq1 = (l1s + l1u);
-    current_statement__ = 546;
-    if (stan::math::logical_gt(h, 0)) {
-      current_statement__ = 545;
-      lph = stan::math::log_sum_exp((l1s + lu), (ls + stan::math::log(h)));
-    } else {
-      current_statement__ = 544;
-      lph = ((l1s + lu) + (h * stan::math::exp(((ls - l1s) - lu))));
-    }
-    current_statement__ = 547;
-    lqh = stan::math::log_sum_exp((l1s + l1u), (ls + stan::math::log(hb)));
-    current_statement__ = 548;
-    lp0 = (l1s + lu);
-    current_statement__ = 549;
-    lq0 = stan::math::log_sum_exp((l1s + l1u), ls);
-    current_statement__ = 550;
-    m0 = ((n - k) - 1);
-    {
-      current_statement__ = 551;
-      stan::math::validate_non_negative_index("terms", "2 * (t + 1)", (2 * (t
-        + 1)));
-      Eigen::Matrix<local_scalar_t__,-1,1> terms =
-        Eigen::Matrix<local_scalar_t__,-1,1>::Constant((2 * (t + 1)),
-          DUMMY_VAR__);
-      current_statement__ = 552;
-      stan::model::assign(terms,
-        stan::math::rep_vector(stan::math::negative_infinity(), (2 * (t + 1))),
-        "assigning variable terms");
-      current_statement__ = 561;
-      for (int i = 0; i <= t; ++i) {
-        current_statement__ = 554;
-        if (stan::math::logical_gt(i, k)) {
-          break;
-        }
-        local_scalar_t__ b1 = DUMMY_VAR__;
-        current_statement__ = 555;
-        b1 = binomial_log_mass(static_cast<double>(i), k, lp1, lq1, pstream__);
-        current_statement__ = 557;
-        if (stan::math::logical_lte((t - i), m0)) {
-          current_statement__ = 556;
-          stan::model::assign(terms, ((b1 + lqh) +
-            binomial_log_mass(static_cast<double>((t - i)), m0, lp0, lq0,
-              pstream__)), "assigning variable terms",
-            stan::model::index_uni(((2 * i) + 1)));
-        }
-        current_statement__ = 559;
-        if ((stan::math::primitive_value(
-               stan::math::logical_gte(((t - i) - 1), 0))
-            &&
-            stan::math::primitive_value(
-              stan::math::logical_lte(((t - i) - 1), m0)))) {
-          current_statement__ = 558;
-          stan::model::assign(terms, ((b1 + lph) +
-            binomial_log_mass(static_cast<double>(((t - i) - 1)), m0, lp0,
-              lq0, pstream__)), "assigning variable terms",
-            stan::model::index_uni(((2 * i) + 2)));
-        }
-      }
-      current_statement__ = 562;
-      return stan::math::log_sum_exp(terms);
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real pair_sum(vector, vector, real)
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_col_vector<T1__>,
-                              stan::is_vt_not_complex<T1__>,
-                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
-                                stan::is_floating_point<T2__>>>*>
-stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>, T2__>
-pair_sum(const T0__& m_arg__, const T1__& x_arg__, const T2__& A,
-         std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>,
-                             stan::base_type_t<T1__>, T2__>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& m = stan::math::to_ref(m_arg__);
-  const auto& x = stan::math::to_ref(x_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ out = DUMMY_VAR__;
-    current_statement__ = 565;
-    out = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 575;
-    for (int i = 1; i <= stan::math::num_elements(x); ++i) {
-      local_scalar_t__ gap = DUMMY_VAR__;
-      current_statement__ = 566;
-      gap = (A - stan::model::rvalue(x, "x", stan::model::index_uni(i)));
-      current_statement__ = 572;
-      if ((stan::math::primitive_value(
-             stan::math::logical_gte(
-               stan::model::rvalue(m, "m", stan::model::index_uni(i)), 1))
-          &&
-          stan::math::primitive_value(
-            stan::math::logical_gt((2 *
-              stan::model::rvalue(x, "x", stan::model::index_uni(i))), A)))) {
-        current_statement__ = 567;
-        gap = ((stan::model::rvalue(m, "m", stan::model::index_uni(i)) - 1) *
-          stan::model::rvalue(x, "x", stan::model::index_uni(i)));
-        current_statement__ = 570;
-        for (int j = 1; j <= stan::math::num_elements(x); ++j) {
-          current_statement__ = 569;
-          if (stan::math::logical_neq(j, i)) {
-            current_statement__ = 568;
-            gap = (gap +
-              (stan::model::rvalue(m, "m", stan::model::index_uni(j)) *
-              stan::model::rvalue(x, "x", stan::model::index_uni(j))));
-          }
-        }
-      }
-      current_statement__ = 573;
-      out = (out + ((stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
-        stan::model::rvalue(x, "x", stan::model::index_uni(i))) * gap));
-    }
-    current_statement__ = 576;
-    return out;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real integrated_binomial_moments_lpmf(int, int, vector, int, vector, vector)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>,
-                              stan::is_col_vector<T5__>,
-                              stan::is_vt_not_complex<T5__>>*>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>,
-  stan::base_type_t<T5__>>
-integrated_binomial_moments_lpmf(const T0__& r, const T1__& n, const T2__&
-                                 eta_arg__, const T3__& link_code,
-                                 const T4__& log_w_arg__, const T5__&
-                                 m_all_arg__, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>,
-                             stan::base_type_t<T4__>,
-                             stan::base_type_t<T5__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  const auto& log_w = stan::math::to_ref(log_w_arg__);
-  const auto& m_all = stan::math::to_ref(m_all_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 578;
-    N = 0;
-    current_statement__ = 581;
-    for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 580;
-      if (stan::math::logical_gt(
-            stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
-            stan::math::negative_infinity())) {
-        current_statement__ = 579;
-        N = (N + 1);
-      }
-    }
-    current_statement__ = 582;
-    stan::math::validate_non_negative_index("log_p", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_p =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 584;
-    stan::math::validate_non_negative_index("log_q", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_q =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 586;
-    stan::math::validate_non_negative_index("lw", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> lw =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 588;
-    stan::math::validate_non_negative_index("m", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> m =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 590;
-    stan::math::validate_non_negative_index("xs", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> xs =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 591;
-    stan::model::assign(xs,
-      stan::math::rep_vector(static_cast<double>(0), N),
-      "assigning variable xs");
-    current_statement__ = 592;
-    stan::math::validate_non_negative_index("yb", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> yb =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 593;
-    stan::model::assign(yb,
-      stan::math::rep_vector(static_cast<double>(0), N),
-      "assigning variable yb");
-    local_scalar_t__ lmp = DUMMY_VAR__;
-    local_scalar_t__ lmq = DUMMY_VAR__;
-    local_scalar_t__ A = DUMMY_VAR__;
-    current_statement__ = 596;
-    A = stan::math::promote_scalar<local_scalar_t__>(0);
-    local_scalar_t__ B = DUMMY_VAR__;
-    current_statement__ = 597;
-    B = stan::math::promote_scalar<local_scalar_t__>(0);
-    local_scalar_t__ M = DUMMY_VAR__;
-    current_statement__ = 598;
-    M = stan::math::promote_scalar<local_scalar_t__>(0);
-    local_scalar_t__ k = DUMMY_VAR__;
-    local_scalar_t__ e = DUMMY_VAR__;
-    local_scalar_t__ h = DUMMY_VAR__;
-    local_scalar_t__ hb = DUMMY_VAR__;
-    local_scalar_t__ g = DUMMY_VAR__;
-    local_scalar_t__ d0 = DUMMY_VAR__;
-    int j = std::numeric_limits<int>::min();
-    current_statement__ = 605;
-    j = 0;
-    current_statement__ = 614;
-    for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 612;
-      if (stan::math::logical_gt(
-            stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
-            stan::math::negative_infinity())) {
-        current_statement__ = 606;
-        j = (j + 1);
-        current_statement__ = 607;
-        stan::model::assign(log_p,
-          log_event_prob_binary(
-            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-            link_code, pstream__), "assigning variable log_p",
-          stan::model::index_uni(j));
-        current_statement__ = 608;
-        stan::model::assign(log_q,
-          log_nonevent_prob_binary(
-            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-            link_code, pstream__), "assigning variable log_q",
-          stan::model::index_uni(j));
-        current_statement__ = 609;
-        stan::model::assign(lw,
-          stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
-          "assigning variable lw", stan::model::index_uni(j));
-        current_statement__ = 610;
-        stan::model::assign(m,
-          stan::model::rvalue(m_all, "m_all", stan::model::index_uni(i)),
-          "assigning variable m", stan::model::index_uni(j));
-      }
-    }
-    current_statement__ = 622;
-    if ((stan::math::primitive_value(
-           stan::math::logical_eq(stan::math::max(log_p),
-             stan::math::min(log_p)))
-        &&
-        stan::math::primitive_value(
-          stan::math::logical_eq(stan::math::max(log_q),
-            stan::math::min(log_q))))) {
-      local_scalar_t__ lp = DUMMY_VAR__;
-      current_statement__ = 615;
-      lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
-        stan::math::lgamma(((n - r) + 1.0)));
-      current_statement__ = 617;
-      if (stan::math::logical_gt(r, 0)) {
-        current_statement__ = 616;
-        lp = (lp + (r *
-          stan::math::log_sum_exp(stan::math::add(log_p, lw))));
-      }
-      current_statement__ = 619;
-      if (stan::math::logical_lt(r, n)) {
-        current_statement__ = 618;
-        lp = (lp + ((n - r) *
-          stan::math::log_sum_exp(stan::math::add(log_q, lw))));
-      }
-      current_statement__ = 620;
-      return lp;
-    }
-    current_statement__ = 623;
-    lmp = stan::math::log_sum_exp(stan::math::add(log_p, lw));
-    current_statement__ = 624;
-    lmq = stan::math::log_sum_exp(stan::math::add(log_q, lw));
-    current_statement__ = 634;
-    for (int i = 1; i <= N; ++i) {
-      current_statement__ = 632;
-      if (stan::math::logical_lte(
-            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i)),
-            stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i)))) {
-        current_statement__ = 629;
-        stan::model::assign(xs,
-          stan::math::exp(
-            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i))),
-          "assigning variable xs", stan::model::index_uni(i));
-        current_statement__ = 630;
-        A = (A + (stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
-          stan::model::rvalue(xs, "xs", stan::model::index_uni(i))));
-      } else {
-        current_statement__ = 625;
-        stan::model::assign(yb,
-          stan::math::exp(
-            stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i))),
-          "assigning variable yb", stan::model::index_uni(i));
-        current_statement__ = 626;
-        B = (B + (stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
-          stan::model::rvalue(yb, "yb", stan::model::index_uni(i))));
-        current_statement__ = 627;
-        M = (M + stan::model::rvalue(m, "m", stan::model::index_uni(i)));
-      }
-    }
-    current_statement__ = 635;
-    k = stan::math::floor((M + (A - B)));
-    current_statement__ = 639;
-    if (stan::math::logical_lt(((M - k) + (A - B)), 0)) {
-      current_statement__ = 638;
-      k = (k - 1);
-    } else {
-      current_statement__ = 637;
-      if (stan::math::logical_lte(((1 - (M - k)) - (A - B)), 0)) {
-        current_statement__ = 636;
-        k = (k + 1);
-      }
-    }
-    current_statement__ = 640;
-    e = (M - k);
-    current_statement__ = 641;
-    h = (e + (A - B));
-    current_statement__ = 642;
-    hb = ((1 - e) - (A - B));
-    current_statement__ = 647;
-    if ((stan::math::primitive_value(
-           (stan::math::primitive_value(stan::math::logical_lte(A, 1)) &&
-           stan::math::primitive_value(stan::math::logical_lte(B, 1))))
-        &&
-        stan::math::primitive_value(
-          (stan::math::primitive_value(stan::math::logical_eq(e, 0)) ||
-          stan::math::primitive_value(stan::math::logical_eq(e, 1)))))) {
-      current_statement__ = 645;
-      g = ((pair_sum(m, xs, A, pstream__) + pair_sum(m, yb, B, pstream__)) +
-        (stan::math::logical_eq(e, 0) ? ((2 * B) * (1 - A)) : ((2 * A) * (1 -
-        B))));
-    } else {
-      current_statement__ = 643;
-      g = (stan::math::dot_product(m,
-             stan::math::exp(stan::math::add(log_p, log_q)))
-        - (h * hb));
-    }
-    current_statement__ = 653;
-    if (stan::math::logical_gt(lmp, lmq)) {
-      current_statement__ = 648;
-      d0 = (n *
-        stan::math::dot_product(stan::math::exp(lw),
-          stan::math::square(
-            stan::math::subtract(stan::math::exp(log_q), stan::math::exp(lmq)))));
-      current_statement__ = 650;
-      if (stan::math::logical_gt(h, 0)) {
-        current_statement__ = 649;
-        return three_piece_lpmf<false>((n - r), n, lmq, lmp, d0, g, ((n - k)
-                 - 1), hb, h, pstream__);
-      }
-      current_statement__ = 651;
-      return three_piece_lpmf<false>((n - r), n, lmq, lmp, d0, g, (n - k),
-               -(h), (1 + h), pstream__);
-    }
-    current_statement__ = 654;
-    d0 = (n *
-      stan::math::dot_product(stan::math::exp(lw),
-        stan::math::square(
-          stan::math::subtract(stan::math::exp(log_p), stan::math::exp(lmp)))));
-    current_statement__ = 655;
-    return three_piece_lpmf<false>(r, n, lmp, lmq, d0, g, k, h, hb, pstream__);
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// int lchoose_size(int, array[] int, array[,] int)
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_std_vector<T1__>,
-                              stan::is_integral<stan::value_type_t<T1__>>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_std_vector<stan::value_type_t<T2__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T2__>>>>*>
-int
-lchoose_size(const T0__& n_rows, const T1__& row_weighted, const T2__& c_all,
-             std::ostream* pstream__) {
-  using local_scalar_t__ = double;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int out = std::numeric_limits<int>::min();
-    current_statement__ = 657;
-    out = 0;
-    current_statement__ = 661;
-    for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 659;
-      if (stan::model::rvalue(row_weighted, "row_weighted",
-            stan::model::index_uni(k))) {
-        current_statement__ = 658;
-        out = (out +
-          (stan::math::sum(
-             stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k)))
-          +
-          stan::math::size(
-            stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k)))));
-      }
-    }
-    current_statement__ = 662;
-    return out;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// array[,] int lchoose_start(int, int, array[] int, array[,] int)
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>,
-                              stan::is_std_vector<T3__>,
-                              stan::is_std_vector<stan::value_type_t<T3__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T3__>>>>*>
-std::vector<std::vector<int>>
-lchoose_start(const T0__& n_rows, const T1__& n_int, const T2__&
-              row_weighted, const T3__& c_all, std::ostream* pstream__) {
-  using local_scalar_t__ = double;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 664;
-    stan::math::validate_non_negative_index("out", "n_rows", n_rows);
-    current_statement__ = 665;
-    stan::math::validate_non_negative_index("out", "n_int", n_int);
-    std::vector<std::vector<int>> out =
-      std::vector<std::vector<int>>(n_rows,
-        std::vector<int>(n_int, std::numeric_limits<int>::min()));
-    current_statement__ = 666;
-    stan::model::assign(out, stan::math::rep_array(0, n_rows, n_int),
-      "assigning variable out");
-    int pos = std::numeric_limits<int>::min();
-    current_statement__ = 667;
-    pos = 0;
-    current_statement__ = 675;
-    for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 673;
-      if (stan::model::rvalue(row_weighted, "row_weighted",
-            stan::model::index_uni(k))) {
-        current_statement__ = 671;
-        for (int i = 1; i <= n_int; ++i) {
-          current_statement__ = 668;
-          stan::model::assign(out, pos, "assigning variable out",
-            stan::model::index_uni(k), stan::model::index_uni(i));
-          current_statement__ = 669;
-          pos = (pos +
-            (stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k),
-               stan::model::index_uni(i))
-            + 1));
-        }
-      }
-    }
-    current_statement__ = 676;
-    return out;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// vector lchoose_table(int, int, array[] int, array[,] int)
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>,
-                              stan::is_std_vector<T3__>,
-                              stan::is_std_vector<stan::value_type_t<T3__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T3__>>>>*>
-Eigen::Matrix<double,-1,1>
-lchoose_table(const T0__& size_out, const T1__& n_rows, const T2__&
-              row_weighted, const T3__& c_all, std::ostream* pstream__) {
-  using local_scalar_t__ = double;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 678;
-    stan::math::validate_non_negative_index("out", "size_out", size_out);
-    Eigen::Matrix<local_scalar_t__,-1,1> out =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(size_out, DUMMY_VAR__);
-    int pos = std::numeric_limits<int>::min();
-    current_statement__ = 680;
-    pos = 0;
-    current_statement__ = 690;
-    for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 688;
-      if (stan::model::rvalue(row_weighted, "row_weighted",
-            stan::model::index_uni(k))) {
-        current_statement__ = 686;
-        for (int i = 1; i <=
-             stan::math::size(
-               stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k))); ++i) {
-          int c = std::numeric_limits<int>::min();
-          current_statement__ = 681;
-          c = stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k),
-                stan::model::index_uni(i));
-          current_statement__ = 683;
-          for (int s = 0; s <= c; ++s) {
-            current_statement__ = 682;
-            stan::model::assign(out,
-              stan::math::binomial_coefficient_log(c, s),
-              "assigning variable out",
-              stan::model::index_uni(((pos + s) + 1)));
-          }
-          current_statement__ = 684;
-          pos = (pos + (c + 1));
-        }
-      }
-    }
-    current_statement__ = 691;
-    return out;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-/* real
-   integrated_binomial_exact_lpmf(int, vector, int, data array[] int,
-                                  data vector, data array[] int)
- */
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_col_vector<T1__>,
-                              stan::is_vt_not_complex<T1__>,
-                              stan::is_integral<T2__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>*>
-stan::return_type_t<stan::base_type_t<T1__>, stan::base_type_t<T4__>>
-integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
-                               const T2__& link_code, const std::vector<int>&
-                               c, const T4__& lch_arg__,
-                               const std::vector<int>& start, std::ostream*
-                               pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T1__>,
-                             stan::base_type_t<T4__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  const auto& lch = stan::math::to_ref(lch_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int J = std::numeric_limits<int>::min();
-    current_statement__ = 693;
-    J = stan::math::num_elements(eta);
-    int n = std::numeric_limits<int>::min();
-    current_statement__ = 694;
-    n = stan::math::sum(c);
-    int swap = std::numeric_limits<int>::min();
-    current_statement__ = 695;
-    swap = stan::math::logical_gt(r, (n - r));
-    int t = std::numeric_limits<int>::min();
-    current_statement__ = 696;
-    t = (swap ? (n - r) : r);
-    current_statement__ = 697;
-    stan::math::validate_non_negative_index("live", "J", J);
-    std::vector<int> live =
-      std::vector<int>(J, std::numeric_limits<int>::min());
-    int n_live = std::numeric_limits<int>::min();
-    current_statement__ = 699;
-    n_live = 0;
-    int total = std::numeric_limits<int>::min();
-    current_statement__ = 700;
-    total = 0;
-    local_scalar_t__ lp_dead = DUMMY_VAR__;
-    current_statement__ = 701;
-    lp_dead = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 703;
-    if ((stan::math::primitive_value(stan::math::logical_lt(r, 0)) ||
-        stan::math::primitive_value(stan::math::logical_gt(r, n)))) {
-      current_statement__ = 702;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity());
-    }
-    current_statement__ = 720;
-    for (int i = 1; i <= J; ++i) {
-      current_statement__ = 704;
-      stan::model::assign(live, 0, "assigning variable live",
-        stan::model::index_uni(i));
-      current_statement__ = 718;
-      if (stan::math::logical_gt(
-            stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
-        local_scalar_t__ a = DUMMY_VAR__;
-        current_statement__ = 705;
-        a = log_event_prob_binary(
-              stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-              link_code, pstream__);
-        local_scalar_t__ b = DUMMY_VAR__;
-        current_statement__ = 706;
-        b = log_nonevent_prob_binary(
-              stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-              link_code, pstream__);
-        local_scalar_t__ lp = DUMMY_VAR__;
-        current_statement__ = 707;
-        lp = (swap ? b : a);
-        local_scalar_t__ lq = DUMMY_VAR__;
-        current_statement__ = 708;
-        lq = (swap ? a : b);
-        current_statement__ = 716;
-        if (stan::math::logical_eq(lq, stan::math::negative_infinity())) {
-          current_statement__ = 714;
-          t = (t - stan::model::rvalue(c, "c", stan::model::index_uni(i)));
-        } else {
-          current_statement__ = 713;
-          if (stan::math::logical_gt(lp, stan::math::negative_infinity())) {
-            current_statement__ = 709;
-            stan::model::assign(live, 1, "assigning variable live",
-              stan::model::index_uni(i));
-            current_statement__ = 710;
-            n_live = (n_live + 1);
-            current_statement__ = 711;
-            total = (total +
-              stan::model::rvalue(c, "c", stan::model::index_uni(i)));
-          }
-        }
-      }
-    }
-    current_statement__ = 722;
-    if ((stan::math::primitive_value(stan::math::logical_lt(t, 0)) ||
-        stan::math::primitive_value(stan::math::logical_gt(t, total)))) {
-      current_statement__ = 721;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity());
-    }
-    {
-      current_statement__ = 723;
-      stan::math::validate_non_negative_index("idx", "n_live", n_live);
-      std::vector<int> idx =
-        std::vector<int>(n_live, std::numeric_limits<int>::min());
-      current_statement__ = 725;
-      stan::math::validate_non_negative_index("lp", "n_live", n_live);
-      Eigen::Matrix<local_scalar_t__,-1,1> lp =
-        Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_live, DUMMY_VAR__);
-      current_statement__ = 727;
-      stan::math::validate_non_negative_index("lq", "n_live", n_live);
-      Eigen::Matrix<local_scalar_t__,-1,1> lq =
-        Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_live, DUMMY_VAR__);
-      current_statement__ = 729;
-      stan::math::validate_non_negative_index("cc", "n_live", n_live);
-      std::vector<int> cc =
-        std::vector<int>(n_live, std::numeric_limits<int>::min());
-      current_statement__ = 731;
-      stan::math::validate_non_negative_index("after", "n_live", n_live);
-      std::vector<int> after =
-        std::vector<int>(n_live, std::numeric_limits<int>::min());
-      int j = std::numeric_limits<int>::min();
-      current_statement__ = 733;
-      j = 0;
-      current_statement__ = 744;
-      for (int i = 1; i <= J; ++i) {
-        current_statement__ = 742;
-        if (stan::model::rvalue(live, "live", stan::model::index_uni(i))) {
-          local_scalar_t__ a = DUMMY_VAR__;
-          current_statement__ = 734;
-          a = log_event_prob_binary(
-                stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-                link_code, pstream__);
-          local_scalar_t__ b = DUMMY_VAR__;
-          current_statement__ = 735;
-          b = log_nonevent_prob_binary(
-                stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-                link_code, pstream__);
-          current_statement__ = 736;
-          j = (j + 1);
-          current_statement__ = 737;
-          stan::model::assign(idx, i, "assigning variable idx",
-            stan::model::index_uni(j));
-          current_statement__ = 738;
-          stan::model::assign(lp, (swap ? b : a), "assigning variable lp",
-            stan::model::index_uni(j));
-          current_statement__ = 739;
-          stan::model::assign(lq, (swap ? a : b), "assigning variable lq",
-            stan::model::index_uni(j));
-          current_statement__ = 740;
-          stan::model::assign(cc,
-            stan::model::rvalue(c, "c", stan::model::index_uni(i)),
-            "assigning variable cc", stan::model::index_uni(j));
-        }
-      }
-      current_statement__ = 746;
-      if (stan::math::logical_eq(n_live, 0)) {
-        current_statement__ = 745;
-        return stan::math::promote_scalar<local_scalar_t__>(
-                 (stan::math::logical_eq(t, 0) ? 0.0 : stan::math::negative_infinity(
-                                                         )));
-      }
-      current_statement__ = 748;
-      if (stan::math::logical_eq(t, 0)) {
-        current_statement__ = 747;
-        return stan::math::dot_product(stan::math::to_vector(cc), lq);
-      }
-      current_statement__ = 749;
-      stan::model::assign(after, 0, "assigning variable after",
-        stan::model::index_uni(n_live));
-      current_statement__ = 751;
-      for (int m = 1; m <= (n_live - 1); ++m) {
-        current_statement__ = 750;
-        stan::model::assign(after,
-          (stan::model::rvalue(after, "after",
-             stan::model::index_uni(((n_live - m) + 1))) +
-          stan::model::rvalue(cc, "cc",
-            stan::model::index_uni(((n_live - m) + 1)))),
-          "assigning variable after", stan::model::index_uni((n_live - m)));
-      }
-      {
-        current_statement__ = 752;
-        stan::math::validate_non_negative_index("acc", "t + 1", (t + 1));
-        Eigen::Matrix<local_scalar_t__,-1,1> acc =
-          Eigen::Matrix<local_scalar_t__,-1,1>::Constant((t + 1),
-            DUMMY_VAR__);
-        current_statement__ = 753;
-        stan::model::assign(acc,
-          stan::math::rep_vector(stan::math::negative_infinity(), (t + 1)),
-          "assigning variable acc");
-        int cum = std::numeric_limits<int>::min();
-        current_statement__ = 754;
-        cum = stan::model::rvalue(cc, "cc", stan::model::index_uni(1));
-        current_statement__ = 756;
-        for (int s =
-               stan::math::max(0, (t -
-                 stan::model::rvalue(after, "after",
-                   stan::model::index_uni(1)))); s <=
-             stan::math::min(t,
-               stan::model::rvalue(cc, "cc", stan::model::index_uni(1))); ++s) {
-          current_statement__ = 755;
-          stan::model::assign(acc,
-            ((stan::model::rvalue(lch, "lch",
-                stan::model::index_uni(
-                  ((stan::model::rvalue(start, "start",
-                      stan::model::index_uni(
-                        stan::model::rvalue(idx, "idx",
-                          stan::model::index_uni(1)))) + s) + 1))) + (s *
-            stan::model::rvalue(lp, "lp", stan::model::index_uni(1)))) +
-            ((stan::model::rvalue(cc, "cc", stan::model::index_uni(1)) - s) *
-            stan::model::rvalue(lq, "lq", stan::model::index_uni(1)))),
-            "assigning variable acc", stan::model::index_uni((s + 1)));
-        }
-        current_statement__ = 773;
-        for (int m = 2; m <= n_live; ++m) {
-          current_statement__ = 757;
-          stan::math::validate_non_negative_index("fresh", "t + 1", (t + 1));
-          Eigen::Matrix<local_scalar_t__,-1,1> fresh =
-            Eigen::Matrix<local_scalar_t__,-1,1>::Constant((t + 1),
-              DUMMY_VAR__);
-          current_statement__ = 758;
-          stan::model::assign(fresh,
-            stan::math::rep_vector(stan::math::negative_infinity(), (t + 1)),
-            "assigning variable fresh");
-          int lo = std::numeric_limits<int>::min();
-          current_statement__ = 759;
-          lo = (stan::math::logical_eq(m, n_live) ? t : stan::math::max(0, (t
-                                                          -
-                                                          stan::model::rvalue(
-                                                            after, "after",
-                                                            stan::model::index_uni(
-                                                              m)))));
-          int hi = std::numeric_limits<int>::min();
-          current_statement__ = 760;
-          hi = (stan::math::logical_eq(m, n_live) ? t : stan::math::min(t,
-                                                          (cum +
-                                                          stan::model::rvalue(
-                                                            cc, "cc",
-                                                            stan::model::index_uni(
-                                                              m)))));
-          current_statement__ = 769;
-          for (int s = lo; s <= hi; ++s) {
-            int i_lo = std::numeric_limits<int>::min();
-            current_statement__ = 761;
-            i_lo = stan::math::max(0, (s - cum));
-            int i_hi = std::numeric_limits<int>::min();
-            current_statement__ = 762;
-            i_hi = stan::math::min(
-                     stan::model::rvalue(cc, "cc", stan::model::index_uni(m)),
-                     s);
-            current_statement__ = 763;
-            stan::math::validate_non_negative_index("terms",
-              "i_hi - i_lo + 1", ((i_hi - i_lo) + 1));
-            Eigen::Matrix<local_scalar_t__,-1,1> terms =
-              Eigen::Matrix<local_scalar_t__,-1,1>::Constant(((i_hi - i_lo) +
-                1), DUMMY_VAR__);
-            current_statement__ = 766;
-            for (int i = i_lo; i <= i_hi; ++i) {
-              current_statement__ = 765;
-              stan::model::assign(terms,
-                (((stan::model::rvalue(acc, "acc",
-                     stan::model::index_uni(((s - i) + 1))) +
-                stan::model::rvalue(lch, "lch",
-                  stan::model::index_uni(
-                    ((stan::model::rvalue(start, "start",
-                        stan::model::index_uni(
-                          stan::model::rvalue(idx, "idx",
-                            stan::model::index_uni(m)))) + i) + 1)))) + (i *
-                stan::model::rvalue(lp, "lp", stan::model::index_uni(m)))) +
-                ((stan::model::rvalue(cc, "cc", stan::model::index_uni(m)) -
-                i) *
-                stan::model::rvalue(lq, "lq", stan::model::index_uni(m)))),
-                "assigning variable terms",
-                stan::model::index_uni(((i - i_lo) + 1)));
-            }
-            current_statement__ = 767;
-            stan::model::assign(fresh, stan::math::log_sum_exp(terms),
-              "assigning variable fresh", stan::model::index_uni((s + 1)));
-          }
-          current_statement__ = 770;
-          stan::model::assign(acc, fresh, "assigning variable acc");
-          current_statement__ = 771;
-          cum = (cum +
-            stan::model::rvalue(cc, "cc", stan::model::index_uni(m)));
-        }
-        current_statement__ = 774;
-        return stan::model::rvalue(acc, "acc",
-                 stan::model::index_uni((t + 1)));
       }
     }
   } catch (const std::exception& e) {
@@ -3327,19 +929,19 @@ strata_rows(const T0__& n_rows, const T1__& weighted, const T2__& stratified,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 778;
+    current_statement__ = 384;
     stan::math::validate_non_negative_index("out", "n_rows", n_rows);
     std::vector<int> out =
       std::vector<int>(n_rows, std::numeric_limits<int>::min());
-    current_statement__ = 781;
+    current_statement__ = 387;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 780;
+      current_statement__ = 386;
       stan::model::assign(out,
         (weighted ? stan::model::rvalue(stratified, "stratified",
                       stan::model::index_uni(k)) : 0),
         "assigning variable out", stan::model::index_uni(k));
     }
-    current_statement__ = 782;
+    current_statement__ = 388;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3368,27 +970,27 @@ point_log_weights(const T0__& n_rows, const T1__& row_weighted, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 784;
+    current_statement__ = 390;
     stan::math::validate_non_negative_index("log_w", "n_rows", n_rows);
-    current_statement__ = 785;
+    current_statement__ = 391;
     stan::math::validate_non_negative_index("log_w", "n_int", n_int);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> log_w =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_rows,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__));
-    current_statement__ = 795;
+    current_statement__ = 401;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 793;
+      current_statement__ = 399;
       if (stan::model::rvalue(row_weighted, "row_weighted",
             stan::model::index_uni(k))) {
         local_scalar_t__ log_n = DUMMY_VAR__;
-        current_statement__ = 789;
+        current_statement__ = 395;
         log_n = stan::math::log(
                   stan::math::sum(
                     stan::model::rvalue(c_int, "c_int",
                       stan::model::index_uni(k))));
-        current_statement__ = 791;
+        current_statement__ = 397;
         for (int i = 1; i <= n_int; ++i) {
-          current_statement__ = 790;
+          current_statement__ = 396;
           stan::model::assign(log_w,
             (stan::math::log(
                stan::model::rvalue(c_int, "c_int", stan::model::index_uni(k),
@@ -3397,13 +999,13 @@ point_log_weights(const T0__& n_rows, const T1__& row_weighted, const T2__&
             stan::model::index_uni(i));
         }
       } else {
-        current_statement__ = 787;
+        current_statement__ = 393;
         stan::model::assign(log_w,
           stan::math::rep_vector(-(stan::math::log(n_int)), n_int),
           "assigning variable log_w", stan::model::index_uni(k));
       }
     }
-    current_statement__ = 796;
+    current_statement__ = 402;
     return log_w;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3432,540 +1034,8 @@ log_wmean_exp(const T0__& x_arg__, const T1__& log_w_arg__, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 798;
+    current_statement__ = 404;
     return stan::math::log_sum_exp(stan::math::add(x, log_w));
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real integrated_binomial_weighted_lpmf(int, int, vector, int, vector)
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>*>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
-integrated_binomial_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
-                                  eta_arg__, const T3__& link_code,
-                                  const T4__& log_w_arg__, std::ostream*
-                                  pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>,
-                             stan::base_type_t<T4__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  const auto& log_w = stan::math::to_ref(log_w_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 800;
-    lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
-      stan::math::lgamma(((n - r) + 1.0)));
-    current_statement__ = 802;
-    if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 801;
-      lp = (lp + (r *
-        log_wmean_exp(log_event_prob_binary_vec(eta, link_code, pstream__),
-          log_w, pstream__)));
-    }
-    current_statement__ = 804;
-    if (stan::math::logical_lt(r, n)) {
-      current_statement__ = 803;
-      lp = (lp + ((n - r) *
-        log_wmean_exp(
-          log_nonevent_prob_binary_vec(eta, link_code, pstream__), log_w,
-          pstream__)));
-    }
-    current_statement__ = 805;
-    return lp;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-/* real
-   integrated_binomial2_weighted_lpmf(int, int, vector, int, vector,
-                                      data array[] int)
- */
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>*>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
-integrated_binomial2_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
-                                   eta_arg__, const T3__& link_code,
-                                   const T4__& log_w_all_arg__,
-                                   const std::vector<int>& c, std::ostream*
-                                   pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>,
-                             stan::base_type_t<T4__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  const auto& log_w_all = stan::math::to_ref(log_w_all_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    int N = std::numeric_limits<int>::min();
-    current_statement__ = 807;
-    N = 0;
-    current_statement__ = 810;
-    for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 809;
-      if (stan::math::logical_gt(
-            stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
-        current_statement__ = 808;
-        N = (N + 1);
-      }
-    }
-    current_statement__ = 811;
-    stan::math::validate_non_negative_index("log_p", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_p =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 813;
-    stan::math::validate_non_negative_index("log_q", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_q =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 815;
-    stan::math::validate_non_negative_index("log_w", "N", N);
-    Eigen::Matrix<local_scalar_t__,-1,1> log_w =
-      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    int all_ends = std::numeric_limits<int>::min();
-    current_statement__ = 817;
-    all_ends = 1;
-    int sure = std::numeric_limits<int>::min();
-    current_statement__ = 818;
-    sure = 0;
-    int j = std::numeric_limits<int>::min();
-    current_statement__ = 819;
-    j = 0;
-    local_scalar_t__ m = DUMMY_VAR__;
-    local_scalar_t__ log_p_bar = DUMMY_VAR__;
-    local_scalar_t__ log_p2_bar = DUMMY_VAR__;
-    local_scalar_t__ log_p_star = DUMMY_VAR__;
-    local_scalar_t__ log1m_p_star = DUMMY_VAR__;
-    local_scalar_t__ n_star = DUMMY_VAR__;
-    local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 838;
-    for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 836;
-      if (stan::math::logical_gt(
-            stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
-        current_statement__ = 827;
-        j = (j + 1);
-        current_statement__ = 828;
-        stan::model::assign(log_p,
-          log_event_prob_binary(
-            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-            link_code, pstream__), "assigning variable log_p",
-          stan::model::index_uni(j));
-        current_statement__ = 829;
-        stan::model::assign(log_q,
-          log_nonevent_prob_binary(
-            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
-            link_code, pstream__), "assigning variable log_q",
-          stan::model::index_uni(j));
-        current_statement__ = 830;
-        stan::model::assign(log_w,
-          stan::model::rvalue(log_w_all, "log_w_all",
-            stan::model::index_uni(i)), "assigning variable log_w",
-          stan::model::index_uni(j));
-        current_statement__ = 834;
-        if (stan::math::logical_eq(
-              stan::model::rvalue(log_q, "log_q", stan::model::index_uni(j)),
-              stan::math::negative_infinity())) {
-          current_statement__ = 833;
-          sure = (sure +
-            stan::model::rvalue(c, "c", stan::model::index_uni(i)));
-        } else {
-          current_statement__ = 832;
-          if (stan::math::logical_gt(
-                stan::model::rvalue(log_p, "log_p", stan::model::index_uni(j)),
-                stan::math::negative_infinity())) {
-            current_statement__ = 831;
-            all_ends = 0;
-          }
-        }
-      }
-    }
-    current_statement__ = 840;
-    if (all_ends) {
-      current_statement__ = 839;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               (stan::math::logical_eq(r, sure) ? 0.0 : stan::math::negative_infinity(
-                                                          )));
-    }
-    current_statement__ = 848;
-    if ((stan::math::primitive_value(
-           stan::math::logical_eq(stan::math::max(log_p),
-             stan::math::min(log_p)))
-        &&
-        stan::math::primitive_value(
-          stan::math::logical_eq(stan::math::max(log_q),
-            stan::math::min(log_q))))) {
-      current_statement__ = 841;
-      lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
-        stan::math::lgamma(((n - r) + 1.0)));
-      current_statement__ = 843;
-      if (stan::math::logical_gt(r, 0)) {
-        current_statement__ = 842;
-        lp = (lp + (r *
-          stan::math::dot_product(stan::math::exp(log_w), log_p)));
-      }
-      current_statement__ = 845;
-      if (stan::math::logical_lt(r, n)) {
-        current_statement__ = 844;
-        lp = (lp + ((n - r) *
-          stan::math::dot_product(stan::math::exp(log_w), log_q)));
-      }
-      current_statement__ = 846;
-      return lp;
-    }
-    current_statement__ = 849;
-    m = stan::math::max(log_p);
-    current_statement__ = 850;
-    log_p_bar = log_wmean_exp(stan::math::subtract(log_p, m), log_w,
-                  pstream__);
-    current_statement__ = 851;
-    log_p2_bar = log_wmean_exp(
-                   stan::math::multiply(static_cast<double>(2),
-                     stan::math::subtract(log_p, m)), log_w, pstream__);
-    current_statement__ = 852;
-    n_star = (n * stan::math::exp(((2 * log_p_bar) - log_p2_bar)));
-    current_statement__ = 855;
-    if (stan::math::logical_lt(n_star, (r * (1 - ((4.0 * N) *
-          stan::math::machine_precision()))))) {
-      current_statement__ = 853;
-      return stan::math::promote_scalar<local_scalar_t__>(
-               stan::math::negative_infinity());
-    }
-    current_statement__ = 857;
-    if (stan::math::logical_eq(r, n)) {
-      current_statement__ = 856;
-      return (n * stan::math::dot_product(stan::math::exp(log_w), log_p));
-    }
-    current_statement__ = 858;
-    log_p_star = ((log_p2_bar - log_p_bar) + m);
-    current_statement__ = 860;
-    if (stan::math::logical_lt(n_star, r)) {
-      current_statement__ = 859;
-      return (r * log_p_star);
-    }
-    current_statement__ = 865;
-    if (stan::math::logical_lt(log_p_star, -(stan::math::log2()))) {
-      current_statement__ = 863;
-      log1m_p_star = stan::math::log1m_exp(log_p_star);
-    } else {
-      current_statement__ = 861;
-      log1m_p_star = (log_wmean_exp(
-                        stan::math::subtract(stan::math::add(log_p, log_q), m),
-                        log_w, pstream__)
-        - log_p_bar);
-    }
-    current_statement__ = 866;
-    lp = ((stan::math::lgamma((n_star + 1)) - stan::math::lgamma((r + 1.0)))
-      - stan::math::lgamma(((n_star - r) + 1)));
-    current_statement__ = 868;
-    if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 867;
-      lp = (lp + (r * log_p_star));
-    }
-    current_statement__ = 869;
-    lp = (lp + ((n_star - r) * log1m_p_star));
-    current_statement__ = 870;
-    return lp;
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// array[,] int point_counts(int, int, array[,] int, int)
-template <typename T0__, typename T1__, typename T2__, typename T3__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_std_vector<T2__>,
-                              stan::is_std_vector<stan::value_type_t<T2__>>,
-                              stan::is_integral<stan::value_type_t<stan::value_type_t<T2__>>>,
-                              stan::is_integral<T3__>>*>
-std::vector<std::vector<int>>
-point_counts(const T0__& n_rows, const T1__& weighted, const T2__& c_int,
-             const T3__& n_int, std::ostream* pstream__) {
-  using local_scalar_t__ = double;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 873;
-    if (weighted) {
-      current_statement__ = 872;
-      return c_int;
-    }
-    current_statement__ = 874;
-    return stan::math::rep_array(0, n_rows, n_int);
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-/* real
-   binary_row_lpmf(int, int, vector, int, int, int, vector, data array[] int,
-                   data vector, data array[] int)
- */
-template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__, typename T6__,
-          typename T8__,
-          stan::require_all_t<stan::is_integral<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>,
-                              stan::is_integral<T3__>,
-                              stan::is_integral<T4__>,
-                              stan::is_integral<T5__>,
-                              stan::is_col_vector<T6__>,
-                              stan::is_vt_not_complex<T6__>,
-                              stan::is_col_vector<T8__>,
-                              stan::is_vt_not_complex<T8__>>*>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T6__>,
-  stan::base_type_t<T8__>>
-binary_row_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
-                const T3__& link_code, const T4__& code, const T5__&
-                row_weighted, const T6__& log_w_arg__,
-                const std::vector<int>& c, const T8__& lch_arg__,
-                const std::vector<int>& lch_start, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>,
-                             stan::base_type_t<T6__>,
-                             stan::base_type_t<T8__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& eta = stan::math::to_ref(eta_arg__);
-  const auto& log_w = stan::math::to_ref(log_w_arg__);
-  const auto& lch = stan::math::to_ref(lch_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 877;
-    if (stan::math::logical_eq(code, 5)) {
-      current_statement__ = 876;
-      return integrated_binomial_moments_lpmf<false>(r, n, eta, link_code,
-               log_w,
-               (row_weighted ? stan::math::eval(stan::math::to_vector(c)) : 
-               stan::math::eval(
-                 stan::math::rep_vector(((n * 1.0) /
-                   stan::math::num_elements(eta)),
-                   stan::math::num_elements(eta)))), pstream__);
-    }
-    current_statement__ = 879;
-    if ((stan::math::primitive_value(stan::math::logical_eq(code, 6)) &&
-        stan::math::primitive_value(row_weighted))) {
-      current_statement__ = 878;
-      return integrated_binomial_exact_lpmf<false>(r, eta, link_code, c, lch,
-               lch_start, pstream__);
-    }
-    current_statement__ = 884;
-    if (stan::math::logical_negation(row_weighted)) {
-      current_statement__ = 881;
-      if (stan::math::logical_eq(code, 2)) {
-        current_statement__ = 880;
-        return integrated_binomial2_lpmf<false>(r, n, eta, link_code,
-                 pstream__);
-      }
-      current_statement__ = 882;
-      return integrated_binomial_lpmf<false>(r, n, eta, link_code, pstream__);
-    }
-    current_statement__ = 886;
-    if (stan::math::logical_eq(code, 2)) {
-      current_statement__ = 885;
-      return integrated_binomial2_weighted_lpmf<false>(r, n, eta, link_code,
-               log_w, c, pstream__);
-    }
-    current_statement__ = 887;
-    return integrated_binomial_weighted_lpmf<false>(r, n, eta, link_code,
-             log_w, pstream__);
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-/* void
-   binary_rows_weighted_lp(vector, data array[] matrix, data array[] int,
-                           data array[] int, data vector, data int, data int,
-                           data array[] int, data array[] vector,
-                           data array[,] int, data vector, data array[,] int)
- */
-template <bool propto__, typename T0__, typename T4__, typename T10__,
-          typename T_lp__, typename T_lp_accum__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>,
-                              stan::is_col_vector<T10__>,
-                              stan::is_vt_not_complex<T10__>>*>
-void
-binary_rows_weighted_lp(const T0__& coef_arg__,
-                        const std::vector<Eigen::Matrix<double,-1,-1>>&
-                        Xq_int, const std::vector<int>& r_agd,
-                        const std::vector<int>& n_agd, const T4__&
-                        log_offset_arg__, const int& link_code, const int&
-                        code, const std::vector<int>& row_weighted,
-                        const std::vector<Eigen::Matrix<double,-1,1>>& log_w,
-                        const std::vector<std::vector<int>>& c_all,
-                        const T10__& lch_arg__,
-                        const std::vector<std::vector<int>>& lch_start,
-                        T_lp__& lp__, T_lp_accum__& lp_accum__, std::ostream*
-                        pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>,
-                             stan::base_type_t<T4__>,
-                             stan::base_type_t<T10__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& coef = stan::math::to_ref(coef_arg__);
-  const auto& log_offset = stan::math::to_ref(log_offset_arg__);
-  const auto& lch = stan::math::to_ref(lch_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 893;
-    for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 889;
-      stan::math::validate_non_negative_index("eta_int", "rows(Xq_int[k])",
-        stan::math::rows(
-          stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k))));
-      Eigen::Matrix<local_scalar_t__,-1,1> eta_int =
-        Eigen::Matrix<local_scalar_t__,-1,1>::Constant(stan::math::rows(
-                                                         stan::model::rvalue(
-                                                           Xq_int, "Xq_int",
-                                                           stan::model::index_uni(
-                                                             k))),
-          DUMMY_VAR__);
-      current_statement__ = 890;
-      stan::model::assign(eta_int,
-        stan::math::add(
-          stan::math::multiply(
-            stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
-            coef),
-          stan::model::rvalue(log_offset, "log_offset",
-            stan::model::index_uni(k))), "assigning variable eta_int");
-      current_statement__ = 891;
-      lp_accum__.add(binary_row_lpmf<false>(
-                       stan::model::rvalue(r_agd, "r_agd",
-                         stan::model::index_uni(k)),
-                       stan::model::rvalue(n_agd, "n_agd",
-                         stan::model::index_uni(k)), eta_int, link_code,
-                       code,
-                       stan::model::rvalue(row_weighted, "row_weighted",
-                         stan::model::index_uni(k)),
-                       stan::model::rvalue(log_w, "log_w",
-                         stan::model::index_uni(k)),
-                       stan::model::rvalue(c_all, "c_all",
-                         stan::model::index_uni(k)), lch,
-                       stan::model::rvalue(lch_start, "lch_start",
-                         stan::model::index_uni(k)), pstream__));
-    }
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-// real row_log_mean_rate(vector, int, vector)
-template <typename T0__, typename T1__, typename T2__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>,
-                              stan::is_integral<T1__>,
-                              stan::is_col_vector<T2__>,
-                              stan::is_vt_not_complex<T2__>>*>
-stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T2__>>
-row_log_mean_rate(const T0__& log_rate_arg__, const T1__& row_weighted,
-                  const T2__& log_w_arg__, std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>,
-                             stan::base_type_t<T2__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& log_rate = stan::math::to_ref(log_rate_arg__);
-  const auto& log_w = stan::math::to_ref(log_w_arg__);
-  static constexpr bool propto__ = true;
-  // suppress unused var warning
-  (void) propto__;
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 896;
-    if (row_weighted) {
-      current_statement__ = 895;
-      return log_wmean_exp(log_rate, log_w, pstream__);
-    }
-    current_statement__ = 897;
-    return (stan::math::log_sum_exp(log_rate) -
-           stan::math::log(stan::math::num_elements(log_rate)));
-  } catch (const std::exception& e) {
-    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
-  }
-}
-/* void
-   poisson_rows_weighted_lp(vector, data array[] matrix, data array[] int,
-                            data array[] real, data array[] int,
-                            data array[] vector)
- */
-template <bool propto__, typename T0__, typename T_lp__,
-          typename T_lp_accum__,
-          stan::require_all_t<stan::is_col_vector<T0__>,
-                              stan::is_vt_not_complex<T0__>>*>
-void
-poisson_rows_weighted_lp(const T0__& coef_arg__,
-                         const std::vector<Eigen::Matrix<double,-1,-1>>&
-                         Xq_int, const std::vector<int>& r_agd,
-                         const std::vector<double>& E_agd,
-                         const std::vector<int>& row_weighted,
-                         const std::vector<Eigen::Matrix<double,-1,1>>&
-                         log_w, T_lp__& lp__, T_lp_accum__& lp_accum__,
-                         std::ostream* pstream__) {
-  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
-  int current_statement__ = 0;
-  // suppress unused var warning
-  (void) current_statement__;
-  const auto& coef = stan::math::to_ref(coef_arg__);
-  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
-  // suppress unused var warning
-  (void) DUMMY_VAR__;
-  try {
-    current_statement__ = 901;
-    for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 899;
-      lp_accum__.add(stan::math::poisson_log_lpmf<propto__>(
-                       stan::model::rvalue(r_agd, "r_agd",
-                         stan::model::index_uni(k)),
-                       (stan::math::log(
-                          stan::model::rvalue(E_agd, "E_agd",
-                            stan::model::index_uni(k))) +
-                       row_log_mean_rate(
-                         stan::math::multiply(
-                           stan::model::rvalue(Xq_int, "Xq_int",
-                             stan::model::index_uni(k)), coef),
-                         stan::model::rvalue(row_weighted, "row_weighted",
-                           stan::model::index_uni(k)),
-                         stan::model::rvalue(log_w, "log_w",
-                           stan::model::index_uni(k)), pstream__))));
-    }
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -3997,29 +1067,29 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
   (void) DUMMY_VAR__;
   try {
     int n_slope = std::numeric_limits<int>::min();
-    current_statement__ = 903;
+    current_statement__ = 406;
     n_slope = stan::math::size(slope_start);
-    current_statement__ = 904;
+    current_statement__ = 407;
     stan::math::validate_non_negative_index("beta", "n_slope", n_slope);
-    current_statement__ = 905;
+    current_statement__ = 408;
     stan::math::validate_non_negative_index("beta", "n_cov", n_cov);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> beta =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_slope,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_cov, DUMMY_VAR__));
-    current_statement__ = 911;
+    current_statement__ = 414;
     for (int s = 1; s <= n_slope; ++s) {
-      current_statement__ = 909;
+      current_statement__ = 412;
       if (stan::math::logical_gt(
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), 0)) {
-        current_statement__ = 908;
+        current_statement__ = 411;
         stan::model::assign(beta,
           stan::math::segment(allbeta,
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), n_cov), "assigning variable beta",
           stan::model::index_uni(s));
       } else {
-        current_statement__ = 907;
+        current_statement__ = 410;
         stan::model::assign(beta,
           stan::model::rvalue(allbeta, "allbeta",
             stan::model::index_multi(
@@ -4028,7 +1098,7 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
           stan::model::index_uni(s));
       }
     }
-    current_statement__ = 912;
+    current_statement__ = 415;
     return beta;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4080,25 +1150,25 @@ design_coefficients(const T0__& beta_tilde_arg__, const T1__& hierarchical,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 915;
+    current_statement__ = 418;
     if (stan::math::logical_negation(hierarchical)) {
-      current_statement__ = 914;
+      current_statement__ = 417;
       return beta_tilde;
     }
-    current_statement__ = 916;
+    current_statement__ = 419;
     stan::math::validate_non_negative_index("mean_trt",
       "num_elements(d_trt) + 1", (stan::math::num_elements(d_trt) + 1));
     Eigen::Matrix<local_scalar_t__,-1,1> mean_trt =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant((stan::math::num_elements(
                                                         d_trt) + 1),
         DUMMY_VAR__);
-    current_statement__ = 917;
+    current_statement__ = 420;
     stan::model::assign(mean_trt,
       stan::math::add(
         stan::model::rvalue(mu_0, "mu_0", stan::model::index_uni(1)),
         stan::math::append_row(static_cast<double>(0), d_trt)),
       "assigning variable mean_trt");
-    current_statement__ = 918;
+    current_statement__ = 421;
     return stan::math::append_row(
              stan::math::add(
                stan::model::rvalue(mean_trt, "mean_trt",
@@ -4133,23 +1203,23 @@ normal_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 930;
+    current_statement__ = 433;
     for (int k = 1; k <= stan::math::size(y_agd); ++k) {
-      current_statement__ = 920;
+      current_statement__ = 423;
       stan::math::validate_non_negative_index("theta_agd_int", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> theta_agd_int =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 921;
+      current_statement__ = 424;
       stan::model::assign(theta_agd_int,
         stan::math::multiply(
           stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
           coef), "assigning variable theta_agd_int");
-      current_statement__ = 928;
+      current_statement__ = 431;
       if (stan::math::logical_eq(link, 1)) {
         local_scalar_t__ theta_agd_bar = DUMMY_VAR__;
-        current_statement__ = 925;
+        current_statement__ = 428;
         theta_agd_bar = stan::math::mean(theta_agd_int);
-        current_statement__ = 926;
+        current_statement__ = 429;
         lp_accum__.add(stan::math::normal_lpdf<propto__>(
                          stan::model::rvalue(y_agd, "y_agd",
                            stan::model::index_uni(k)), theta_agd_bar,
@@ -4157,10 +1227,10 @@ normal_agd_lp(const T0__& coef_arg__,
                            stan::model::index_uni(k))));
       } else {
         local_scalar_t__ mu_agd_bar = DUMMY_VAR__;
-        current_statement__ = 922;
+        current_statement__ = 425;
         mu_agd_bar = stan::math::exp(
                        log_mean_exp_vec(theta_agd_int, pstream__));
-        current_statement__ = 923;
+        current_statement__ = 426;
         lp_accum__.add(stan::math::normal_lpdf<propto__>(
                          stan::model::rvalue(y_agd, "y_agd",
                            stan::model::index_uni(k)), mu_agd_bar,
@@ -4198,22 +1268,22 @@ normal_row_link_mean(const T0__& theta_arg__, const T1__& link, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 936;
+    current_statement__ = 439;
     if (stan::math::logical_eq(link, 1)) {
-      current_statement__ = 933;
+      current_statement__ = 436;
       if (row_weighted) {
-        current_statement__ = 932;
+        current_statement__ = 435;
         return stan::math::dot_product(stan::math::exp(log_w), theta);
       }
-      current_statement__ = 934;
+      current_statement__ = 437;
       return stan::math::mean(theta);
     }
-    current_statement__ = 938;
+    current_statement__ = 441;
     if (row_weighted) {
-      current_statement__ = 937;
+      current_statement__ = 440;
       return log_wmean_exp(theta, log_w, pstream__);
     }
-    current_statement__ = 939;
+    current_statement__ = 442;
     return log_mean_exp_vec(theta, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4246,10 +1316,10 @@ normal_rows_weighted_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 944;
+    current_statement__ = 447;
     for (int k = 1; k <= stan::math::size(y_agd); ++k) {
       local_scalar_t__ m = DUMMY_VAR__;
-      current_statement__ = 941;
+      current_statement__ = 444;
       m = normal_row_link_mean(
             stan::math::multiply(
               stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
@@ -4258,7 +1328,7 @@ normal_rows_weighted_lp(const T0__& coef_arg__,
               stan::model::index_uni(k)),
             stan::model::rvalue(log_w, "log_w", stan::model::index_uni(k)),
             pstream__);
-      current_statement__ = 942;
+      current_statement__ = 445;
       lp_accum__.add(stan::math::normal_lpdf<propto__>(
                        stan::model::rvalue(y_agd, "y_agd",
                          stan::model::index_uni(k)),

@@ -33,7 +33,7 @@ layout programs with those copies.
   gained routes of their own; the four frozen models were not changed.
   `binary_functions.stan`, which no frozen model includes, was refreshed
   when the plain binomial row began to form its `lgamma()` arguments in
-  reals. The models are therefore 0.2.0's models with the current survival
+  reals, and has not followed production since. The models are therefore 0.2.0's models with the current survival
   helpers.
   These are frozen: the gate stops if one changes, and an
   include may only be refreshed deliberately, with its hash, in the same
@@ -53,7 +53,11 @@ layout programs with those copies.
 * `reuse-parity-gate.R` and `reuse-cmdstan.R`: compile both sides with
   CmdStan, against the includes in `survival-baseline-6a366a0/include`, each
   of which must still hash to its production copy unless it is named as
-  retired (`priors_hyperparameters.stan`, which only the four models read),
+  retired (`priors_hyperparameters.stan`, which only the four models read,
+  `priors_functions.stan`, `priors_sigma_hyperparameters.stan` and
+  `survival_aux_hyperparameters.stan`, whose production copies have more
+  families, and
+  `binary_functions.stan`, which none of the four reads),
   and compare, at the same unconstrained points, the log density and
   its gradient (with and without the Jacobian), the constrained parameters and
   every generated quantity, componentwise within `1e-8 + 1e-10 * max(|x|, |y|)`.

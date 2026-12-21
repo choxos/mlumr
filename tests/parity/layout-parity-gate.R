@@ -995,11 +995,11 @@ if (do_mutations) {
     mutate(f, "strata_ignored",
            "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
            "for (k in 1:n_rows) out[k] = 0;",
-           include = "strata_functions.stan", reject = one("log_prob"))
+           include = "row_weight_functions.stan", reject = one("log_prob"))
     mutate(f, "strata_equal_weights",
            "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
            "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
-           include = "strata_functions.stan",
+           include = "row_weight_functions.stan",
            # The exact likelihood reads counts; its weights are in the
            # populations alone.
            reject = one(if (grepl("exact", f)) "estimands" else "log_prob"))
@@ -1035,11 +1035,11 @@ if (do_mutations) {
   mutate("normal_strata", "strata_ignored",
          "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
          "for (k in 1:n_rows) out[k] = 0;",
-         include = "strata_functions.stan", reject = normal_one("log_prob"))
+         include = "row_weight_functions.stan", reject = normal_one("log_prob"))
   mutate("normal_strata", "strata_equal_weights",
          "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
          "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
-         include = "strata_functions.stan", reject = normal_one("log_prob"))
+         include = "row_weight_functions.stan", reject = normal_one("log_prob"))
   mutate("normal_strata", "strata_model_unweighted", "  if (weighted) {",
          "  if (0) {",
          reject = c(normal_one("log_prob"),

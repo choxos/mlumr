@@ -26,13 +26,7 @@
 functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
-// The strata functions read the binary functions, which this program does
-// not otherwise call.
-#include include/binary_functions.stan
-#include include/binomial2_functions.stan
-#include include/binomial_moments_functions.stan
-#include include/binomial_exact_functions.stan
-#include include/strata_functions.stan
+#include include/row_weight_functions.stan
 #include include/layout_functions.stan
 
   // One body for the aggregate rows whatever the coefficients are; the

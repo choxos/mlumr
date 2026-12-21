@@ -29,7 +29,6 @@
 
 functions {
 #include include/priors_functions.stan
-#include include/numerical_functions.stan
 #include include/survival_functions.stan
 #include include/survival_shape_functions.stan
 #include include/layout_functions.stan

@@ -53,10 +53,11 @@
 # survival-baseline-6a366a0/include. Every one of them that production still
 # has must hash to the production file, so the gate runs on the survival
 # helpers the package ships; `retired_includes` names the one that left
-# inst/stan with the four models, which no installed program reads, and the
-# prior densities and codes, which have since gained families that the four
-# models do not take (the layout, ordered and consolidation gates hold those).
-# Compiled
+# inst/stan with the four models, which no installed program reads, the prior
+# densities and codes, which have since gained families that the four models do
+# not take (the layout, ordered and consolidation gates hold those), and the
+# binary
+# functions, which none of the four models reads. Compiled
 # executables and their generated C++ are kept in --exe-dir (default: the mlumr
 # user cache, one directory per CmdStan version) and reused while the model
 # and the includes hold what the executable was built from. A release gate
@@ -99,7 +100,8 @@ candidate_file <- function(stem) paste0(stem, ".stan")
 retired_includes <- c("include/priors_hyperparameters.stan",
                       "include/priors_functions.stan",
                       "include/priors_sigma_hyperparameters.stan",
-                      "include/survival_aux_hyperparameters.stan")
+                      "include/survival_aux_hyperparameters.stan",
+                      "include/binary_functions.stan")
 
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 # Nothing an earlier run wrote may stand next to this run's results or outlive
