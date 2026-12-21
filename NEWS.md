@@ -3,49 +3,46 @@
 ## Data of more than two treatments or studies
 
 * Feature: The data functions accept more than two treatments, more than one
-  study and more than two sources. `combine_data()` takes one source object,
-  a list of them, or `NULL` for each of the patient-level and aggregate
-  sides; `set_ipd()` and `set_agd()` take several treatments in one data
-  frame when `study` says which study each row comes from; and
-  `set_agd_surv()` takes several reconstructed arms. Data other than one
-  patient-level source with one treatment and one aggregate source with
-  another give a second shape of `mlumr_data`, with a `treatments`, a
-  `studies` and an `arms` table in input order (labels are never sorted)
-  and the sources' rows stacked with their arm, source and table codes. A
-  study label may belong to one source only, and all sources must share the
-  family and the covariates. The arms of one study enter as separate
-  single-arm evidence, with a message that this ignores the randomization
-  and that multilevel network meta-regression is the method for randomized
-  comparisons. `print()` shows the tables, and the new `summary()` method
-  returns them for either shape. `combine_data()` refuses labels that would
-  give two contrasts one name. Two inputs that were refused are now data of
-  the second shape: one treatment in both sources, and several reconstructed
-  survival arms. Data of the two-treatment shape are unchanged.
-  `check_integration()`, `unnest_integration()`, `geom_km()` and
-  `make_knots()` refuse data of the second shape by name, and so do
-  `naive()` and `stc()` for multiply imputed data of that shape.
+  study and more than two sources. `combine_data()` takes one source object, a
+  list of them, or `NULL` for each of the patient-level and aggregate sides;
+  `set_ipd()` and `set_agd()` take several treatments in one data frame when
+  `study` says which study each row comes from; and `set_agd_surv()` takes
+  several reconstructed arms. Data other than one patient-level source with
+  one treatment and one aggregate source with another give a second shape of
+  `mlumr_data`, with a `treatments`, a `studies` and an `arms` table in input
+  order (labels are never sorted) and the sources' rows stacked with their
+  arm, source and table codes. A study label may belong to one source only,
+  and all sources must share the family and the covariates. The arms of one
+  study enter as separate single-arm evidence, with a message that this
+  ignores the randomization and that multilevel network meta-regression is the
+  method for randomized comparisons. `print()` shows the tables, and the new
+  `summary()` method returns them for either shape. `combine_data()` refuses
+  labels that would give two contrasts one name. Two inputs that were refused
+  are now data of the second shape: one treatment in both sources, and several
+  reconstructed survival arms. Data of the two-treatment shape are unchanged.
+  `check_integration()` and `unnest_integration()` refuse data of the second
+  shape by name.
 
 * Feature: `mlumr()` fits data with more than two treatments or studies for
-  every family: binomial, normal, Poisson, negative binomial and survival.
-  It needs two or more treatments and both patient-level and aggregate
-  data; data with one treatment, and data in which every study has
-  patient-level data, are refused with the reason. Five arguments set the
-  layout. `intercepts` shares the intercepts between studies: `"study"`
-  (the default for these data) gives each study arm its own, the primary
-  specification of Chandler and Ishak; `"treatment"` pools the studies of a
-  treatment completely; `"hierarchical"` draws the intercepts of the study
-  arms around a mean for each treatment with a between-study SD `tau`, the
-  paper's sensitivity analysis when there is enough replication.
-  Hierarchical intercepts are refused when no treatment has two studies,
-  warn once when a treatment has fewer than three, and need `prior_het`,
-  the prior of `tau`, which has no default; `prior_trt` is the prior of the
-  treatment differences, by default the new `default_prior_trt()`,
-  normal(0, 10) (times `sd(y)` for a normal outcome under the identity
-  link). `model` has no default for these data. Under `model = "relaxed"`,
-  `relax` names the covariates whose slopes differ between treatments and
-  `slope_class` lets treatments share their slopes. Two-treatment data
-  accept only `intercepts = NULL` or `"treatment"`, which is the model they
-  have always been given, and their fits are unchanged.
+  every family: binomial, normal, Poisson, negative binomial, ordered and
+  survival. It needs two or more treatments and aggregate data; data with one
+  treatment, and data in which every study has patient-level data, are refused
+  with the reason. Five arguments set the layout. `intercepts` shares the
+  intercepts between studies: `"study"` (the default for these data) gives
+  each study arm its own, the primary specification of Chandler and Ishak;
+  `"treatment"` pools the studies of a treatment completely; `"hierarchical"`
+  draws the intercepts of the study arms around a mean for each treatment with
+  a between-study SD `tau`, the paper's sensitivity analysis when there is
+  enough replication. Hierarchical intercepts are refused when no treatment
+  has two studies, warn once when a treatment has fewer than three, and need
+  `prior_het`, the prior of `tau`, which has no default; `prior_trt` is the
+  prior of the treatment differences, by default the new
+  `default_prior_trt()`, normal(0, 10) (times `sd(y)` for a normal outcome
+  under the identity link). `model` has no default for these data. Under
+  `model = "relaxed"`, `relax` names the covariates whose slopes differ
+  between treatments and `slope_class` lets treatments share their slopes.
+  Two-treatment data accept only `intercepts = NULL` or `"treatment"`, which
+  is the model they have always been given, and their fits are unchanged.
 
 * Feature: Slope identification for these data is judged on the rows as the
   likelihood reads them, on their integration points, so rows that
@@ -62,16 +59,16 @@
   nonlinear link) is fitted with a warning.
 
 * Feature: A fit of such data keeps the Stan program's names (`mu[a]`,
-  `beta[s,c]`, `mu_0`, `d_trt`, `tau`, and the estimands of every intercept
-  in every study population, such as `p_pop[a,p]`) and stores the layout
-  that maps them to arms, studies, treatments, slope groups and populations
-  in `fit$layout`. Every exported function that reads a fit takes it; the
-  headings of `print()`, `summary()` and `prior_summary()` count the
-  intercepts per study arm. `conditional_effects()` and
-  `conditional_predict()` need the covariate profiles in `newdata`, each
-  evaluated as a target population of one row. `prior_sensitivity()` and
-  `integration_sensitivity()` replay the layout arguments, which their
-  `...` cannot override.
+  `beta[s,c]`, `mu_0`, `d_trt`, `tau`, and the estimands of every intercept in
+  every study population, such as `p_pop[a,p]`) and stores the layout that
+  maps them to arms, studies, treatments, slope groups and populations in
+  `fit$layout`. The functions that read a fit take it (those that refuse
+  ordered fits are listed under "Ordered categorical outcomes"); the headings
+  of `print()`, `summary()` and `prior_summary()` count the intercepts per
+  study arm. `conditional_effects()` and `conditional_predict()` need the
+  covariate profiles in `newdata`, each evaluated as a target population of
+  one row. `prior_sensitivity()` and `integration_sensitivity()` replay the
+  layout arguments, which their `...` cannot override.
 
 * Feature: `add_integration()` gives each aggregate study of the second
   shape its own integration points, from its own specification: the
@@ -96,6 +93,29 @@
   reference treatment's prognostic slopes plus each group's interaction
   (its slope minus the reference slope, the opposite sign of the
   two-treatment `delta_beta`).
+
+* Feature: `mlumr()` fits binomial, normal, Poisson and negative binomial data
+  of the second shape whose sources are all aggregate, where the
+  identification table allows it: a slope the rows do not identify is refused
+  with the reason, and one they do not establish is fitted with a warning. A
+  message names the slopes informed between studies only; such a slope is an
+  association between studies, and the effect of the covariate in patients
+  only if the model holds in every study. The covariate center, the SDs
+  `autoscale` divides by and the outcome SD of the normal default priors are
+  computed from the rows' summaries. The rows do not inform the residual SD of
+  a normal fit, which follows its prior, so `effect = "smd"` is refused; so
+  are `bayes_R2()`, `loo_R2()` and `unit = "aggregate"`. `naive()` compares
+  the arms unadjusted, and `stc()`, with no arm to model, gives the crude
+  contrasts. Survival and ordered data still need patient-level data. See
+  "Aggregate data alone" in `?mlumr`.
+
+* Feature: `plot_study_intercepts()` draws the study intercepts of a fit with
+  `intercepts = "hierarchical"` as posterior medians and intervals, with each
+  treatment's mean intercept and the predictive interval of the intercept of a
+  new study. `by` puts a study-level variable, such as the year of the study,
+  on the horizontal axis, which shows whether the intercepts drift.
+  `scale = "response"` draws them on the response scale at the covariate
+  profile the fit is centered at (not for survival fits).
 
 * Improvement: When a source of two-treatment data holds several studies (a
   `study` column with several labels), `mlumr()` notes in a message that
@@ -172,6 +192,21 @@
   overflow. `effect = "all"` does not include the SMD, and `naive()` and
   `stc()` do not report it.
 
+* Feature: `marginal_effects(effect = "chr")` gives the cumulative hazard
+  ratio of a survival fit at the RMST horizon: the ratio of the cumulative
+  hazards of the survival curves standardized over the target population, with
+  the horizon in the `horizon` column. It is part of `effect = "all"` and is
+  the quantity `stc()` reports at the same horizon. With several arms of a
+  treatment it is pooled on its log with the weights of the hazard ratio. It
+  depends on the horizon and is not a hazard ratio.
+
+* Feature: `at_time` of `marginal_effects()` takes one or more fitted
+  prediction times, with one row per time and contrast, and
+  `conditional_effects()` and `stc()` for survival data of more than two
+  treatments or studies gain it. The marginal hazard ratio between arms of
+  different baseline shapes has no default time; see "Fixes that change
+  results of the previous release".
+
 ## Survival
 
 * Feature: `mlumr()` fits survival data with more than two treatments or
@@ -219,6 +254,25 @@
   `summary()` show the stored table in place of "not assessed", and the
   printed verdicts say what `mlumr()` does with each.
 
+* Feature: `aux_regression` in `mlumr()` and `stc()`, a one-sided formula of
+  covariates of the model, lets the baseline shape depend on covariates. Each
+  positive shape of a parametric distribution is multiplied by
+  `exp(z' beta_aux)`, with `z` the centered covariates (the generalized
+  gamma's `k` has coefficients of its own); for M-spline and piecewise
+  exponential baselines the covariates move the log-ratio spline coefficients,
+  with a random walk over the basis for each covariate, and every arm shares
+  one set of knots. The priors are `prior_aux_reg`, by default normal(0, 1)
+  for one patient-level SD of the covariate, and `prior_aux_reg_smooth`, by
+  default half-normal(0, 1) for each random-walk SD (new
+  `default_prior_aux_reg()` and `default_prior_aux_reg_smooth()`). The
+  exponential distributions, `.trt` and `.study` terms, interactions, and
+  knots given by group are refused. The predictions and effects read the shape
+  at each patient, integration point or profile. Under a shape regression the
+  marginal hazard ratio has no default time even between arms of one shape
+  group, because their marginal hazards are not proportional; give a positive
+  `at_time`, or read `effect = "chr"`. `stc()` fits the same model by maximum
+  likelihood, and `naive()` refuses the argument.
+
 * Feature: `mlumr()` checks the identification of the `aux_regression`
   coefficients over every arm. A coefficient is identified when its
   covariate varies within a shape group of `aux_by` over the patients or
@@ -239,6 +293,15 @@
   verdict, and for a fit to imputed data it compares each imputation's
   whole identification, the shape verdicts and the verdicts `mlumr()` acted
   on included, and warns naming the imputations and what differs.
+
+* Feature: `make_knots()` and `geom_km()` take survival data of more than two
+  treatments or studies. `make_knots()` returns the knots `mlumr()` places for
+  the same data and arguments, one set or a list named by shape group, and
+  gains `aux_by`, `distribution`, `mspline_degree`, `intercepts` and
+  `aux_regression` to describe the planned fit. `geom_km()` draws one
+  Kaplan-Meier curve per study arm in the population of its study, in the
+  colors and line types of the prediction plot; its `population` takes study
+  labels. Results for two-treatment data are unchanged.
 
 * Improvement: When knots given by hand leave a spline column without data
   in a study, the refusal of `mlumr()` and `stc()` names the study and the
@@ -279,19 +342,20 @@
   `compare_models()` scores a negative binomial fit against a Poisson fit
   of the same data.
 
-* Feature: `naive()` and `stc()` take the negative binomial family.
-  `naive()` keeps the crude rates; `stc()` fits the negative binomial
-  regression by maximum likelihood, with the dispersion found on the
-  likelihood profiled over the coefficients, read at eight points a decade
-  of `1 / phi` with every local maximum refined, so that a narrow interior
-  maximum is found (MASS is now suggested). Both estimate the dispersion
-  from the patient-level data and use it for the variance of the aggregate
-  total, give the Poisson result where the counts are no more variable than
-  Poisson, and report `NA` standard errors where the dispersion is not
-  estimated. `stc()` refuses a count model, Poisson or negative binomial,
-  with a covariate stratum that has no events, where the likelihood has no
-  finite maximum, and one where that cannot be ruled out because
-  detectseparation is not installed.
+* Feature: `naive()` and `stc()` take the negative binomial family. `naive()`
+  keeps the crude rates; `stc()` fits the negative binomial regression by
+  maximum likelihood, with the dispersion found on the likelihood profiled
+  over the coefficients, read at eight points a decade of `1 / phi` with every
+  local maximum refined, so that a narrow interior maximum is found (MASS is
+  now suggested). Both estimate the dispersion from the patient-level data and
+  use it for the variance of the aggregate total, give the Poisson result
+  where the counts are no more variable than Poisson, and report `NA` standard
+  errors where the dispersion is not estimated, with the standard error at the
+  Poisson limit, a lower bound, beside them (`se_poisson_limit`). `stc()`
+  refuses a count model, Poisson or negative binomial, with a covariate
+  stratum that has no events, where the likelihood has no finite maximum, and
+  one where that cannot be ruled out because detectseparation is not
+  installed.
 
 * Feature: `mlumr()` fits patient-level and aggregate data of two families
   on the rate they share: binomial with Poisson in either direction, and
@@ -344,6 +408,51 @@
   "Fixes that change results of the previous release"), and a fit of two
   families weighs both sides by planned person-time.
 
+## Ordered categorical outcomes
+
+* Feature: `family = "ordered"` in `set_ipd()` and `set_agd()` declares an
+  outcome of ordered categories, listed from the lowest in the new argument
+  `categories`. The patients' outcome is one of the categories or an ordered
+  factor; an aggregate row gives one count per category (`outcome_r`, one
+  column each), with `NA` for a category it does not report separately, whose
+  patients are counted in the reported category below. A row that reports a
+  single dichotomy is thus an ordered row of two groups.
+  `ordered_counts = "inclusive"` reads "at least" counts. `combine_data()`
+  needs the same categories in every source, refuses a boundary between
+  categories that no source reports, and always gives data of the second
+  shape, also for two treatments. Subgroup tables and `set_strata()` do not
+  take ordered rows.
+
+* Feature: `mlumr()` fits these data with the cumulative link model
+  `P(Y > k) = F(eta - c_k)`, under the logit, probit or complementary log-log
+  link, for every choice of `intercepts`, `model`, `relax` and `slope_class`
+  and for multiply imputed data. `cutpoints` gives every intercept one set of
+  cut points (`"shared"`, the default) or each treatment its own
+  (`"treatment"`); intercepts and cut points that no reported boundary ties
+  down are refused before sampling. `prior_aux` is the prior of the gaps
+  between successive cut points, by default a flat Dirichlet on the shares of
+  the categories above the first at a reference intercept, and an intercept
+  prior left at its default is centered for the number of categories, with a
+  width chosen for each link. The model is one new Stan program,
+  `mlumr_ordered.stan`. `print()`, `summary()`, `check_diagnostics()`,
+  `plot_study_intercepts()`, and `calculate_loo()`, `calculate_waic()` and
+  `compare_models()` on the observation, arm and aggregate units read an
+  ordered fit. `predict()`, `marginal_effects()` and the other functions that
+  report estimands, `check_identification()`, `check_resolution()`,
+  `prior_summary()`, the sensitivity functions, `calculate_dic()`,
+  `bayes_R2()`, `loo_R2()`, `plot_prior_posterior()`, moment matching and
+  `unit = "study"` refuse ordered data or fits by name.
+
+* Feature: `naive()` and `stc()` take ordered data. At each cut ("at least" a
+  category) they report the log odds ratio, risk difference and risk ratio of
+  the dichotomy at that cut, and for each category the difference of its
+  probabilities, in the new columns `cut` and `category`, with one covariance
+  of every row. `naive()` adds the shift of one cumulative link model with cut
+  points shared by the arms, under logit the log of the common odds ratio.
+  `stc()` fits a cumulative link regression to each arm with patient-level
+  data and standardizes it at every cut. A cut or category that some row of an
+  arm does not report is `NA`, with a note.
+
 ## Likelihoods of binary aggregate rows
 
 * Feature: `mlumr()` gains `agd_likelihood`, the likelihood of binary
@@ -386,25 +495,32 @@
   `set_strata()` on such an arm and `agd_likelihood = "binomial_exact"`
   are refused with tables.
 
+* Feature: `subgroup_categorical` in `set_agd()` names the categorical
+  covariates by whose levels a subgroup table splits, with conditions on one
+  level or a set of levels. The covariate is declared with `categorical()` in
+  `add_integration()`, and the rows are drawn at the levels they hold. Such a
+  table can identify the slopes of the levels, which an overall row cannot.
+
 * Feature: `set_agd(subgroup_method = "joint")` fits two complete binary
-  subgroup tables of one cohort of binary outcomes together, by the exact
-  law of the cohort's three event margins given its three patient margins.
-  The cells of the two splits are built at `add_integration()` from the
-  latent correlation of the two covariates, which must be estimated from
-  patient-level data or supplied in `cor`. When the correlation was
-  estimated, `mlumr()` fits at three nodes of a Gauss-Hermite rule for its
-  Fisher z and pools the draws, so the posterior carries the estimate's
-  sampling error; the node fits are kept in `fit$joint_pool`, WAIC and DIC
-  are refused for such a fit, and `calculate_loo()` mixes the nodes'
-  leave-one-out densities. `print()` and `summary()` state the correlation
-  used, its source and whether its uncertainty is in the posterior, and
-  `add_integration()` stores and prints the standard error of an estimated
-  latent correlation. `check_identification()` reads each cohort as three
-  expected margin profiles and returns a `joint` element with the rank of
-  the cell design. `compare_models()` refuses to compare a fit that reads
-  an arm by the joint law with one that reads it by a table or by its
-  overall row. `naive()`, `stc()` and `check_integration()` refuse a joint
-  arm.
+  subgroup tables of one cohort of binary outcomes together, by the exact law
+  of the cohort's three event margins given its three patient margins. The
+  cells of the two splits are built at `add_integration()` from the latent
+  correlation of the two covariates, which must be estimated from
+  patient-level data or supplied in `cor`. When the correlation was estimated,
+  `mlumr()` fits at three nodes of a Gauss-Hermite rule for its Fisher z and
+  pools the draws, so the posterior carries the estimate's sampling error; the
+  node fits are kept in `fit$joint_pool`, WAIC and DIC are refused for such a
+  fit, and `calculate_loo()` mixes the nodes' leave-one-out densities.
+  `print()` and `summary()` state the correlation used, its source and whether
+  its uncertainty is in the posterior, and `add_integration()` stores and
+  prints the standard error of an estimated latent correlation.
+  `check_identification()` reads each cohort as three expected margin profiles
+  and returns a `joint` element with the rank of the cell design.
+  `compare_models()` refuses to compare a fit that reads an arm by the joint
+  law with one that reads it by a table or by its overall row. `naive()` reads
+  the arm's overall row; `stc()` standardizes over the arm's reported cohort,
+  at the same three nodes when the correlation was estimated.
+  `check_integration()` refuses a joint arm.
 
 ## Multiply imputed covariates
 
@@ -436,7 +552,10 @@
   degrees of freedom. An interval that is not a Wald interval and differs
   between imputations is `NA`; a number without a standard error, such as a
   dispersion, is averaged. `$mi$pooled` holds the pooling table and
-  `$imputations` the results of the imputations.
+  `$imputations` the results of the imputations. For data of more than two
+  treatments or studies each row of the table is pooled on the scale of its
+  covariance, with its own degrees of freedom, and `vcov` holds the joint
+  covariance.
 
 ## Diagnostics and model comparison
 
@@ -456,36 +575,37 @@
   and an arm that fails is integrated by a composite rule or refused by
   study. `survival_unit` still works with a deprecation warning.
 
-* Feature: `calculate_loo()` and `compare_models()` take `moment_match`.
-  With `TRUE`, or a list of settings (`k_threshold`, `max_iters`, `split`,
-  `cov`, and `refit` with its controls), each unit whose Pareto k is above
-  the threshold, `min(0.5, 1 - 1 / log10(S))` by default, is matched by
-  implicitly adaptive importance sampling (Paananen et al. 2021), on every
-  unit and every family. The log density and the pointwise log likelihood
-  at the moved draws come from the fit's own Stan program, bound to the
-  data stored on the fit, so it works for fits from either engine and for
-  fits read back from disk; a fit the installed program does not reproduce
-  is refused by name. A Pareto k at or below the threshold after matching
-  shows that the weights of the moved draws can be smoothed, not that the
-  moved draws cover the posterior without the unit, so no matched unit is
-  called reliable: each has a `status`, `"matched"`, `"high k"`, `"sole
-  informer"` or `"refitted"`. A sole informer is a unit whose removal takes
-  away every likelihood term of some parameter (an intercept, a slope
-  group, a baseline shape group, a study effect, a residual SD or a
-  dispersion), so that the parameter's leave-one-out posterior is its
-  prior, which the moved draws never reach. The `moment_match` table has
-  one row per matched unit, with its status, its k before and after
-  matching, why matching stopped, the parameters it alone informs and four
-  indicators of how far its draws moved. The message names the units
-  still above the threshold; the message and `print()` give the counts by
-  status and name the sole informers with the parameters they alone
-  inform and the remedies. A matched unit's Monte Carlo SE is `NA`.
-  `moment_match = list(refit = "flagged")`, or unit numbers, samples the
-  fit's own program on its stored data without the unit's likelihood terms
-  and with everything else kept, and replaces the unit's estimate when the
-  refit's chains and its estimate pass their checks; a refit with
-  divergent transitions is declined, and `refit_adapt_delta` (by default
+* Feature: `calculate_loo()` and `compare_models()` take `moment_match`. With
+  `TRUE`, or a list of settings (`k_threshold`, `max_iters`, `split`, `cov`,
+  and `refit` with its controls), each unit whose Pareto k is above the
+  threshold, `min(0.5, 1 - 1 / log10(S))` by default, is matched by implicitly
+  adaptive importance sampling (Paananen et al. 2021), on every unit and for
+  every family but the ordered one. The log density and the pointwise log
+  likelihood at the moved draws come from the fit's own Stan program, bound to
+  the data stored on the fit, so it works for fits from either engine and for
+  fits read back from disk; a fit the installed program does not reproduce is
+  refused by name. A Pareto k at or below the threshold after matching shows
+  that the weights of the moved draws can be smoothed, not that the moved
+  draws cover the posterior without the unit, so no matched unit is called
+  reliable: each has a `status`, `"matched"`, `"high k"`, `"sole informer"` or
+  `"refitted"`. A sole informer is a unit whose removal takes away every
+  likelihood term of some parameter (an intercept, a slope group, a baseline
+  shape group, a study effect, a residual SD or a dispersion), so that the
+  parameter's leave-one-out posterior is its prior, which the moved draws
+  never reach. The `moment_match` table has one row per matched unit, with its
+  status, its k before and after matching, why matching stopped, the
+  parameters it alone informs and four indicators of how far its draws moved.
+  The message names the units still above the threshold; the message and
+  `print()` give the counts by status and name the sole informers with the
+  parameters they alone inform and the remedies. A matched unit's Monte Carlo
+  SE is `NA`. `moment_match = list(refit = "flagged")`, or unit numbers,
+  samples the fit's own program on its stored data without the unit's
+  likelihood terms and with everything else kept, and replaces the unit's
+  estimate when the refit's chains and its estimate pass their checks; a refit
+  with divergent transitions is declined, and `refit_adapt_delta` (by default
   the fit's `adapt_delta`) lets it sample with a smaller step.
+  `compare_models()` prints each model's units by status and names the units
+  matched in one fit and not in the other.
 
 * Feature: `bayes_R2()` and `loo_R2()` report how much of the variation in
   the patients' outcomes a binary, continuous or count fit explains. The
@@ -651,14 +771,50 @@
   change results of the previous release".
 
 * Improvement: `check_integration()` judges the points against the declared
-  distributions, and the declared distributions against the summaries each
-  row reports, by the budgets of the warnings of `add_integration()` and a
-  budget of 0.02 for a correlation, and compares the points with those
-  built at twice `n_int` under the same construction. `marginals` gains
-  `mean_declared`, `sd_declared`, `grid_error`, `declaration_error` and
-  `resolution_error`, in units of the budget, and `verdict` gains
-  `declaration`. Under the ranked construction the doubled grid is a new
-  block of the sequence, not a superset of the current one.
+  distributions, and the declared distributions against the summaries each row
+  reports, by the budgets of the warnings of `add_integration()` and a budget
+  of 0.02 for a correlation, and compares the points with those built at twice
+  `n_int` under the same construction. `marginals` gains `mean_declared`,
+  `sd_declared`, `grid_error`, `declaration_error` and `resolution_error`, in
+  units of the budget (the printed resolution line leaves out binary and
+  categorical margins, whose masses the ranked construction holds at every
+  `n_int`), and `verdict` gains `declaration`. Under the ranked construction
+  the doubled grid is a new block of the sequence, not a superset of the
+  current one.
+
+* Feature: `check_resolution()` asks whether more integration points would
+  move what a fit reports. It rebuilds the fit's data at twice the points
+  (`factor`) under the stored construction, evaluates the fit's Stan program
+  on both at every stored draw, reweights the draws by the Pareto-smoothed
+  ratio, and reads the marginal effects and predictions on the finer points.
+  For each it reports the shift in posterior SDs with its Monte Carlo error,
+  split into the move of the estimand's own integral and the move of the
+  posterior, and a verdict: within tolerance (by default 0.05 posterior SD),
+  beyond it, or not assessed, with the reason. `refit = TRUE` refits at more
+  points until the verdict is within tolerance or `max_n_int` is reached. Fits
+  to imputed data and fits pooled over an estimated latent correlation are
+  checked part by part.
+
+* Feature: `categorical()` declares the indicator covariates of one
+  categorical variable as one group in `add_integration()`, beside the
+  `distr()` calls, so that every integration point holds exactly one level.
+  Declared one by one, two indicators can be 1 at the same point, and more
+  points do not remove this. An ordered group (the default) is one latent
+  score cut at its cumulative probabilities and correlated with the other
+  covariates on that score; a nominal group (`ordered = FALSE`) is drawn
+  independently of them. The reference level takes the remainder of the listed
+  probabilities. The indicators must be exclusive in every patient row, and
+  `add_integration()` suggests the declaration for binary covariates that
+  share a name stem and are never 1 together. The legacy construction and maps
+  refuse a group.
+
+* Feature: `nominal_independence()` measures, in the patient-level data, the
+  association with the other covariates that a nominal group is integrated
+  without: a table or rank statistic per pair, summed over the patient-level
+  studies, with a permutation null distribution (exact, simulated or its
+  chi-square limit), Holm-adjusted p values and an effect size.
+  `add_integration()` and `check_integration()` run it and warn when an
+  adjusted p value is at or below 0.01.
 
 * Feature: `add_integration()` maps covariate correlations to the Gaussian
   copula exactly. The correlation of a pair with a binary or discrete member
@@ -684,18 +840,19 @@
   change results of the previous release".
 
 * Feature: `integration_sensitivity()` refits an `mlumr()` fit with the
-  integration points rebuilt under other correlations of the covariates,
-  and tabulates the marginal treatment effects per scenario in the columns
-  of `prior_sensitivity()`, the original correlation first. A scenario is
-  one matrix for every aggregate study or a list of matrices named by study
+  integration points rebuilt under other correlations of the covariates, and
+  tabulates the marginal treatment effects per scenario in the columns of
+  `prior_sensitivity()`, the original correlation first. A scenario is one
+  matrix for every aggregate study or a list of matrices named by study
   (`cor`), or a multiplier of the off-diagonal elements of each study's own
   correlation (`cor_scale`, by default 0 and 0.5). Each study keeps its
-  margins, scenarios are mapped at the stored source margins, and every
-  refit uses the original fit's priors, settings and seed. Before any
-  refit, the original scenario is rebuilt and must reproduce the stored
-  points, and the stored specification must cover every aggregate row
-  exactly once. Only the studies a scenario names are rebuilt, and rows
-  given as strata are kept. The `correlations` attribute gives, by
+  margins, scenarios are mapped at the stored source margins, and every refit
+  uses the original fit's priors, settings and seed. Before any refit, the
+  original scenario is rebuilt and must reproduce the stored points, and the
+  stored specification must cover every aggregate row exactly once. Only the
+  studies a scenario names are rebuilt, and rows given as strata are kept. A
+  scenario whose points equal those of an earlier one, as can happen at a
+  small `n_int`, is named in a message. The `correlations` attribute gives, by
   scenario and drawn aggregate row, the requested, latent, implied and
   realized correlation of every pair of covariates.
 
@@ -813,6 +970,26 @@
   reproduce a 0.2.2 result, pass its horizon as `rmst_horizon`:
   `old_fit$surv_controls$rmst_horizon` for `mlumr()`, or the `horizon` of the
   `stc()` result.
+
+* Breaking: The marginal hazard ratio between arms of different baseline
+  shapes has no default time. This concerns the default `aux_by = ".study"`
+  with a Weibull, Gompertz, M-spline or piecewise exponential baseline, where
+  the ratio changes with time and 0.2.2 reported it at the first prediction
+  time (for the default grid, one fiftieth of the longest follow-up).
+  `marginal_effects()` with `effect = "all"` now reports the RMST difference
+  and ratio and the cumulative hazard ratio, and leaves the hazard ratio out
+  with a message; `effect = "hr"` without `at_time` is an error. The number of
+  0.2.2 is
+  `marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])`.
+  `print()` and `summary()` of such a fit no longer show `delta_index` and
+  `delta_comparator`, the log hazard ratios at that time; the stored draws are
+  unchanged. `prior_sensitivity()` of a survival fit summarizes each refit
+  with `marginal_effects()` in place of those two parameters, and takes
+  `estimand` to choose the effects;
+  `estimand = list(effect = "hr", at_time = t)` gives the hazard ratio at a
+  fitted time `t`. Between arms of one shape (`aux_by = "none"`, or an
+  exponential distribution) the hazard ratio is still read at the start of
+  follow-up.
 
 * Fix: `stc(distribution = "mspline")` and `"pexp"` fit those baselines. They
   used to fit a Weibull in their place with a warning, so those estimates
@@ -980,22 +1157,31 @@
   "Fixes that change results of the previous release" and the precision of
   cmdstanr draws do.
 
-* Breaking: Six defaults change results: `construction = "ranked"`, the
+* Breaking: Seven defaults change results: `construction = "ranked"`, the
   default `n_int` (256 for binomial, normal and count data) and
   `cor_mapping = "exact"` in `add_integration()`,
-  `rate_row_weights = "patients"` in `set_agd()`, the exposure-weighted
-  center of count fits under `center = TRUE`, and the default
-  `rmst_horizon` of `mlumr()` and `stc()`. Each is described, with
+  `rate_row_weights = "patients"` in `set_agd()`, the exposure-weighted center
+  of count fits under `center = TRUE`, the default `rmst_horizon` of `mlumr()`
+  and `stc()`, and the time of the marginal hazard ratio between arms of
+  different baseline shapes, which must now be given. Each is described, with
   what reproduces 0.2.2, under "Fixes that change results of the previous
-  release". Under the cmdstanr engine, the default `sig_figs = 18` changes
-  the stored draws in their last digits (see "Diagnostics and model
-  comparison"). New arguments whose defaults keep the 0.2.2 behavior:
-  `intercepts`, `agd_likelihood`, `subgroup_method = "primary"`,
-  `unit = "observation"` and `moment_match = FALSE`.
+  release". Under the cmdstanr engine, the default `sig_figs = 18` changes the
+  stored draws in their last digits (see "Diagnostics and model comparison").
+  New arguments whose defaults keep the 0.2.2 behavior: `intercepts`,
+  `agd_likelihood`, `subgroup_method = "primary"`, `unit = "observation"` and
+  `moment_match = FALSE`.
+
+* Improvement: After a fit with integration points, `mlumr()` says once that
+  their resolution has not been checked and names `check_resolution()`, unless
+  `verbose = FALSE`; `check_diagnostics()` says the same. No check is run.
 
 * Fits saved by 0.2.2 with factor or numeric treatment columns print,
   predict and plot their labels instead of integer codes without a refit,
   and so do saved data and benchmark results; fitted values do not change.
+
+* A two-treatment survival fit saved by 0.2.2 whose arms have different
+  baseline shapes prints without `delta_index` and `delta_comparator`, as a
+  new fit does; its draws still hold them.
 
 * `prior_sensitivity()` refits a fit saved by 0.2.2 as it was fitted: its
   prior lists by position, `autoscale = TRUE` as `"standardized"`, its
@@ -1028,10 +1214,10 @@
 
 * Improvement: The README is a concise overview of the package, and the help
   pages and vignettes describe fits of several treatments or studies, the
-  separately declared margins of `add_integration()` (the indicator columns
-  of one categorical variable can be 1 together at a point), the
-  construction of the points and the stored `distr()` specifications, and
-  the shared default RMST horizon.
+  separately declared margins of `add_integration()` (the indicator columns of
+  one categorical variable can be 1 together at a point unless `categorical()`
+  declares them), the construction of the points and the stored `distr()`
+  specifications, and the shared default RMST horizon.
 
 ## Dependencies
 
