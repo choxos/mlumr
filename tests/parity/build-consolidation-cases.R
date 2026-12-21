@@ -718,11 +718,6 @@ network_case <- function(s) {
     stopifnot(all(0:3 %in% sd$agd_status), entered)
   }
   pts <- case_points(sd, spec)
-  cases[[s$id]] <<- list(id = s$id, group = "networks", stem = stem,
-                         model = s$model %||% "spfa",
-                         distribution = distribution, fixture = list(),
-                         fit = args, data = sd, points = pts$points,
-                         scale = pts$scale)
   moved <- pts$scale[pts$scale != 1]
   cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d%s\n",
               s$id, stem, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
@@ -731,8 +726,12 @@ network_case <- function(s) {
                                                           sep = " x",
                                                           collapse = ", "))
               else ""))
+  list(id = s$id, group = "networks", stem = stem,
+       model = s$model %||% "spfa", distribution = distribution,
+       fixture = list(), fit = args, data = sd, points = pts$points,
+       scale = pts$scale)
 }
-for (s in network_specs) network_case(s)
+for (s in network_specs) cases[[s$id]] <- network_case(s)
 
 # ---- extremes after the networks ---------------------------------------------
 
@@ -1013,7 +1012,24 @@ no_covariate_specs <- list(
   list(id = "net_mspline_no_covariates_hierarchical", baseline = "mspline",
        arms = replicated, intercepts = "hierarchical", aux_by = "trt")
 )
-for (s in no_covariate_specs) network_case(c(s, list(n_cov = 0L)))
+for (s in no_covariate_specs) {
+  cases[[s$id]] <- network_case(c(s, list(n_cov = 0L)))
+}
+
+# ---- the priors on the log and the flat prior ---------------------------------
+
+# Copies of network cases above with those families, so built after all of
+# them: every positive parameter of both programs.
+source(file.path(parity_dir, "prior-families.R"))
+for (s in list(list("net_gengamma_treatment", 3L),
+               list("net_gengamma_hierarchical_relaxed", 4L),
+               list("net_mspline_hierarchical", 3L),
+               list("net_mspline_aux_reg_none", 4L))) {
+  case <- cases[[s[[1L]]]]
+  case$id <- sub("net_", "net_prior_families_", s[[1L]], fixed = TRUE)
+  case$data <- with_prior_families(case$data, positive = s[[2L]])
+  cases[[case$id]] <- case
+}
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))
 git <- function(...) {

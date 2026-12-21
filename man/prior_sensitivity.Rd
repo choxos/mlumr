@@ -152,6 +152,8 @@ SD, as the fit's own is, so the scale \code{10} reproduces the default. The
 scale of a half normal, half Student t or half Cauchy \code{prior_het} is its
 \code{sd}, and that of an exponential \code{prior_het} its mean \code{1 / rate}, so
 \code{prior_exponential(rate)} at scale \code{s} becomes \code{prior_exponential(1 / s)};
+that of a \code{\link[=prior_lognormal]{prior_lognormal()}} or \code{\link[=prior_log_student_t]{prior_log_student_t()}} is its \code{sdlog},
+with \code{meanlog} kept. A \code{\link[=prior_flat]{prior_flat()}} has no scale and is not swept;
 \code{prior_het} is on the linear predictor scale and is used as given. A prior
 on a positive parameter such as \code{tau} is truncated at zero, so with a
 location other than zero its \code{sd} is not the SD of the prior used. Each

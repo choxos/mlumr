@@ -515,6 +515,20 @@ hand_case("c4_no_covariates_hierarchical_logit", list(
   het_dist = 1L, cut_per_treatment = TRUE
 ))
 
+# ---- the priors on the log and the flat prior -----------------------------------
+
+# Copies of cases above with those families, the gaps' prior among them.
+source(file.path(dirname(script), "prior-families.R"))
+for (s in list(list("c5_gap_prior_0_logit", 3L),
+               list("c5_gap_prior_1_probit", 4L),
+               list("net_hier_spfa_cloglog", 3L),
+               list("c4_no_covariates_hierarchical_logit", 4L))) {
+  case <- built$cases[[s[[1L]]]]
+  case$id <- paste0("prior_families_", s[[1L]])
+  case$data <- with_prior_families(case$data, positive = s[[2L]])
+  built$cases[[case$id]] <- case
+}
+
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(built$cases, out_file)
 cat(length(built$cases), "cases written to", out_file, "\n")

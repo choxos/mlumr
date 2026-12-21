@@ -16,8 +16,9 @@ and placeholders (\code{mean = 0}, \code{sd = 1 / rate}) so the same
 Stan-field translation works.
 }
 \description{
-Exponential prior on a positive scalar. Currently supported for
-\code{\link[=mlumr]{prior_sigma}} (normal-family residual SD) only; rejected for
+Exponential prior on a positive scalar: the residual SD (\code{prior_sigma}),
+shapes, dispersion and gaps (\code{prior_aux}, \code{prior_aux2}), smoothing SDs and
+the between-study SD (\code{prior_het}) of \code{\link[=mlumr]{mlumr()}}. Rejected for
 unconstrained intercepts and regression coefficients.
 \code{prior_exponential(rate = 1)} has mean 1 and is a reasonable
 weakly-informative choice when the outcome is standardized.

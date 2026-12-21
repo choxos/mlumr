@@ -443,6 +443,12 @@ if (do_mutations) {
   mutate("gap_prior_jacobian_dropped_cloglog", "else lp += z - exp(z);",
          "else lp += 0;", include = "ordered_functions.stan",
          reject = c(c6_qr_cloglog = "log_prob"))
+  # The Student t on the log without the derivative of the log.
+  mutate("log_prior_without_derivative",
+         "student_t_lpdf(log(sigma) | df, location, scale) - log(sigma);",
+         "student_t_lpdf(log(sigma) | df, location, scale);",
+         include = "priors_functions.stan",
+         reject = c(prior_families_c5_gap_prior_1_probit = "log_prob"))
   # Every set given the prior of the first.
   mutate("one_gap_prior_for_every_set",
          "target += ordered_dirichlet_gap_lpdf(cut_gap[t] | link);",

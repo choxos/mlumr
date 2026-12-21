@@ -903,6 +903,22 @@ for (f in names(no_covariate_links)) {
   end_family()
 }
 
+# ---- the priors on the log and the flat prior ----
+
+# Copies of fixtures above with those families, so built after all of them.
+source(file.path(dirname(script), "prior-families.R"))
+for (f in c("binomial", "normal", "poisson", "negbinomial")) {
+  l <- if (f == "normal") "identity" else if (f == "binomial") "logit" else "log"
+  from <- paste0(f, "_", c("net_partial_relax_", "net_hier_spfa_",
+                           "net_hier_partial_relax_qr_"), l)
+  for (i in seq_along(from)) {
+    case <- all_cases[[from[i]]]
+    case$id <- sub(f, paste0(f, "_prior_families"), from[i], fixed = TRUE)
+    case$data <- with_prior_families(case$data, positive = 3L + i %% 2L)
+    all_cases[[case$id]] <- case
+  }
+}
+
 # The fixtures cannot carry a row the exact likelihood refuses, so the
 # refusal is asserted here through the public route: binary data whose row
 # has no strata and whose declared covariates vary, drawn on a grid that

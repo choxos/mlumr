@@ -301,13 +301,13 @@ data {
   // Smoothing SD prior on the random-walk innovations, one SD per group.
   real prior_sigma_smooth_location;
   real<lower=0> prior_sigma_smooth_scale;
-  int<lower=0,upper=2> prior_sigma_smooth_dist;
+  int<lower=0,upper=4> prior_sigma_smooth_dist;
   real<lower=0> prior_sigma_smooth_df;
   // Shape regression: the prior of each covariate's smoothing SD, for one
   // IPD SD of the covariate.
   real prior_aux_reg_smooth_location;
   real<lower=0> prior_aux_reg_smooth_scale;
-  int<lower=0,upper=2> prior_aux_reg_smooth_dist;
+  int<lower=0,upper=4> prior_aux_reg_smooth_dist;
   real<lower=0> prior_aux_reg_smooth_df;
 
   // An aggregate population averages over its arms' integration points,

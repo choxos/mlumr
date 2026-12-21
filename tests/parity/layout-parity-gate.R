@@ -590,6 +590,17 @@ if (do_mutations) {
                                     first_link[[f]])))
   }
 
+  # The Student t on the log without the derivative of the log.
+  for (f in c("binomial", "normal", "poisson", "negbinomial")) {
+    mutate(f, "log_prior_without_derivative",
+           "student_t_lpdf(log(sigma) | df, location, scale) - log(sigma);",
+           "student_t_lpdf(log(sigma) | df, location, scale);",
+           include = "priors_functions.stan",
+           reject = all_fail("log_prob",
+                             paste0("prior_families_net_hier_partial_relax_qr_",
+                                    first_link[[f]])))
+  }
+
   # ---- binary ----
   # The fused GLM with the first intercept for every patient.
   mutate("binomial", "glm_one_intercept",

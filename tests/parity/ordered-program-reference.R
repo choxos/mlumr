@@ -148,6 +148,11 @@ ord_prior_slope <- function(x, location, scale, dist, df) {
   if (dist == 0L) return(-(x - location) / scale^2)
   if (dist == 1L) return(-(df + 1) * (x - location) /
                            (df * scale^2 + (x - location)^2))
+  # Priors on the log: the slope in log(x), less that of the density's 1 / x.
+  if (dist %in% 3:4) {
+    return((ord_prior_slope(log(x), location, scale, dist - 3L, df) - 1) / x)
+  }
+  if (dist == 5L) return(numeric(length(x)))
   rep(-1 / scale, length(x))
 }
 ord_grad_analytic <- function(d, u, jacobian = FALSE) {

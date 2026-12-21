@@ -161,9 +161,13 @@ new ones are compared with what the package fitted before.
   pseudo-individual before ties are collapsed, so collapsing does not move
   them, and `mlumr_net_mspline_study` and `mlumr_net_pexp_two_arm_relaxed`,
   both with tied comparator times, hold that placement. Nine more network
-  cases, named `*_no_covariates*` and built last, have no covariate and so
+  cases, named `*_no_covariates*`, have no covariate and so
   no slope parameter: both programs with patients, with aggregate arms
-  alone and with hierarchical intercepts.
+  alone and with hierarchical intercepts. Four cases named
+  `net_prior_families_*` are copies of network cases with a flat prior on
+  the intercepts, treatment differences and slopes and a log-normal or log
+  Student t prior on every positive parameter (`prior-families.R`, which the
+  layout and ordered builders use for theirs).
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
@@ -510,7 +514,9 @@ program per family and model.
   two-parameter binomial, the normal (identity and log), the Poisson and the
   negative binomial: patients of one intercept and of two, two empty slope
   groups, the QR form, aggregate rows alone, and hierarchical intercepts with
-  and without patients.
+  and without patients. `prior_families_net_*` are copies of three "net_"
+  fixtures of the binomial, normal, Poisson and negative binomial families
+  with the flat, log-normal and log Student t priors of `prior-families.R`.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program

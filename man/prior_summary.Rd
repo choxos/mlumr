@@ -44,6 +44,7 @@ prior_summary(fit)
 \seealso{
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} to quantify how much the posterior moves
 under alternative \code{prior_beta} scales; \code{\link[=prior_normal]{prior_normal()}},
-\code{\link[=prior_student_t]{prior_student_t()}}, \code{\link[=prior_cauchy]{prior_cauchy()}}, \code{\link[=prior_exponential]{prior_exponential()}} for the
+\code{\link[=prior_student_t]{prior_student_t()}}, \code{\link[=prior_cauchy]{prior_cauchy()}}, \code{\link[=prior_exponential]{prior_exponential()}},
+\code{\link[=prior_lognormal]{prior_lognormal()}}, \code{\link[=prior_log_student_t]{prior_log_student_t()}} and \code{\link[=prior_flat]{prior_flat()}} for the
 prior constructors themselves.
 }

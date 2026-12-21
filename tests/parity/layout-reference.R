@@ -33,7 +33,9 @@ log_mean_exp <- function(x, w = rep(1, length(x))) {
 }
 weighted_mean <- function(x, w = rep(1, length(x))) sum(w * x) / sum(w)
 log_prior <- function(x, location, scale, dist, df) {
-  if (dist == 0L) {
+  if (dist == 5L) {
+    0
+  } else if (dist == 0L) {
     sum(stats::dnorm(x, location, scale, log = TRUE))
   } else {
     sum(stats::dt((x - location) / scale, df, log = TRUE) - log(scale))
@@ -48,7 +50,10 @@ log_prior_positive <- function(x, d, field) {
          stats::dnorm(x, get("location"), get("scale"), log = TRUE),
          stats::dt((x - get("location")) / get("scale"), get("df"),
                    log = TRUE) - log(get("scale")),
-         stats::dexp(x, 1 / get("scale"), log = TRUE))
+         stats::dexp(x, 1 / get("scale"), log = TRUE),
+         stats::dlnorm(x, get("location"), get("scale"), log = TRUE),
+         stats::dt((log(x) - get("location")) / get("scale"), get("df"),
+                   log = TRUE) - log(get("scale")) - log(x))
 }
 slice <- function(a, i) {
   d <- dim(a)

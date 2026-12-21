@@ -1,0 +1,155 @@
+# The log-normal, log Student t and flat priors, and when a flat one is
+# refused.
+
+.pf_fit <- function(dat, ..., model = "spfa") {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressMessages(suppressWarnings(
+    .several_fit(dat, model = model, ...)
+  ))
+  list(fit = fit, sent = env$stan_data)
+}
+
+test_that("priors on the log carry the location and scale of the log", {
+  ln <- prior_lognormal(log(0.2), 0.68)
+  expect_identical(ln$distribution, "lognormal")
+  expect_identical(stan_prior_fields(ln),
+                   list(mean = log(0.2), sd = 0.68, dist = 3L, df = 3))
+  lt <- prior_log_student_t(5, -1, 0.5)
+  expect_identical(stan_prior_fields(lt),
+                   list(mean = -1, sd = 0.5, dist = 4L, df = 5))
+  expect_error(prior_lognormal(0, 0), "sdlog")
+  expect_error(prior_lognormal(Inf, 1), "meanlog")
+  expect_error(prior_log_student_t(-1, 0, 1), "df")
+  expect_error(prior_lognormal(), "missing")
+  expect_identical(stan_prior_fields(prior_flat()),
+                   list(mean = 0, sd = 1, dist = 5L, df = 3))
+  expect_true(validate_prior(prior_flat(), "x"))
+})
+
+test_that("the drawn density of a prior on the log is its density", {
+  ln <- prior_lognormal(-1, 0.5)
+  lt <- prior_log_student_t(4, -1, 0.5)
+  x <- c(0.05, 0.4, 2)
+  expect_equal(.prior_density_fun(ln, 0)(x), stats::dlnorm(x, -1, 0.5))
+  f <- .prior_density_fun(lt, 0)
+  expect_equal(f(x), stats::dt((log(x) + 1) / 0.5, 4) / (0.5 * x))
+  expect_identical(f(0), 0)
+  expect_equal(stats::integrate(function(u) f(exp(u)) * exp(u), -40,
+                                40)$value, 1, tolerance = 1e-6)
+  expect_true(all(.prior_quantile_range(lt, 0) > 0))
+})
+
+test_that("each argument takes the priors its parameter can have", {
+  dat <- .sim_several("normal", "hierarchical")$data
+  ln <- prior_lognormal(-1, 0.5)
+  hier <- function(...) {
+    .pf_fit(dat, intercepts = "hierarchical", ...)
+  }
+  r <- hier(prior_het = ln, prior_sigma = prior_log_student_t(4, 0, 1))
+  expect_identical(r$sent$prior_het_dist, 3L)
+  expect_identical(r$sent$prior_het_location, -1)
+  expect_identical(r$sent$prior_sigma_dist, 4L)
+  expect_identical(r$sent$prior_sigma_df, 4)
+  out <- utils::capture.output(prior_summary(r$fit))
+  expect_true(any(grepl("lognormal(meanlog = -1, sdlog = 0.5)", out,
+                        fixed = TRUE)))
+  expect_true(any(grepl("log_student_t(df = 4, meanlog = 0, sdlog = 1)", out,
+                        fixed = TRUE)))
+  for (arg in c("prior_intercept", "prior_beta", "prior_trt")) {
+    args <- c(list(dat, intercepts = "hierarchical", prior_het = ln),
+              stats::setNames(list(ln), arg))
+    expect_error(do.call(.pf_fit, args),
+                 paste(arg, "does not support log-normal priors"))
+  }
+  expect_error(hier(prior_het = prior_flat()), "`prior_het` cannot be prior_flat")
+  expect_error(hier(prior_het = ln, prior_sigma = prior_flat()),
+               "`prior_sigma` cannot be prior_flat")
+  surv <- .sim_survival_several("three")
+  expect_error(.surv_several_fit(surv, prior_aux = prior_flat()),
+               "`prior_aux` cannot be prior_flat")
+  expect_error(.surv_several_fit(surv, distribution = "pexp",
+                                 prior_smooth = prior_flat()),
+               "`prior_smooth` cannot be prior_flat")
+  expect_error(.om_fit(.om_data(), model = "spfa", prior_aux = prior_flat()),
+               "`prior_aux` cannot be prior_flat")
+  expect_identical(.om_fit(.om_data(), model = "spfa", prior_aux = ln)$stan_data$prior_aux_dist,
+                   3L)
+})
+
+test_that("a flat prior reaches the program where the data bound it", {
+  for (family in c("binomial", "normal", "poisson", "negbinomial")) {
+    dat <- .sim_several(family, "study")$data
+    r <- .pf_fit(dat, prior_intercept = prior_flat(), prior_beta = prior_flat())
+    expect_identical(r$sent$prior_intercept_dist, 5L, info = family)
+    expect_true(all(r$sent$prior_slope_dist == 5L), info = family)
+    expect_true(all(is.finite(unlist(r$sent[grepl("^prior", names(r$sent))]))))
+    out <- utils::capture.output(prior_summary(r$fit))
+    expect_length(grep("flat (improper)", out, fixed = TRUE), 2L)
+    expect_error(plot_prior_posterior(r$fit), "is flat")
+    expect_error(prior_sensitivity(r$fit), "no scale to vary")
+  }
+  dat <- .sim_several("binomial", "hierarchical")$data
+  r <- .pf_fit(dat, intercepts = "hierarchical", prior_trt = prior_flat(),
+               prior_het = prior_normal(0, 1))
+  expect_identical(r$sent$prior_trt_dist, 5L)
+  surv <- .surv_several_fit(.sim_survival_several("three"),
+                            prior_intercept = prior_flat(),
+                            prior_beta = prior_flat())
+  expect_identical(surv$sent$prior_intercept_dist, 5L)
+  # Rows that report the lowest category on its own.
+  dat <- .om_data(agd = matrix(c(20, 15, 11, 9, 25, 5, 14, 10, 15, 30, 9, 8,
+                                 10, 12, 7, 5), 4L))
+  om <- .om_fit(dat, model = "spfa", prior_intercept = prior_flat(),
+                prior_beta = prior_flat())
+  expect_identical(om$stan_data$prior_intercept_dist, 5L)
+})
+
+test_that("a flat prior is refused where the data do not bound it", {
+  flat <- prior_flat()
+  # An arm without events.
+  dat <- .sim_several("binomial", "study")$data
+  dat$agd$data$.r[1L] <- 0L
+  expect_error(.pf_fit(dat, prior_intercept = flat),
+               "with and without the event, and 1 of 6 intercepts")
+  expect_s3_class(.pf_fit(dat, prior_beta = flat)$fit, "mlumr_fit")
+  # A Cauchy coefficient prior has no first moment.
+  dat <- .sim_several("binomial", "study")$data
+  expect_error(.pf_fit(dat, prior_intercept = flat,
+                       prior_beta = prior_cauchy(0, 1)),
+               "more than 6 degrees of freedom")
+  # An ordered row whose lowest category is merged with the next.
+  expect_error(.om_fit(.om_data(), model = "spfa", prior_intercept = flat),
+               "in the lowest category and above it, and 1 of 6")
+  # Patients separated by a covariate.
+  dat$ipd$data$.outcome <- as.integer(dat$ipd$data$x1 > 0)
+  expect_error(.pf_fit(dat, prior_beta = flat), "separate the patients")
+  # The likelihood of a normal outcome with the log link never vanishes.
+  norm <- .sim_several("normal", "study")$data
+  norm$ipd$data$.outcome <- exp(norm$ipd$data$.outcome)
+  norm$agd$data$.y <- 1
+  expect_error(.pf_fit(norm, link = "log", prior_intercept = flat),
+               "under the log link")
+  # Two-treatment comparator coefficients never take one.
+  two <- .mixed_data("poisson", "poisson")
+  expect_error(.pf_fit(two, model = "relaxed", prior_beta = flat),
+               "`prior_beta_comparator` cannot be prior_flat")
+  r <- .pf_fit(two, model = "relaxed", prior_beta = flat,
+               prior_beta_comparator = prior_normal(0, 1))
+  expect_identical(as.vector(r$sent$prior_slope_dist), c(5L, 0L))
+  # A shape prior without moments, and events seen only after entry.
+  surv <- .sim_survival_several("three")
+  expect_error(.surv_several_fit(surv, prior_intercept = flat,
+                                 prior_aux = prior_cauchy(0, 1)),
+               "`prior_aux` must have finite moments")
+  expect_error(.surv_several_fit(.knots_layout_data(), distribution = "pexp",
+                                 prior_intercept = flat),
+               "observed from time zero, and 1 of 3")
+})
+
+test_that("a prior on the log is swept by its scale", {
+  p <- .rescale_prior_het(prior_lognormal(-1, 0.5), 2)
+  expect_identical(p[c("distribution", "mean", "sd")],
+                   list(distribution = "lognormal", mean = -1, sd = 2))
+})

@@ -85,11 +85,12 @@ data {
   // Prior of the gaps of each set: the anchored conditional Dirichlet (1),
   // or independent priors on the gaps (0) of the family `prior_aux_dist`
   // (0 = half-normal, 1 = half Student t, 2 = exponential with rate
-  // 1 / scale), which are read only then.
+  // 1 / scale, 3 = lognormal, 4 = Student t on the log), which are read only
+  // then.
   int<lower=0,upper=1> prior_gap_dirichlet;
   real prior_aux_location;
   real<lower=0> prior_aux_scale;
-  int<lower=0,upper=2> prior_aux_dist;
+  int<lower=0,upper=4> prior_aux_dist;
   real<lower=0> prior_aux_df;
 
 #include include/estimand_data.stan

@@ -74,7 +74,7 @@
 #' @noRd
 .validate_ordered_gap_prior <- function(prior_aux) {
   if (is.null(prior_aux)) return(invisible(NULL))
-  validate_prior(prior_aux, "prior_aux")
+  .validate_positive_prior(prior_aux, "prior_aux")
   if (.autoscale_mode(prior_aux) != "none") {
     warning("`autoscale` on prior_aux is ignored; autoscaling is only ",
             "applied to prior_beta.", call. = FALSE)

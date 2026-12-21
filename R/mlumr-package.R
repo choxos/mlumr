@@ -40,6 +40,9 @@
 #' The prior constructors [prior_normal()], [prior_student_t()],
 #' [prior_cauchy()], and [prior_exponential()] all plug into [mlumr()] via
 #' `prior_intercept`, `prior_beta`, and (normal family only) `prior_sigma`.
+#' [prior_lognormal()] and [prior_log_student_t()] are for the positive
+#' parameters, and [prior_flat()] for intercepts, treatment differences and
+#' coefficients that the data determine on their own.
 #' `prior_aux` is the prior of the parametric survival shape or scale
 #' parameter(s) (Weibull/Gompertz shape, log-normal sdlog, generalized gamma
 #' shapes; see [default_prior_aux()]), of the negative binomial dispersion
@@ -47,7 +50,8 @@
 #' `prior_smooth` is that of the M-spline / piecewise-exponential baseline
 #' smoothing standard deviation ([default_prior_smooth()]), and `prior_aux_reg`
 #' and `prior_aux_reg_smooth` those of a shape regression. Hierarchical
-#' intercepts add `prior_trt` and `prior_het`, which has no default. The package defaults are generic starting values;
+#' intercepts add `prior_trt` and `prior_het`, which has no default.
+#' The package defaults are generic starting values;
 #' calibrate them using prior predictive checks and subject-matter knowledge.
 #'
 #' @section Quiet mode:

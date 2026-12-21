@@ -18,7 +18,8 @@
 #'   printing a formatted summary.
 #' @seealso [prior_sensitivity()] to quantify how much the posterior moves
 #'   under alternative `prior_beta` scales; [prior_normal()],
-#'   [prior_student_t()], [prior_cauchy()], [prior_exponential()] for the
+#'   [prior_student_t()], [prior_cauchy()], [prior_exponential()],
+#'   [prior_lognormal()], [prior_log_student_t()] and [prior_flat()] for the
 #'   prior constructors themselves.
 #' @export
 #' @examples
@@ -230,6 +231,14 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
                         format(prior$sd,   digits = digits), tag),
     exponential = sprintf("exponential(rate = %s)",
                           format(prior$rate, digits = digits)),
+    lognormal = sprintf("lognormal(meanlog = %s, sdlog = %s)",
+                        format(prior$mean, digits = digits),
+                        format(prior$sd, digits = digits)),
+    log_student_t = sprintf(
+      "log_student_t(df = %g, meanlog = %s, sdlog = %s)", prior$df,
+      format(prior$mean, digits = digits), format(prior$sd, digits = digits)
+    ),
+    flat = "flat (improper)",
     sprintf("%s(...)", prior$distribution)
   )
 }
@@ -423,6 +432,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   switch(as.character(dist),
     "0" = "normal",
     "1" = "student_t",
+    "5" = "flat (improper)",
     sprintf("dist=%s", dist)
   )
 }
@@ -439,6 +449,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
                   br$df,
                   format(br$mean[[1L]], digits = digits),
                   format(br$sd[[1L]], digits = digits)),
+    "5" = "flat (improper)",
     sprintf("dist=%s(...)", br$dist)
   )
 }
@@ -455,7 +466,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   dist <- prior$distribution %||% ""
   loc <- suppressWarnings(as.numeric(prior[["mean"]] %||% NA_real_))
   centered <- isTRUE(is.finite(loc) && loc == 0)
-  if (identical(dist, "exponential")) {
+  if (dist %in% c("exponential", "lognormal", "log_student_t")) {
     "already positive; <lower=0> truncates nothing"
   } else if (identical(dist, "normal")) {
     if (centered) "half-normal via <lower=0>" else "normal truncated at 0"

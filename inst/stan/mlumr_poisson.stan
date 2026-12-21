@@ -157,7 +157,7 @@ data {
   // Prior on 1 / sqrt(phi), truncated at zero by the parameter's bound.
   real prior_aux_location;
   real<lower=0> prior_aux_scale;
-  int<lower=0,upper=2> prior_aux_dist;
+  int<lower=0,upper=4> prior_aux_dist;
   real<lower=0> prior_aux_df;
 
   // Row-specific integration points approximate each AgD covariate distribution.
