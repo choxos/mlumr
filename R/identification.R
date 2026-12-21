@@ -284,9 +284,9 @@
 #' constraint could need a value out of order after the reflection, so
 #' such groups get no certificate. The finding is about the declared law;
 #' the reason says whether the stored integration points, on which the fit
-#' computes its likelihood, are symmetric too (then the two fit exactly
-#' alike) or not (then nearly alike, by integration error, which is no
-#' evidence for a sign). This is the one finding that reads the declared
+#' computes its likelihood, are symmetric too, up to the rounding of their
+#' computation (then the two fit alike) or not (then nearly alike, by
+#' integration error, which is no evidence for a sign). This is the one finding that reads the declared
 #' law rather than the points, so it is judged after [add_integration()]
 #' only. [mlumr()] refuses such a layout; with
 #' `options(mlumr.mirror_slopes = "fit")` it fits it with a warning as a

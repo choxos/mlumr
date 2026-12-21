@@ -403,8 +403,9 @@
 #' necessary: a slope it does not certify may still have a mirror. It
 #' reads the declared distributions, since a finite grid's asymmetry is
 #' not evidence for a sign, and records whether the stored points are
-#' symmetric too (the scope: the declared law, or the declared law and the
-#' grid on which the fit's likelihood is computed).
+#' symmetric too, up to their rounding (`.ordered_grid_reflects()`; the
+#' scope: the declared law, or the declared law and the grid on which the
+#' fit's likelihood is computed).
 #' @return A function of a parameter number: `FALSE`, or a list with
 #'   `scope`.
 #' @noRd
@@ -483,19 +484,56 @@
     }, logical(1)))
     if (!moves) return(FALSE)
     # The fitted grid is symmetric too when reflecting every kept unit's
-    # points about its center gives the same weighted multiset of points,
-    # compared exactly as stored.
+    # points about its center gives the same multiset of points (every
+    # point weighs the same).
     grid <- all(vapply(u_g, function(u) {
       r <- units$first[[u]]
       x <- matrix(x_int[r, , ], dim(x_int)[[2L]], length(covs))
-      y <- x
-      y[, flipped] <- sweep(-x[, flipped, drop = FALSE], 2L,
-                            2 * centers_of[u, flipped], "+")
-      w <- rep(1, nrow(x))
-      identical(.profile_share_key(x, w), .profile_share_key(y, w))
+      .ordered_grid_reflects(x, flipped, centers_of[u, ])
     }, logical(1)))
     list(scope = if (grid) "declared law and grid" else "declared law")
   }
+}
+
+#' Is a grid of equally weighted points symmetric under a reflection?
+#'
+#' Reflects columns `flipped` of the points `x` about `center` and asks
+#' whether the reflected points are the stored ones, as a multiset. The
+#' stored points carry the rounding of their computation: a symmetric
+#' quantile read at `p` and at `1 - p` (`1 - p` itself rounded) differs from
+#' the reflection of the other by a few units in the last place of the
+#' point divided by the density there, and `2 * center - x` rounds once
+#' more; which of these bits agree depends on the platform's arithmetic. So
+#' two points are matched when they agree within `sqrt(eps)` times the
+#' column's magnitude (its largest absolute point or center): far above
+#' that rounding for any grid the integration builds, and far below the
+#' spacing between distinct points of such a grid, of order the column's
+#' spread over the number of points, which a grid that is not symmetric
+#' misses by.
+#' @param x A points by covariates matrix.
+#' @param flipped The reflected columns.
+#' @param center The center, one value per column.
+#' @return `TRUE` or `FALSE`.
+#' @noRd
+.ordered_grid_reflects <- function(x, flipped, center) {
+  y <- x
+  y[, flipped] <- sweep(-x[, flipped, drop = FALSE], 2L,
+                        2 * center[flipped], "+")
+  size <- pmax(apply(abs(x), 2L, max), abs(center))
+  tol <- sqrt(.Machine$double.eps) * pmax(size, .Machine$double.xmin)
+  near <- function(a, b) {
+    # `near[i, k]`: point `i` of `a` matches point `k` of `b`.
+    out <- matrix(TRUE, nrow(a), nrow(b))
+    for (j in seq_len(ncol(a))) {
+      out <- out & abs(outer(a[, j], b[, j], "-")) <= tol[[j]]
+    }
+    out
+  }
+  # Same multiset: every reflected point has as many stored points as
+  # reflected ones within the tolerance (points closer than it count as one
+  # point with their multiplicity).
+  identical(rowSums(near(y, x)), rowSums(near(y, y))) &&
+    identical(rowSums(near(x, y)), rowSums(near(x, x)))
 }
 
 #' Is the mirror override set?

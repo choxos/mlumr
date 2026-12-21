@@ -11,7 +11,7 @@
 # (SD `x_sd`), or "binary".
 .oid_data <- function(trt, study, x_mean, counts, cov = "normal",
                       n_cat = 4L, n_int = 32L, seed = 2026, scale = 1,
-                      x_sd = 1, ipd_x = NULL) {
+                      x_sd = 1, ipd_x = NULL, construction = "ranked") {
   cats <- .oid_cats[seq_len(n_cat)]
   set.seed(seed)
   n <- 40L
@@ -52,7 +52,8 @@
                           max = x_mean + sqrt(3) * x_sd))
   )
   suppressWarnings(suppressMessages(do.call(add_integration, c(
-    list(combine_data(ipd_set, agd_set), n_int = n_int, verbose = FALSE), ds
+    list(combine_data(ipd_set, agd_set), n_int = n_int, verbose = FALSE,
+         construction = construction), ds
   ))))
 }
 
@@ -884,17 +885,59 @@ test_that("a mirror finding says whether the grid is symmetric too", {
   complete <- c(12, 15, 9, 14)
   binary <- .oid_c(.oid_data("C", "S3", 0.5, complete, cov = "binary"))
   expect_match(binary$reason, "in the declared law and on the integration")
-  # A normal law about 0 on 32 points: the stored points are symmetric to
-  # the last bit.
-  zero <- .oid_c(.oid_data("C", "S3", 0, complete))
-  expect_match(zero$reason, "in the declared law and on the integration")
-  # About 0.3 (or about 0 on 7 points) the stored points are not: a finding
-  # about the declared law, and the message says the grid differs.
-  for (spec in list(list(m = 0.3, n = 32L), list(m = 0, n = 7L))) {
+  # The ranked construction reads a normal margin at its midpoint
+  # quantiles, symmetric about the center for any number of points; the
+  # stored points agree with their reflection up to rounding (to the last
+  # bit or within a few units in the last place, by platform), which is a
+  # symmetric grid.
+  for (spec in list(list(m = 0, n = 32L), list(m = 0.3, n = 32L),
+                    list(m = 0, n = 7L))) {
     v <- .oid_c(.oid_data("C", "S3", spec$m, complete, n_int = spec$n))
     expect_false(v$identified)
-    expect_match(v$reason, "not exactly symmetric")
+    expect_match(v$reason, "in the declared law and on the integration")
   }
+  # A grid symmetric to the last bit, with one point moved by about one
+  # unit in its last place as another platform's arithmetic can: still
+  # symmetric.
+  dat <- .oid_data("C", "S3", 0, complete)
+  r <- which(dat$agd$data$.trt == "C")
+  k <- which.max(dat$integration_points[r[[1L]], , 1L])
+  dat$integration_points[r, k, 1L] <- dat$integration_points[r, k, 1L] *
+    (1 + .Machine$double.eps)
+  v <- .oid_c(dat)
+  expect_match(v$reason, "in the declared law and on the integration")
+  # The construction of mlumr 0.2.2 reads Sobol points 1 to n without the
+  # origin, which are not symmetric: a finding about the declared law, and
+  # the message says the grid differs.
+  v <- .oid_c(.oid_data("C", "S3", 0.3, complete, construction = "legacy"))
+  expect_false(v$identified)
+  expect_match(v$reason, "not exactly symmetric")
+})
+
+test_that("a grid is symmetric when its reflection matches up to rounding", {
+  x <- matrix(stats::qnorm((seq_len(8L) - 0.5) / 8), ncol = 1L)
+  expect_true(.ordered_grid_reflects(x, 1L, 0))
+  # Rounding: a few units in the last place.
+  nudged <- x * (1 + 4 * .Machine$double.eps)
+  expect_true(.ordered_grid_reflects(nudged, 1L, 0))
+  # About a center of 100, the reflection 200 - x rounds at that scale.
+  expect_true(.ordered_grid_reflects(x + 100, 1L, 100))
+  # One point moved by a thousandth of the spacing is not rounding.
+  moved <- x
+  moved[8L, 1L] <- moved[8L, 1L] + 1e-3 * diff(x[7:8, 1L])
+  expect_false(.ordered_grid_reflects(moved, 1L, 0))
+  # Repeated points count with their multiplicity.
+  expect_true(.ordered_grid_reflects(matrix(c(-1, -1, 1, 1)), 1L, 0))
+  expect_false(.ordered_grid_reflects(matrix(c(-1, -1, -1, 1)), 1L, 0))
+  # Two columns reflected together: central symmetry of the pairs, not of
+  # each margin alone.
+  pairs <- cbind(c(-1, 1, -2, 2), c(-2, 2, 1, -1))
+  expect_true(.ordered_grid_reflects(pairs, 1:2, c(0, 0)))
+  skew <- cbind(c(-1, 1, -2, 2), c(-2, 1, 2, -1))
+  expect_false(.ordered_grid_reflects(skew, 1:2, c(0, 0)))
+  # A column left alone must match as it is.
+  expect_true(.ordered_grid_reflects(cbind(c(-1, 1), c(3, 3)), 1L, c(0, 3)))
+  expect_false(.ordered_grid_reflects(cbind(c(-1, 1), c(3, 4)), 1L, c(0, 3)))
 })
 
 test_that("the count spends one unknown per independent nuisance direction", {
