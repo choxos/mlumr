@@ -807,7 +807,9 @@ test_that("table permutations in sub-blocks give the p value of whole blocks", {
 
 test_that("a discrete covariate of many values keeps few tables in memory", {
   # 10,000 distinct values against 3 levels: 30,000 cells a table; the old
-  # block of 1000 tables held over 1 Gb.
+  # block of 1000 tables held over 1 Gb. The bound sits halfway, since the
+  # peak R reports differs by platform (about 140 Mb on macOS, 350 Mb on
+  # Linux) while the old algorithm stays above 1 Gb on both.
   n <- 1e4
   withr::local_seed(2026)
   g <- rep(0:2, length.out = n)
@@ -821,5 +823,5 @@ test_that("a discrete covariate of many values keeps few tables in memory", {
   used <- gc()
   peak <- sum(used[, ncol(used)]) - base
   expect_identical(r$null, "permutation")
-  expect_lt(peak, 300)
+  expect_lt(peak, 600)
 })
