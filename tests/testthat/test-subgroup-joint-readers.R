@@ -237,9 +237,10 @@ test_that("data of the second shape read a joint arm as three margins", {
     out$parameters$label %in% "C"
   ]))
   expect_s3_class(compare_populations(dat), "data.frame")
-  # Every reader of this shape that fits still refuses the arm.
-  expect_error(naive(dat), "naive() has no joint law", fixed = TRUE)
-  expect_error(stc(dat), "stc() has no joint law", fixed = TRUE)
+  # The benchmarks read the arm (test-benchmarks-joint.R).
+  expect_s3_class(suppressMessages(naive(dat)), "mlumr_naive_network")
+  expect_s3_class(suppressMessages(stc(dat, population = "S3")),
+                  "mlumr_stc_network")
 })
 
 test_that("regeneration and correlation scenarios rebuild the cells", {

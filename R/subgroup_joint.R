@@ -20,7 +20,9 @@
 # probabilities, the cells' points by equal-weight conditional inversion,
 # the two mixtures of the cells, the R law and the Stan fields. mlumr()
 # fits a joint arm (include/joint_law_functions.stan holds the law in Stan);
-# naive(), stc() and check_integration() refuse one (`.refuse_joint_law()`).
+# naive() reads its overall row and stc() its reported cohort
+# (`.joint_population()`, `.stc_joint_pooled()`); check_integration()
+# refuses one (`.refuse_joint_law()`).
 
 # Declaration -----------------------------------------------------------------
 
@@ -250,7 +252,7 @@
 
 #' Refuse an arm declared `"joint"` where the joint law is not read
 #'
-#' naive(), stc() and check_integration() have no joint law of two tables.
+#' check_integration() has no joint law of two tables.
 #' @param data An `mlumr_data`, multiply imputed data or a fit.
 #' @param what The function refusing, for the message.
 #' @noRd
@@ -1582,6 +1584,85 @@
   stan_data$joint_row <- as.array(as.integer(joint$row))
   stan_data$ordinary_row <- as.array(as.integer(joint$ordinary))
   stan_data
+}
+
+#' The points and weights of a population of aggregate rows, with joint
+#' cohorts read through their cells
+#'
+#' As the program reads a population (`.joint_target_rows()`): an ordinary
+#' row's points carry its row weight, spread over them as
+#' `.stacked_point_weights()` spreads it (by their counts on a row given as
+#' strata); a joint cohort's cell points carry its row weight times its
+#' reported share of the cell over `n_int` (`.joint_mixture()`, the reported
+#' cohort's mixture). The benchmarks standardize over these points where a
+#' population holds a joint cohort.
+#' @param rows The aggregate rows of the population; `row_w` their weights.
+#' @return A list: `newdata` (a data frame of the covariates) and `w` (the
+#'   weights, each row's summing to its row weight).
+#' @noRd
+.joint_population <- function(data, rows, row_w) {
+  n_int <- dim(data$integration_points)[2L]
+  covs <- data$covariates
+  parts <- Map(function(k, rw) {
+    cl <- data$joint_cells[[as.character(k)]]
+    if (is.null(cl)) {
+      return(list(
+        x = matrix(data$integration_points[k, , ], n_int,
+                   dimnames = list(NULL, covs)),
+        w = .stacked_point_weights(data, rw, n_int, k) / n_int
+      ))
+    }
+    m <- .joint_mixture(cl, "reported")
+    list(x = m$X[, covs, drop = FALSE], w = rw * m$w)
+  }, rows, row_w)
+  list(newdata = as.data.frame(do.call(rbind, lapply(parts, `[[`, "x"))),
+       w = unlist(lapply(parts, `[[`, "w")))
+}
+
+#' stc() over an estimated latent correlation of a joint arm
+#'
+#' Where `mlumr()` pools three fits at the nodes of the correlation's
+#' sampling distribution (`.joint_pooling_nodes()`), stc() is run at each
+#' node's data (`.joint_node_data()`) and the three results are pooled as
+#' the mixture the pooled posterior is: the estimate is `sum(w theta)` over
+#' the node weights 1/6, 2/3 and 1/6, and its covariance
+#' `sum(w V) + sum(w (theta - thetabar) (theta - thetabar)')`, with normal
+#' intervals. The outcome models are the same at every node; only the joint
+#' arm's population moves.
+#' @param call,frame The matched call and the frame of stc().
+#' @noRd
+.stc_joint_pooled <- function(call, frame, nodes, data) {
+  args <- .call_args(call, frame)
+  conf_level <- args[["conf_level"]] %||% 0.95
+  .note_subgroup_tables(data)
+  mlumr_message(sprintf(paste0(
+    "Joint law: stc() standardizes at the three nodes of the latent ",
+    "correlation of `%s` and `%s` (%s) and pools them at weights 1/6, 2/3 ",
+    "and 1/6, as mlumr() pools its fits."
+  ), attr(nodes, "covs")[[1L]], attr(nodes, "covs")[[2L]],
+  paste(format(signif(nodes$rho, 4L)), collapse = ", ")))
+  results <- lapply(seq_len(nrow(nodes)), function(k) {
+    a <- args
+    a$data <- .joint_node_data(data, nodes, k)
+    # The note of the subgroup tables is given once, above.
+    withCallingHandlers(do.call(stc, a), message = function(m) {
+      if (startsWith(conditionMessage(m), "Subgroup tables:")) {
+        invokeRestart("muffleMessage")
+      }
+    })
+  })
+  out <- if (is.data.frame(results[[1L]])) {
+    .rubin_pool_table(results, conf_level, nodes$weight)
+  } else {
+    .rubin_pool(results, conf_level, nodes$weight)
+  }
+  if (is.data.frame(out)) {
+    attr(out, "joint_pool")$nodes <- as.data.frame(nodes)
+  } else {
+    out$joint_pool$nodes <- as.data.frame(nodes)
+    out$data <- data
+  }
+  out
 }
 
 # Pooling over an estimated latent correlation ----------------------------------

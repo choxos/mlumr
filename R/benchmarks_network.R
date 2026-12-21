@@ -485,19 +485,35 @@
     for (a in agd_arms) crude[[a]]$rr$se <- NA_real_
   }
   n_comp <- nrow(units)
-  term <- function(a, eff) {
-    cr <- crude[[a]][[eff]]
+  term <- function(a, eff, src = crude) {
+    cr <- src[[a]][[eff]]
     list(score = cr$score, load = replace(numeric(n_comp), a, cr$se))
   }
-  cell <- function(ia, ib, eff, t) {
+  cell <- function(ia, ib, eff, t, src = crude) {
     c(.bench_combine(ia, ib, setup$w, function(a, b) {
-      .bench_pair(term(a, eff), term(b, eff))
+      .bench_pair(term(a, eff, src), term(b, eff, src))
     }), list(adjustment = "unadjusted", note = paste(
       "unadjusted: compares", .bench_compares(units$study[ia], units$study[ib])
     )))
   }
   tab <- .bench_table(setup, data.frame(label = NA_character_, pop = NA),
                       cell, diag(n_comp), conf_level)
+  if (is.na(inv_phi) || (agd_nb && !ipd_nb && length(agd_arms))) {
+    # The dispersion is not estimated: beside the NA standard errors, those
+    # at the Poisson limit, without the variation it adds (lower bounds).
+    limit <- lapply(seq_len(nrow(units)), function(a) {
+      if (setup$in_rows[[a]]) {
+        .bench_crude(data, setup$layout, a, family,
+                     if (is.na(inv_phi)) 0 else inv_phi)
+      }
+    })
+    tab0 <- .bench_table(setup, data.frame(label = NA_character_, pop = NA),
+                         function(ia, ib, eff, t) {
+                           cell(ia, ib, eff, t, limit)
+                         }, diag(n_comp), conf_level)
+    tab$table$se_poisson_limit <- ifelse(is.na(tab$table$se),
+                                         tab0$table$se, NA_real_)
+  }
   arms <- .bench_arm_table(units, setup$in_rows,
                            lapply(crude, `[[`, "summary"))
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
@@ -540,7 +556,13 @@
     } else {
       .bench_row_weights(agd, family)
     }
-    if (isTRUE(data$has_integration)) {
+    if (any(rows %in% .joint_rows(data$agd$data))) {
+      # A joint cohort: its cells, at its reported shares, as mlumr() reads it.
+      if (is.null(data$joint_cells)) .bench_refuse_no_points()
+      jp <- .joint_population(data, rows, row_w)
+      newdata <- jp$newdata
+      w <- jp$w
+    } else if (isTRUE(data$has_integration)) {
       newdata <- .bench_points(data, rows)
       w <- .stacked_point_weights(data, row_w,
                                   dim(data$integration_points)[2L], rows)
@@ -715,8 +737,12 @@
 }
 
 #' stc() for data of the second shape
+#' @param poisson_limit Read a dispersion that is not estimated as none, for
+#'   the standard errors at the Poisson limit that the result gives beside
+#'   the `NA` ones (`se_poisson_limit`).
 #' @noRd
-.stc_network <- function(data, link, conf_level, population, pool, weights) {
+.stc_network <- function(data, link, conf_level, population, pool, weights,
+                         poisson_limit = FALSE) {
   # Each side is read with its own family; a pair of families reports the
   # count family of the rate they share.
   likelihoods <- .resolve_likelihoods(data, link, verbose = FALSE)
@@ -784,7 +810,7 @@
   # Negative binomial aggregate arms beside Poisson patients: nothing
   # estimates their dispersion.
   no_dispersion <- agd_nb && !nb
-  if (no_dispersion && any(!is_ipd & setup$in_rows)) {
+  if (no_dispersion && any(!is_ipd & setup$in_rows) && !poisson_limit) {
     .warn_agd_dispersion(units$label[!is_ipd & setup$in_rows])
   }
   size <- rep(1L, nrow(units))
@@ -837,7 +863,10 @@
   agg_term <- function(a, eff) {
     cr <- observed[[a]][[eff]]
     se <- cr$se
-    if (no_dispersion || (agd_nb && is.na(inv_phi))) {
+    if (poisson_limit && (no_dispersion || (agd_nb && is.na(inv_phi)))) {
+      # The Poisson limit: no variation beyond the Poisson.
+      se <- cr$se
+    } else if (no_dispersion || (agd_nb && is.na(inv_phi))) {
       se <- NA_real_
     } else if (nb && agd_nb && length(fitted) && inv_phi > 0) {
       slopes <- cached("slopes", function() {
@@ -915,6 +944,15 @@
     }), list(adjustment = "unadjusted", note = note))
   }
   tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude)
+  if (!poisson_limit && (no_dispersion || (agd_nb && is.na(inv_phi)))) {
+    # The dispersion of the aggregate rows is not estimated: beside the NA
+    # standard errors, those at the Poisson limit (lower bounds).
+    limit <- suppressWarnings(.stc_network(data, link, conf_level, population,
+                                           pool, weights,
+                                           poisson_limit = TRUE))
+    tab$table$se_poisson_limit <- ifelse(is.na(tab$table$se), limit$se,
+                                         NA_real_)
+  }
 
   arms <- .bench_arm_table(units, setup$in_rows, lapply(
     seq_len(nrow(units)), function(a) {
@@ -1135,7 +1173,11 @@ print.mlumr_stc_network <- function(x, ...) {
     ), .family_label("survival"), attr(x, "distribution"),
     if (identical(attr(x, "aux_by"), "none")) "one per pair of arms" else
       "one per arm", attr(x, "rmst_horizon"),
-    .bench_boot_count(attr(x, "n_boot"))))
+    .bench_boot_count(attr(x, "n_boot"), if (is.null(attr(x, "joint_pool"))) {
+      "imputations"
+    } else {
+      "fits at the nodes of the latent correlation"
+    })))
   } else {
     cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
                 attr(x, "link")))
@@ -1200,14 +1242,14 @@ summary.mlumr_stc_network <- function(object, ...) {
   invisible(object)
 }
 
-#' The bootstrap resamples kept, one count or one per imputation
+#' The bootstrap resamples kept, one count or one per imputation or node
 #' @noRd
-.bench_boot_count <- function(n) {
+.bench_boot_count <- function(n, over = "imputations") {
   if (length(unique(n)) == 1L) {
     return(sprintf("%d bootstrap resamples", n[[1L]]))
   }
   sprintf(paste("%d to %d bootstrap resamples (the fewest and the most of",
-                "%d imputations)"), min(n), max(n), length(n))
+                "%d %s)"), min(n), max(n), length(n), over)
 }
 
 #' The line of a benchmark pooled over imputations
@@ -1237,6 +1279,8 @@ summary.mlumr_stc_network <- function(object, ...) {
 #' @noRd
 .print_bench_table <- function(x, cols) {
   if (!is.null(x$averaged_on)) cols <- c(cols, "averaged_on")
+  limit <- !is.null(x$se_poisson_limit) && any(!is.na(x$se_poisson_limit))
+  if (limit) cols <- c(cols, "se_poisson_limit")
   shown <- as.data.frame(x)[cols]
   numbers <- vapply(shown, is.numeric, logical(1))
   shown[numbers] <- lapply(shown[numbers], round, 4L)
@@ -1245,6 +1289,11 @@ summary.mlumr_stc_network <- function(object, ...) {
   if (length(ratios)) {
     cat(paste(ratios, collapse = ", "), "rows give the ratio and its",
         "interval; their SE is that of the log ratio.\n")
+  }
+  if (limit) {
+    cat("se_poisson_limit: where the dispersion is not estimated and SE is",
+        "NA, the SE at the\nPoisson limit, without the variation the",
+        "dispersion adds: a lower bound.\n")
   }
   w <- attr(x, "weights")
   if (!is.null(w)) {
