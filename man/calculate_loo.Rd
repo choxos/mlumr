@@ -29,8 +29,10 @@ study's patients and aggregate rows held out as one unit), under
 treatment or hierarchical intercepts with two or more studies of every
 treatment; under hierarchical intercepts each study's intercepts are
 integrated over the between-study distribution (see the note on such
-data). A fit without patients refuses \code{"aggregate"}, whose one unit
-would hold all of its data.}
+data). For two-treatment data \code{"study"} holds out each \code{study} label
+of the sources, when every source holds two or more. A fit without
+patients refuses \code{"aggregate"}, whose one unit would hold all of its
+data.}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}
@@ -85,7 +87,20 @@ and the Pareto k, read on the full posterior's draws, does not flag it.
 Fit the rows with the plain binomial (\code{agd_likelihood = NULL}), or with
 \code{"binomial_exact"} for rows given as strata; or use \code{\link[=calculate_waic]{calculate_waic()}} or
 \code{\link[=calculate_dic]{calculate_dic()}}, which read the full posterior and so do not estimate
-leave-one-out prediction for these rows; or refit without the row.
+leave-one-out prediction for these rows; or score them exactly with
+\code{moment_match = list(refit = "flagged")} or unit numbers. A refit asked
+for in this way scores every unit that holds such a row by sampling the
+posterior without it (see the note on moment matching): importance
+sampling is never used for those units, whatever their Pareto k, and the
+patients keep their PSIS terms. The refit is on request, not by default,
+because it samples the model once per such unit. Over the refit's draws
+a zero likelihood is a value of the plain mean, not a failure. If the
+likelihood is zero at every draw, the unit's log predictive density is
+minus infinity at that number of draws, and so are the totals; the
+message says so, and the refit record marks it (\code{all_zero}). If such a
+unit's refit gives no estimate (its chains fail their checks, or neither
+the plain mean nor the bridge passes), the call stops naming it: there
+is no importance sampling estimate to fall back on.
 
 \strong{Data with more than two treatments or studies.} Every patient of every
 patient-level study, and every aggregate row, has a stored term, which
@@ -207,16 +222,25 @@ intercepts its \code{d_trt}, or \code{mu_0} for the first treatment) to its prio
 when that study is held out. Refused.
 \item Aggregate rows read with \code{agd_likelihood = "binomial2"} or
 \code{"binomial_moments"} have likelihood zero for some parameter values, so
-PSIS-LOO is refused on every unit (see above); \code{\link[=calculate_waic]{calculate_waic()}}
-refuses the study unit too, since WAIC reads the full posterior only
-and the posterior without a study can reach values at which its rows
-cannot occur.
-\item For two-treatment data the study unit is not implemented. These data
-are scored by source, the index and the comparator, although a source
-may hold several studies (a \code{study} column of \code{\link[=set_ipd]{set_ipd()}} or
-\code{\link[=set_agd]{set_agd()}}). To get the study unit, give each study to
-\code{\link[=combine_data]{combine_data()}} as its own source, which gives data of the second
-shape, and refit.
+without a refit LOO is refused on every unit (see above). With
+\code{moment_match = list(refit = "flagged")} or unit numbers, each study
+that holds such a row is scored by a refit without the study, as an
+arm or a row is, and a study of patients only keeps its PSIS or
+matched term. \code{\link[=calculate_waic]{calculate_waic()}} refuses the study unit, since WAIC
+reads the full posterior only and the posterior without a study can
+reach values at which its rows cannot occur.
+\item For two-treatment data a study is a \code{study} label of \code{\link[=set_ipd]{set_ipd()}} or
+\code{\link[=set_agd]{set_agd()}}: its patients and its aggregate rows (or pseudo-individuals)
+are held out together, and a label both sources use is one study. Such
+a fit gives each source one intercept, which the source's studies
+share, so leaving one study out leaves out some of the rows that inform
+that intercept and the source's other studies still inform it: the
+held-out study is predicted from them, as under treatment intercepts.
+Every source with rows must hold two or more studies; a source of one
+study would be predicted from its intercept's prior and is refused.
+The unit's term is the sum of its rows' terms, with the weights and tie
+multiplicities of the other units, and moment matching and the refit
+(below) take it as they take any unit.
 }
 
 Under treatment intercepts, with the intercept prior \code{N(m, s^2)}, the
@@ -480,7 +504,8 @@ scored outcomes, or the survival times and event indicators; remove it with
 \code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
 same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
 
-A fit with \code{agd_likelihood = "binomial2"} is refused here (see above).
+A fit with \code{agd_likelihood = "binomial2"} is refused here unless a refit
+is asked for (see above).
 The message \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} give for it, that
 its aggregate rows are scored by the two-parameter binomial approximation
 and not comparable with binomial rows, applies to its scores taken out of

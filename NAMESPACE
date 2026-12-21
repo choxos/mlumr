@@ -2,6 +2,8 @@
 
 S3method(bayes_R2,mlumr_fit)
 S3method(bayes_R2,mlumr_mi_fit)
+S3method(loo::loo_predictive_metric,mlumr_fit)
+S3method(loo::loo_predictive_metric,mlumr_mi_fit)
 S3method(loo_R2,mlumr_fit)
 S3method(loo_R2,mlumr_mi_fit)
 S3method(plot,mlumr_conditional_effects)

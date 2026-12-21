@@ -281,11 +281,11 @@ test_that("the refusals in front of the integrated study unit keep their texts",
   ))
   dat <- do.call(.net_integrate, c(list(dat), .net_distr()))
   single <- .estimand_fit("binomial", "hierarchical", sim = list(data = dat))
-  for (f in list(calculate_loo, calculate_waic)) {
-    expect_error(f(single, unit = "study"),
-                 paste0("`unit = \"study\"` is not available: A has only one ",
-                        "study, so leaving it out leaves the treatment's ",
-                        "intercept to its prior"), fixed = TRUE)
+  for (f in c("calculate_loo", "calculate_waic")) {
+    expect_error(get(f)(single, unit = "study"),
+                 paste0("`unit = \"study\"` is not available in ", f, "(): A ",
+                        "has only one study, so leaving it out leaves the ",
+                        "treatment's intercept to its prior"), fixed = TRUE)
   }
   expect_error(calculate_loo(.isu_strata_fit("study"), unit = "study"),
                paste0("under intercepts = \"study\" each study's intercepts ",

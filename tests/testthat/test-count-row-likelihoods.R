@@ -212,11 +212,16 @@ test_that("PSIS-LOO of two-treatment two-moment rows is refused on every unit", 
                            seed = 2026, refresh = 0, verbose = FALSE))
   }
   moments <- fit(agd_likelihood = "binomial_moments")
-  for (unit in c("observation", "arm", "aggregate", "study")) {
+  for (unit in c("observation", "arm", "aggregate")) {
     expect_error(calculate_loo(moments, unit = unit),
                  "agd_likelihood = \"binomial_moments\", whose likelihood",
                  fixed = TRUE)
   }
+  # Each source holds one study, a reason that holds for every estimator
+  # and so comes first.
+  expect_error(calculate_loo(moments, unit = "study"),
+               "`unit = \"study\"` is not available in calculate_loo(): ",
+               fixed = TRUE)
   expect_error(compare_models(plain = fit(), moments = moments,
                               criterion = "loo"),
                "compare_models() cannot compute PSIS-LOO for moments",

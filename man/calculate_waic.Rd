@@ -45,8 +45,8 @@ estimate of leave-one-out prediction for those rows: their likelihood is
 zero for some parameter values, and the posterior without a row can reach
 values at which the row cannot occur, which the full posterior that WAIC
 reads does not contain. The study unit is refused for such a fit for the
-same reason. PSIS-LOO is refused for it on every unit (see
-\code{\link[=calculate_loo]{calculate_loo()}}).
+same reason; \code{\link[=calculate_loo]{calculate_loo()}} with \code{moment_match = list(refit = "flagged")} scores each of its studies, refitting those that hold such
+rows. PSIS-LOO is refused for it on every unit (see \code{\link[=calculate_loo]{calculate_loo()}}).
 
 The returned object holds the scores only; remove the \code{yhash} attribute
 from objects made with mlumr 0.2.2 before sharing them, and compare fits

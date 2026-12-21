@@ -24,7 +24,8 @@ LOO and WAIC require the optional \code{loo} package.}
 comparator pseudo-individual for a survival fit), \code{"arm"}, or
 \code{"aggregate"}. Choose \code{"arm"} or \code{"aggregate"} to select on how well the
 models predict a whole comparator arm or all of the aggregate evidence.
-For fits to data with more than two treatments or studies, also
+For fits to data with more than two treatments or studies, and for
+two-treatment fits whose sources hold two or more studies each, also
 \code{"study"}, where every fit compared has it (see \code{\link[=calculate_loo]{calculate_loo()}}); a
 fit without it is refused by name. Fits with treatment and
 hierarchical intercepts of the same data hold the same studies out and

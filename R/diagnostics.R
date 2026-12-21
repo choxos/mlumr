@@ -376,7 +376,20 @@ print.mlumr_dic <- function(x, ...) {
 #' Fit the rows with the plain binomial (`agd_likelihood = NULL`), or with
 #' `"binomial_exact"` for rows given as strata; or use [calculate_waic()] or
 #' [calculate_dic()], which read the full posterior and so do not estimate
-#' leave-one-out prediction for these rows; or refit without the row.
+#' leave-one-out prediction for these rows; or score them exactly with
+#' `moment_match = list(refit = "flagged")` or unit numbers. A refit asked
+#' for in this way scores every unit that holds such a row by sampling the
+#' posterior without it (see the note on moment matching): importance
+#' sampling is never used for those units, whatever their Pareto k, and the
+#' patients keep their PSIS terms. The refit is on request, not by default,
+#' because it samples the model once per such unit. Over the refit's draws
+#' a zero likelihood is a value of the plain mean, not a failure. If the
+#' likelihood is zero at every draw, the unit's log predictive density is
+#' minus infinity at that number of draws, and so are the totals; the
+#' message says so, and the refit record marks it (`all_zero`). If such a
+#' unit's refit gives no estimate (its chains fail their checks, or neither
+#' the plain mean nor the bridge passes), the call stops naming it: there
+#' is no importance sampling estimate to fall back on.
 #'
 #' **Data with more than two treatments or studies.** Every patient of every
 #' patient-level study, and every aggregate row, has a stored term, which
@@ -498,16 +511,25 @@ print.mlumr_dic <- function(x, ...) {
 #'   when that study is held out. Refused.
 #' * Aggregate rows read with `agd_likelihood = "binomial2"` or
 #'   `"binomial_moments"` have likelihood zero for some parameter values, so
-#'   PSIS-LOO is refused on every unit (see above); [calculate_waic()]
-#'   refuses the study unit too, since WAIC reads the full posterior only
-#'   and the posterior without a study can reach values at which its rows
-#'   cannot occur.
-#' * For two-treatment data the study unit is not implemented. These data
-#'   are scored by source, the index and the comparator, although a source
-#'   may hold several studies (a `study` column of [set_ipd()] or
-#'   [set_agd()]). To get the study unit, give each study to
-#'   [combine_data()] as its own source, which gives data of the second
-#'   shape, and refit.
+#'   without a refit LOO is refused on every unit (see above). With
+#'   `moment_match = list(refit = "flagged")` or unit numbers, each study
+#'   that holds such a row is scored by a refit without the study, as an
+#'   arm or a row is, and a study of patients only keeps its PSIS or
+#'   matched term. [calculate_waic()] refuses the study unit, since WAIC
+#'   reads the full posterior only and the posterior without a study can
+#'   reach values at which its rows cannot occur.
+#' * For two-treatment data a study is a `study` label of [set_ipd()] or
+#'   [set_agd()]: its patients and its aggregate rows (or pseudo-individuals)
+#'   are held out together, and a label both sources use is one study. Such
+#'   a fit gives each source one intercept, which the source's studies
+#'   share, so leaving one study out leaves out some of the rows that inform
+#'   that intercept and the source's other studies still inform it: the
+#'   held-out study is predicted from them, as under treatment intercepts.
+#'   Every source with rows must hold two or more studies; a source of one
+#'   study would be predicted from its intercept's prior and is refused.
+#'   The unit's term is the sum of its rows' terms, with the weights and tie
+#'   multiplicities of the other units, and moment matching and the refit
+#'   (below) take it as they take any unit.
 #'
 #' Under treatment intercepts, with the intercept prior `N(m, s^2)`, the
 #' normal calculation above gives `k = n_j / (n_t + sigma^2 / s^2)`, with `n_t` the
@@ -771,7 +793,8 @@ print.mlumr_dic <- function(x, ...) {
 #' [loo::loo_compare()] gets no check from mlumr that two objects score the
 #' same data; [compare_models()] checks that on the fits.
 #'
-#' A fit with `agd_likelihood = "binomial2"` is refused here (see above).
+#' A fit with `agd_likelihood = "binomial2"` is refused here unless a refit
+#' is asked for (see above).
 #' The message [calculate_waic()] and [calculate_dic()] give for it, that
 #' its aggregate rows are scored by the two-parameter binomial approximation
 #' and not comparable with binomial rows, applies to its scores taken out of
@@ -798,8 +821,10 @@ print.mlumr_dic <- function(x, ...) {
 #'   treatment or hierarchical intercepts with two or more studies of every
 #'   treatment; under hierarchical intercepts each study's intercepts are
 #'   integrated over the between-study distribution (see the note on such
-#'   data). A fit without patients refuses `"aggregate"`, whose one unit
-#'   would hold all of its data.
+#'   data). For two-treatment data `"study"` holds out each `study` label
+#'   of the sources, when every source holds two or more. A fit without
+#'   patients refuses `"aggregate"`, whose one unit would hold all of its
+#'   data.
 #' @param ... Further arguments passed to [loo::loo()]; `r_eff` is computed
 #'   from the fit's chains.
 #' @param survival_unit Deprecated; use `unit`.
@@ -840,7 +865,13 @@ calculate_loo <- function(object,
   settings <- .moment_match_settings(moment_match)
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .refuse_ordered_scores(object, unit, settings, "calculate_loo")
-  .refuse_zero_support_loo(object, "calculate_loo()")
+  # A study unit that no estimator can score is refused for that reason
+  # first. Units whose likelihood can be zero are then scored by a refit
+  # when one is asked for; importance sampling is never used for them.
+  if (identical(unit, "study")) .stop_study_unit(object, "calculate_loo()")
+  if (!.refit_requested(settings)) {
+    .refuse_zero_support_loo(object, "calculate_loo()", unit = unit)
+  }
   if (!is.null(object$joint_pool)) {
     if (!is.null(settings)) {
       stop("Moment matching moves the draws of one program fit; a fit pooled ",
@@ -1033,20 +1064,58 @@ calculate_loo <- function(object,
 #' @param caller The function refusing, as `"name()"`.
 #' @param label How to name the fit in the message.
 #' @noRd
-.refuse_zero_support_loo <- function(object, caller, label = "this fit") {
+.refuse_zero_support_loo <- function(object, caller, label = "this fit",
+                                     unit = "observation") {
   name <- .zero_support_likelihood(object)
   if (is.null(name)) return(invisible())
   stop(sprintf(paste0(
-    "%s cannot compute PSIS-LOO for %s: its aggregate rows are read with ",
-    "agd_likelihood = \"%s\", whose likelihood is zero %s. A row's ",
-    "likelihood is then zero on part of the posterior without it, which ",
-    "importance sampling from the full posterior cannot see and the Pareto ",
-    "diagnostic does not flag. Fit the rows with the plain binomial ",
+    "%s cannot compute PSIS-LOO for %s on `unit = \"%s\"`: its aggregate ",
+    "rows are read with agd_likelihood = \"%s\", whose likelihood is zero ",
+    "%s. A unit's likelihood is then zero on part of the posterior without ",
+    "it, which importance sampling from the full posterior, with or without ",
+    "moment matching, cannot see and the Pareto diagnostic does not flag. ",
+    "Fit the rows with the plain binomial ",
     "(agd_likelihood = NULL), or with agd_likelihood = \"binomial_exact\" ",
     "for rows given as strata; use WAIC or DIC, which read the full ",
     "posterior and so do not estimate leave-one-out prediction for these ",
-    "rows; or refit without the row."
+    "rows; or score each unit that holds such a row by a refit without it, ",
+    "moment_match = list(refit = \"flagged\"), which samples the model once ",
+    "per such unit."
+  ), caller, label, unit, name, .zero_support_where(name)), call. = FALSE)
+}
+
+
+#' Stop WAIC on the study unit of a fit whose rows can have likelihood zero
+#'
+#' The other units are kept with the warning of `.warn_zero_support_waic()`;
+#' the study unit was refused from the start. LOO with a refit scores it.
+#' @param object An `mlumr_fit` object.
+#' @param caller The function refusing, as `"name()"`.
+#' @param label How to name the fit in the message.
+#' @noRd
+.refuse_zero_support_waic_study <- function(object, caller,
+                                            label = "this fit") {
+  name <- .zero_support_likelihood(object)
+  if (is.null(name)) return(invisible())
+  stop(sprintf(paste0(
+    "%s cannot compute WAIC for %s on `unit = \"study\"`: its aggregate rows ",
+    "are read with agd_likelihood = \"%s\", whose likelihood is zero %s. ",
+    "WAIC reads the full posterior only, and the posterior without a study ",
+    "can reach values at which the study's rows cannot occur, so WAIC is not ",
+    "an estimate of the held-out study's predictive density. Fit the rows ",
+    "with the plain binomial (agd_likelihood = NULL) or with agd_likelihood ",
+    "= \"binomial_exact\", or score each study by calculate_loo(unit = ",
+    "\"study\", moment_match = list(refit = \"flagged\")), which refits the ",
+    "model without each study that holds such a row."
   ), caller, label, name, .zero_support_where(name)), call. = FALSE)
+}
+
+
+#' Whether a refit was asked for in the settings of `moment_match`
+#' @noRd
+.refit_requested <- function(settings) {
+  r <- settings[["refit"]]
+  !is.null(settings) && !is.null(r) && !identical(r, "none")
 }
 
 #' Warn that WAIC of such a fit is not a leave-one-out estimate for its rows
@@ -1109,33 +1178,16 @@ calculate_loo <- function(object,
 #' with the intercepts integrated over `N(mu_0 + d_trt, tau^2)`,
 #' `.study_log_lik_integrated()`): study intercepts are informed by their
 #' own study alone, so the target is a prediction from their prior.
+#'
+#' These reasons hold for every estimator, the refit included. A likelihood
+#' that can be zero is not among them: it rules out the estimators that
+#' read the full posterior (PSIS-LOO, moment matching, WAIC), which their
+#' callers refuse, while a refit without the study scores it.
 #' @param view The diagnostic view of an `mlumr_fit`.
 #' @return A sentence, or `NULL`.
 #' @noRd
 .study_unit_refusal <- function(view) {
-  if (!.is_network_data(view$data)) {
-    return(paste0(
-      "the study unit is not implemented for two-treatment data, which are ",
-      "scored by source (the index and the comparator) although a source ",
-      "may hold several studies. To score by study, give each study to ",
-      "combine_data() as its own source and refit. Here use ",
-      "`unit = \"arm\"` or `\"aggregate\"`."
-    ))
-  }
-  # PSIS-LOO of such a fit is refused on every unit before this is reached,
-  # so the reason is that of WAIC.
-  name <- .zero_support_likelihood(view)
-  if (!is.null(name)) {
-    return(sprintf(paste0(
-      "the aggregate rows are read with agd_likelihood = \"%s\", whose ",
-      "likelihood is zero %s. WAIC reads the full posterior only, and the ",
-      "posterior without a study can reach values at which the study's rows ",
-      "cannot occur, so WAIC is not an estimate of the held-out study's ",
-      "predictive density. For the study unit, fit the rows with the plain ",
-      "binomial or agd_likelihood = \"binomial_exact\", or hold each study ",
-      "out by refitting."
-    ), name, .zero_support_where(name)))
-  }
+  if (!.is_network_data(view$data)) return(.two_treatment_study_refusal(view))
   intercepts <- view$layout$intercepts
   if (identical(intercepts, "study")) {
     return(paste0(
@@ -1162,15 +1214,90 @@ calculate_loo <- function(object,
 }
 
 
-#' The study of each pointwise column of a fit of the second shape
+#' Why a two-treatment fit has no leave-one-study-out unit, or `NULL`
+#'
+#' A two-treatment fit gives each source one intercept: the index patients
+#' one, the comparator's aggregate rows (or pseudo-individuals) another. The
+#' studies a source holds (the `study` column of [set_ipd()] or [set_agd()])
+#' share that intercept, so leaving one study out leaves out some of the
+#' rows that inform it, and the other studies of the same source still
+#' inform it: the held-out study is predicted from the other studies, as
+#' under treatment intercepts for data of the second shape. A source of one
+#' study is left to its intercept's prior when that study is held out, so
+#' every source with rows must hold two or more studies.
+#' @noRd
+.two_treatment_study_refusal <- function(view) {
+  sides <- .two_treatment_side_studies(view)
+  single <- vapply(sides, function(s) length(unique(s)) == 1L, logical(1))
+  if (!any(single)) return(NULL)
+  what <- c(ipd = "the index patients", agd = "the comparator rows")
+  sprintf(paste0(
+    "%s hold one study (%s), and a two-treatment fit gives a source one ",
+    "intercept, so leaving that study out leaves the intercept to its prior: ",
+    "the criterion would score a prediction from the prior. The study unit ",
+    "needs two or more studies in every source, given by the `study` column ",
+    "of set_ipd() and set_agd(); here use `unit = \"arm\"` or `\"aggregate\"`."
+  ), .and_list(unname(what[names(sides)[single]])),
+  paste(vapply(sides[single], function(s) unique(s), character(1)),
+        collapse = ", "))
+}
+
+
+#' The study of each row of a two-treatment fit, by source
+#'
+#' The `.study` labels of the index patients and of the comparator's
+#' aggregate likelihood rows, in the order of `extract_log_lik()` on the
+#' expanded view (a survival pseudo-individual reads the study of its arm).
+#' @return A named list, `ipd` and `agd`, for the sources with rows.
+#' @noRd
+.two_treatment_side_studies <- function(view) {
+  view <- .tieagg_diagnostic_view(view)
+  sd <- view$stan_data
+  n_ipd <- as.integer(sd$n_ipd %||% 0L)
+  ipd <- as.character(view$data$ipd$data[[".study"]] %||% character(0))
+  agd_data <- view$data$agd$data
+  agd <- if (identical(view$family, "survival")) {
+    as.character(agd_data[[".study"]])[as.integer(sd$agd_arm)]
+  } else {
+    as.character(agd_data[[".study"]])
+  }
+  n_agd <- if (identical(view$family, "survival")) length(sd$agd_arm) else
+    as.integer(sd$n_agd_rows %||% 0L) + as.integer(sd$G %||% 0L)
+  if (length(ipd) != n_ipd || length(agd) != n_agd || anyNA(c(ipd, agd))) {
+    stop(sprintf(paste0(
+      "Cannot group the pointwise log likelihood by study: the data hold %d ",
+      "patient and %d aggregate study labels for %d `log_lik_ipd` and %d ",
+      "`log_lik_agd` columns."
+    ), length(ipd), length(agd), n_ipd, n_agd), call. = FALSE)
+  }
+  Filter(length, list(ipd = ipd, agd = agd))
+}
+
+
+#' The names of the studies `.study_columns()` numbers
+#' @noRd
+.study_names <- function(view) {
+  if (.is_network_data(view$data)) return(as.character(view$data$studies$study))
+  unique(unlist(.two_treatment_side_studies(view), use.names = FALSE))
+}
+
+
+#' The study of each pointwise column of a fit
 #'
 #' Patients first, then the aggregate likelihood rows, as `extract_log_lik()`
-#' orders them; the study is the position in `data$studies`, reached through
-#' each row's arm. An aggregate likelihood row is a row of `data$agd$data`,
-#' or for reconstructed survival data a pseudo-individual, one column each
-#' once tied rows are expanded (`.agd_lik_arms()`).
+#' orders them; the study is a position in `.study_names()`. For data of the
+#' second shape that is `data$studies`, reached through each row's arm; an
+#' aggregate likelihood row is a row of `data$agd$data`, or for reconstructed
+#' survival data a pseudo-individual, one column each once tied rows are
+#' expanded (`.agd_lik_arms()`). For two-treatment data it is the `study`
+#' label of each patient and aggregate row; a label both sources use is one
+#' study.
 #' @noRd
 .study_columns <- function(view, n_ipd, n_agd) {
+  if (!.is_network_data(view$data)) {
+    labels <- unlist(.two_treatment_side_studies(view), use.names = FALSE)
+    return(match(labels, .study_names(view)))
+  }
   lay <- view$layout
   arm_agd <- .agd_lik_arms(lay)
   if (length(lay$arm_ipd) != n_ipd || length(arm_agd) != n_agd) {
@@ -1199,6 +1326,18 @@ calculate_loo <- function(object,
 }
 
 
+#' Stop when a fit has no leave-one-study-out unit
+#' @param object An `mlumr_fit` object or its diagnostic view.
+#' @param caller The function asking, as `"name()"`.
+#' @noRd
+.stop_study_unit <- function(object, caller) {
+  why <- .study_unit_refusal(.tieagg_diagnostic_view(object))
+  if (is.null(why)) return(invisible())
+  stop(sprintf("`unit = \"study\"` is not available in %s: %s", caller, why),
+       call. = FALSE)
+}
+
+
 #' Pointwise log-likelihood columns and the units they belong to
 #'
 #' The one place that maps the columns of the stored log-likelihood matrix to
@@ -1214,16 +1353,13 @@ calculate_loo <- function(object,
 #' the same columns per unit.
 #' @param object An `mlumr_fit` object.
 #' @param unit `"observation"`, `"arm"`, `"aggregate"` or `"study"`.
+#' @param caller The function asking, as `"name()"`, for its refusal.
 #' @return A list with `log_lik` and `groups`.
 #' @noRd
-.log_lik_units <- function(object, unit = "observation") {
+.log_lik_units <- function(object, unit = "observation",
+                           caller = "calculate_loo()") {
   view <- .tieagg_diagnostic_view(object)
-  if (identical(unit, "study")) {
-    why <- .study_unit_refusal(view)
-    if (!is.null(why)) {
-      stop("`unit = \"study\"` is not available: ", why, call. = FALSE)
-    }
-  }
+  if (identical(unit, "study")) .stop_study_unit(view, caller)
   log_lik <- extract_log_lik(view)
   n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
   n_agd <- ncol(log_lik) - n_ipd
@@ -1308,7 +1444,7 @@ calculate_loo <- function(object,
 #' @noRd
 .log_lik_by_unit <- function(object, unit = "observation",
                              caller = "calculate_loo()") {
-  u <- .log_lik_units(object, unit)
+  u <- .log_lik_units(object, unit, caller)
   if (identical(unit, "observation")) return(u$log_lik)
   if (identical(unit, "study") && .integrates_study(object)) {
     .note_integrated_study()
@@ -1347,8 +1483,9 @@ calculate_loo <- function(object,
 #' zero for some parameter values, and the posterior without a row can reach
 #' values at which the row cannot occur, which the full posterior that WAIC
 #' reads does not contain. The study unit is refused for such a fit for the
-#' same reason. PSIS-LOO is refused for it on every unit (see
-#' [calculate_loo()]).
+#' same reason; [calculate_loo()] with `moment_match = list(refit =
+#' "flagged")` scores each of its studies, refitting those that hold such
+#' rows. PSIS-LOO is refused for it on every unit (see [calculate_loo()]).
 #'
 #' The returned object holds the scores only; remove the `yhash` attribute
 #' from objects made with mlumr 0.2.2 before sharing them, and compare fits
@@ -1394,6 +1531,10 @@ calculate_waic <- function(object,
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .refuse_ordered_scores(object, unit, NULL, "calculate_waic")
   .note_binomial2_scores(list(object))
+  if (identical(unit, "study")) {
+    .stop_study_unit(object, "calculate_waic()")
+    .refuse_zero_support_waic_study(object, "calculate_waic()")
+  }
   log_lik <- .log_lik_by_unit(object, unit, "calculate_waic()")
   .warn_zero_support_waic(object)
   loo::waic(log_lik, ...)
@@ -1549,15 +1690,9 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
          "variance to explain. `bayes_R2()` does not use the observed ",
          "outcomes and is still defined.", call. = FALSE)
   }
-  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
-  if (length(ll_cols) != n) {
-    stop("`loo_R2()` needs the pointwise log likelihood of every index ",
-         "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
-  }
-  # Only the patients' own columns; the aggregate terms are not part of it.
-  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
-  .validate_log_lik_matrix(log_lik)
-  r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
+  inp <- .loo_ipd_log_lik(object, n, "loo_R2()")
+  log_lik <- inp$log_lik
+  r_eff <- inp$r_eff
   psis <- loo::psis(-log_lik, r_eff = r_eff)
   e_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)
   # psis() warns on the k of the ratios alone; the k of each mean also
@@ -1577,6 +1712,80 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   w <- w / rowSums(w)
   .r_squared_result(.loo_r2_from_weights(fitted$y, mu_loo, w), "loo_R2",
                     summary, probs)
+}
+
+#' The patients' pointwise log likelihood and its relative efficiency
+#'
+#' Only the patients' own columns (`log_lik_ipd`): the aggregate terms are
+#' not part of the patient-level predictive checks.
+#' @param n The number of index patients.
+#' @param caller The function asking, as `"name()"`.
+#' @noRd
+.loo_ipd_log_lik <- function(object, n, caller) {
+  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
+  if (length(ll_cols) != n) {
+    stop("`", caller, "` needs the pointwise log likelihood of every index ",
+         "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
+  }
+  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
+  .validate_log_lik_matrix(log_lik)
+  list(log_lik = log_lik,
+       r_eff = .relative_eff_from_log_lik(log_lik, .chain_id(object)))
+}
+
+#' Leave-one-out predictive metrics of the index patients
+#'
+#' A method of [loo::loo_predictive_metric()] for `mlumr_fit` objects: the
+#' mean absolute error, root mean squared error or mean squared error of the
+#' patients' outcomes against their PSIS leave-one-out predicted means, or
+#' for binary outcomes the accuracy or balanced accuracy of predicting a
+#' patient's outcome by whether its leave-one-out probability is above 0.5.
+#' It passes loo's function the fitted means `mu` of [loo_R2()] (draws by
+#' patients, on the outcome scale), the observed outcomes and the patients'
+#' pointwise log likelihood with its relative efficiency, and returns what
+#' loo returns. The inputs and refusals are those of [loo_R2()]: only the
+#' index patients enter (the aggregate rows have no patient-level outcomes),
+#' survival fits are refused, and for data with more than two treatments or
+#' studies the patients of every patient-level study enter together.
+#' Accuracy and balanced accuracy are for binary outcomes only. A fit to
+#' multiply imputed data is refused, as by [loo_R2()].
+#' @param x An `mlumr_fit` object of the binomial, normal, Poisson or
+#'   negative binomial family.
+#' @param ... Passed to [loo::loo_predictive_metric()] (for example
+#'   `cores`).
+#' @param metric `"mae"` (default), `"rmse"`, `"mse"`, `"acc"` or
+#'   `"balanced_acc"`.
+#' @return A list with the `estimate` and its standard error `se`, as from
+#'   [loo::loo_predictive_metric()].
+#' @seealso [loo_R2()], [calculate_loo()]
+#' @exportS3Method loo::loo_predictive_metric
+loo_predictive_metric.mlumr_fit <- function(x, ...,
+                                            metric = c("mae", "rmse", "mse", "acc",
+                                                       "balanced_acc")) {
+  .refuse_ordered_fit(x, "loo_predictive_metric")
+  if (!requireNamespace("loo", quietly = TRUE)) {
+    stop("The 'loo' package is required for loo_predictive_metric(). ",
+         "Install with install.packages('loo').", call. = FALSE)
+  }
+  metric <- match.arg(metric)
+  fitted <- .ipd_fitted_means(x, aux = FALSE,
+                              what = "The leave-one-out predictive metric")
+  if (metric %in% c("acc", "balanced_acc") &&
+        !identical(x$likelihood[["ipd"]] %||% x$family, "binomial")) {
+    stop(sprintf(paste0(
+      "loo_predictive_metric(metric = \"%s\") is for binary outcomes; this ",
+      "fit's patients are read as %s. Use \"mae\", \"rmse\" or \"mse\"."
+    ), metric, x$likelihood[["ipd"]] %||% x$family), call. = FALSE)
+  }
+  inp <- .loo_ipd_log_lik(x, ncol(fitted$mu), "loo_predictive_metric()")
+  loo::loo_predictive_metric(fitted$mu, fitted$y, inp$log_lik, ...,
+                             metric = metric, r_eff = inp$r_eff)
+}
+
+#' @rdname loo_predictive_metric.mlumr_fit
+#' @exportS3Method loo::loo_predictive_metric
+loo_predictive_metric.mlumr_mi_fit <- function(x, ...) {
+  .refuse_imputed(x, "loo_predictive_metric")
 }
 
 #' @importFrom rstantools bayes_R2
@@ -1601,23 +1810,25 @@ rstantools::loo_R2
 #' left out.
 #' @param aux `TRUE` to read and return the draws of `sigma` or `phi`;
 #'   only bayes_R2() needs them.
+#' @param what What the caller computes, as its refusals and messages name
+#'   it.
 #' @return A list with `mu` (draws by patients), `y` (the outcomes),
 #'   `likelihood`, the patients' likelihood, `nonevent` (binary only) and
 #'   `aux`, the draws of `sigma` or `phi` where the likelihood has one and
 #'   they are asked for.
 #' @noRd
-.ipd_fitted_means <- function(object, aux = TRUE) {
+.ipd_fitted_means <- function(object, aux = TRUE, what = "R squared") {
   want_aux <- aux
   .validate_mlumr_fit_object(object)
   family <- object$family %||% "binomial"
   if (identical(family, "survival")) {
-    stop("R squared is not defined for survival fits. Compare the predicted ",
+    stop(what, " is not defined for survival fits. Compare the predicted ",
          "survival curves with the observed Kaplan-Meier curves instead: ",
          "`plot(predict(fit, type = \"survival\")) + geom_km(data)`.",
          call. = FALSE)
   }
   if (!family %in% c("binomial", "normal", "poisson", "negbinomial")) {
-    stop("R squared is defined for the binomial, normal, poisson and ",
+    stop(what, " is defined for the binomial, normal, poisson and ",
          "negbinomial families, not \"", family, "\".", call. = FALSE)
   }
   if (.fit_without_patients(object)) {
@@ -1630,7 +1841,7 @@ rstantools::loo_R2
   y <- sd$y_ipd
   x <- as.matrix(sd$X_ipd)
   if (is.null(y) || length(y) < 2L || nrow(x) != length(y)) {
-    stop("R squared needs the outcomes and covariates of at least two index ",
+    stop(what, " needs the outcomes and covariates of at least two index ",
          "patients (`stan_data$y_ipd` and `stan_data$X_ipd`).", call. = FALSE)
   }
   # The patients' own likelihood, which differs from the family's when the
@@ -1642,7 +1853,7 @@ rstantools::loo_R2
       switch(likelihood, normal = "sigma", negbinomial = "phi[1]", NULL)
     }
     eta <- .ipd_eta_by_intercept(object, x, aux)
-    message("R squared uses the patients of every patient-level study; the ",
+    message(what, " uses the patients of every patient-level study; the ",
             "aggregate rows have no patient-level outcomes and are not part ",
             "of it.")
   } else {
@@ -1653,8 +1864,8 @@ rstantools::loo_R2
     aux <- if (want_aux) {
       switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
     }
-    .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
-    message("R squared uses the index patients only; the aggregate rows have ",
+    .require_draw_columns(draws, c("mu_index", slopes, aux), what)
+    message(what, " uses the index patients only; the aggregate rows have ",
             "no patient-level outcomes and are not part of it.")
     eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   }
@@ -1891,7 +2102,8 @@ rstantools::loo_R2
 #'   comparator pseudo-individual for a survival fit), `"arm"`, or
 #'   `"aggregate"`. Choose `"arm"` or `"aggregate"` to select on how well the
 #'   models predict a whole comparator arm or all of the aggregate evidence.
-#'   For fits to data with more than two treatments or studies, also
+#'   For fits to data with more than two treatments or studies, and for
+#'   two-treatment fits whose sources hold two or more studies each, also
 #'   `"study"`, where every fit compared has it (see [calculate_loo()]); a
 #'   fit without it is refused by name. Fits with treatment and
 #'   hierarchical intercepts of the same data hold the same studies out and
@@ -1949,18 +2161,24 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   )
   .assert_same_shape(models, model_names)
   .assert_same_arm_readings(models, model_names)
-  if (criterion == "loo") {
-    for (k in seq_along(models)) {
-      .refuse_zero_support_loo(models[[k]], "compare_models()",
-                               model_names[[k]])
-    }
-  }
   if (criterion != "dic" && unit == "study") {
     for (k in seq_along(models)) {
       why <- .study_unit_refusal(models[[k]])
       if (is.null(why)) next
       stop(sprintf("compare_models() cannot use `unit = \"study\"` for %s: %s",
                    model_names[[k]], why), call. = FALSE)
+    }
+  }
+  if (criterion == "loo" && !.refit_requested(.moment_match_settings(moment_match))) {
+    for (k in seq_along(models)) {
+      .refuse_zero_support_loo(models[[k]], "compare_models()",
+                               model_names[[k]], unit)
+    }
+  }
+  if (criterion == "waic" && unit == "study") {
+    for (k in seq_along(models)) {
+      .refuse_zero_support_waic_study(models[[k]], "compare_models()",
+                                      model_names[[k]])
     }
   }
   order <- attr(.assert_same_scoring_data(models, model_names,
@@ -2016,13 +2234,22 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
          "Install with install.packages('loo').", call. = FALSE)
   }
 
-  ic_list <- lapply(models, function(m) {
-    if (criterion == "loo") {
-      calculate_loo(m, unit = unit, moment_match = moment_match)
-    } else {
-      calculate_waic(m, unit = unit)
-    }
-  })
+  # A refusal raised while one model is scored names compare_models() and
+  # the model, so that it is about the call made.
+  ic_list <- Map(function(m, name) {
+    tryCatch(
+      if (criterion == "loo") {
+        calculate_loo(m, unit = unit, moment_match = moment_match)
+      } else {
+        calculate_waic(m, unit = unit)
+      },
+      error = function(e) {
+        stop(sprintf("compare_models() stopped scoring %s: %s", name,
+                     conditionMessage(e)), call. = FALSE)
+      }
+    )
+  }, models, model_names)
+  names(ic_list) <- NULL
   # The units of a fit that lists them in another order, in the first
   # fit's order, since loo_compare() pairs them by position.
   for (k in which(!vapply(order, is.null, logical(1)))) {
