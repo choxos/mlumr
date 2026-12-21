@@ -183,7 +183,8 @@ sens <- prior_sensitivity(fit_hier, prior_beta_scales = NULL,
 }
 }
 \seealso{
-\code{\link[=prior_summary]{prior_summary()}} for a one-shot description of the priors on
+\link[=mlumr-priorsense]{power-scaling with priorsense}, which needs no
+refit and covers every prior of the model; \code{\link[=prior_summary]{prior_summary()}} for a one-shot description of the priors on
 a fit; \code{\link[=marginal_effects]{marginal_effects()}} for the posterior summary quantities this
 sweep tracks.
 }

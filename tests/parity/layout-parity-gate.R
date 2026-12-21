@@ -259,7 +259,7 @@ compare_layout <- function(case, candidate = NULL) {
   d <- case$data
   cand <- skeleton(candidate %||% current(fam), d)
   ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
-          pointwise_log_lik = TRUE)
+          pointwise_log_lik = TRUE, lprior = TRUE)
   pts <- case_points(fam, case)
   for (k in seq_along(pts)) {
     u <- pts[[k]]
@@ -278,6 +278,13 @@ compare_layout <- function(case, candidate = NULL) {
       case$id, "pointwise_log_lik", k,
       near(c(terms$ipd, terms$agd),
            c(as.numeric(v$log_lik_ipd), as.numeric(v$log_lik_agd))))
+    parts <- split_point(fam, d, u)
+    lprior <- prior_parts(d, parts, coefficients_of(d, parts),
+                          own = if (fam$n_aux) fam$aux_prior(d, parts$aux))
+    ok["lprior"] <- ok["lprior"] & record(
+      case$id, "lprior", k,
+      near(c(lprior, sum(lprior)), c(as.numeric(v$lprior_parts), v$lprior))
+    )
     want <- ref_estimands(fam, d, u)
     for (name in setdiff(names(want), "delta_beta")) {
       ok["estimands"] <- ok["estimands"] & record(case$id, name, k, near(
@@ -408,7 +415,8 @@ mutate <- function(family, name, pattern, replacement, reject,
     tryCatch(compare(case, mod), error = function(e) {
       message("  ", name, " threw on ", case$id, ": ", conditionMessage(e))
       structure(c(log_prob = FALSE, gradient = FALSE, coefficients = FALSE,
-                  estimands = FALSE, pointwise_log_lik = FALSE), threw = TRUE)
+                  estimands = FALSE, pointwise_log_lik = FALSE,
+                  lprior = FALSE), threw = TRUE)
     })
   })
 }
@@ -600,6 +608,39 @@ if (do_mutations) {
                              paste0("prior_families_net_hier_partial_relax_qr_",
                                     first_link[[f]])))
   }
+
+  # Each component of the stored log prior dropped, and the innovations of the
+  # hierarchical intercepts counted in it. The components every program has
+  # are one include, so one program serves them.
+  no_part <- function(f, component, line, ids) {
+    mutate(f, paste0("lprior_no_", component), line,
+           sub("= log_prior", "= 0 * log_prior", line, fixed = TRUE),
+           include = if (!component %in% c("sigma", "dispersion")) {
+             "layout_prior_parts.stan"
+           },
+           reject = all_fail("lprior", ids))
+  }
+  hier_logit <- hier_cases[["binomial"]]
+  no_part("binomial", "mu_0", "lprior_parts[1] = log_prior_scalar(mu_0[1],",
+          hier_logit[1:2])
+  no_part("binomial", "intercept", "lprior_parts[1] += log_prior_scalar(mu[a],",
+          "three_treatments_spfa_logit")
+  no_part("binomial", "trt", "lprior_parts[k] = log_prior_vector(d_trt,",
+          hier_logit[1:2])
+  no_part("binomial", "het", "lprior_parts[k] = log_prior_sigma(tau[1],",
+          hier_logit[1:2])
+  no_part("binomial", "slope", "lprior_parts[k] += log_prior_vector(beta[s][own],",
+          c("net_partial_relax_logit", hier_logit[2L]))
+  mutate("binomial", "lprior_innovations",
+         "lprior_parts[k] = log_prior_sigma(tau[1],",
+         "lprior_parts[k] = std_normal_lpdf(z_mu) + log_prior_sigma(tau[1],",
+         include = "layout_prior_parts.stan",
+         reject = all_fail("lprior", hier_logit[1:2]))
+  no_part("normal", "sigma", "  = log_prior_sigma(sigma, prior_sigma_location,",
+          "three_treatments_spfa_identity")
+  no_part("negbinomial", "dispersion",
+          "= log_prior_sigma(inv_sqrt_phi[1], prior_aux_location, prior_aux_scale,",
+          "three_treatments_spfa_log")
 
   # ---- binary ----
   # The fused GLM with the first intercept for every patient.

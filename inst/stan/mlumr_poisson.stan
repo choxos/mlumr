@@ -434,4 +434,12 @@ generated quantities {
         log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
     }
   }
+
+  vector[n_layout_prior + overdispersed] lprior_parts;
+#include include/layout_prior_parts.stan
+  if (overdispersed)
+    lprior_parts[n_layout_prior + 1]
+      = log_prior_sigma(inv_sqrt_phi[1], prior_aux_location, prior_aux_scale,
+                        prior_aux_dist, prior_aux_df);
+  real lprior = sum(lprior_parts);
 }

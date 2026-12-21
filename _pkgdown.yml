@@ -129,6 +129,7 @@ reference:
   - prior_flat
   - prior_summary
   - prior_sensitivity
+  - mlumr-priorsense
   - default_prior_intercept
   - default_prior_beta
   - default_prior_trt

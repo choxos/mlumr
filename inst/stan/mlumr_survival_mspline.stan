@@ -661,4 +661,29 @@ generated quantities {
     log_lik_agd = mspline_agd_ll(beta_tilde, Xq_int, n_int, b_agd, ib_agd,
                                  ib_agd_start, ib_agd_delay, agd_status,
                                  agd_arm, mu_agd, scoef_of_mu, reuse_arm_eta);
+
+  vector[n_layout_prior + 1 + (n_aux_cov > 0)] lprior_parts;
+#include include/layout_prior_parts.stan
+  // The smoothing SDs, then those of the shape regression.
+  {
+    int k = n_layout_prior + 1;
+    lprior_parts[k] = 0;
+    for (g in 1:n_aux_group)
+      lprior_parts[k] += log_prior_sigma(sigma_smooth[g],
+                                         prior_sigma_smooth_location,
+                                         prior_sigma_smooth_scale,
+                                         prior_sigma_smooth_dist,
+                                         prior_sigma_smooth_df);
+    if (n_aux_cov > 0) {
+      k += 1;
+      lprior_parts[k] = 0;
+      for (c in 1:n_aux_cov)
+        lprior_parts[k] += log_prior_sigma(sigma_beta_aux[c],
+                                           prior_aux_reg_smooth_location,
+                                           prior_aux_reg_smooth_scale,
+                                           prior_aux_reg_smooth_dist,
+                                           prior_aux_reg_smooth_df);
+    }
+  }
+  real lprior = sum(lprior_parts);
 }

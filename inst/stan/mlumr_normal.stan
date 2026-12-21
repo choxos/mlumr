@@ -321,4 +321,11 @@ generated quantities {
       log_lik_agd[k] = normal_lpdf(y_agd[k] | mu_agd_bar, se_agd[k]);
     }
   }
+
+  vector[n_layout_prior + 1] lprior_parts;
+#include include/layout_prior_parts.stan
+  lprior_parts[n_layout_prior + 1]
+    = log_prior_sigma(sigma, prior_sigma_location, prior_sigma_scale,
+                      prior_sigma_dist, prior_sigma_df);
+  real lprior = sum(lprior_parts);
 }

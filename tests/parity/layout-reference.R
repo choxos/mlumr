@@ -137,6 +137,26 @@ log_prior_slopes <- function(d, co) {
   }
   total
 }
+# The log prior density by component, as the programs report it
+# (`lprior_parts`): the components every program has, then `own`, the
+# program's. The standard normal innovations are in none of them.
+prior_parts <- function(d, parts, co, own = numeric(0)) {
+  center <- function(x) {
+    log_prior(x, d$prior_intercept_mean, d$prior_intercept_sd,
+              d$prior_intercept_dist, d$prior_intercept_df)
+  }
+  shared <- if (hierarchical(d)) {
+    c(intercept = center(parts$mu_0),
+      trt = if (d$n_trt > 1L) {
+        log_prior(parts$d_trt, d$prior_trt_mean, d$prior_trt_sd,
+                  d$prior_trt_dist, d$prior_trt_df)
+      },
+      het = log_prior_positive(parts$tau, d, "het"))
+  } else {
+    c(intercept = center(co$mu))
+  }
+  c(shared, slope = if (d$n_cov > 0L) log_prior_slopes(d, co), own)
+}
 # Linear predictor of covariate rows X under intercept a.
 eta_under <- function(d, co, a, X) {
   co$mu[a] + drop(X %*% co$beta[[d$slope_of_mu[a]]])

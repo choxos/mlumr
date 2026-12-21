@@ -71,6 +71,13 @@ ord_gap_prior <- function(d, gap) {
   sum(log_prior_positive(as.numeric(gap), d, "aux"))
 }
 
+# The components of the log prior, the cut points' last.
+ord_prior_parts <- function(d, u) {
+  parts <- ord_split(d, u)
+  prior_parts(d, parts, coefficients_of(d, parts),
+              own = c(cut = if (d$n_cat > 2L) ord_gap_prior(d, parts$gap)))
+}
+
 # Terms of the log density at unconstrained point u: the priors, then one
 # entry per patient and per aggregate row. With `jacobian`, the log Jacobian
 # of the positive parameters (every gap, and tau) is added to the prior.

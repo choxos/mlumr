@@ -155,7 +155,7 @@ compare_case <- function(case, candidate = NULL, keep_values = FALSE) {
   cand <- skeleton(candidate %||% model("mlumr_ordered"), d)
   ok <- c(log_prob = TRUE, log_prob_jacobian = TRUE, gradient = TRUE,
           gradient_jacobian = TRUE, pointwise_log_lik = TRUE,
-          coarsening = TRUE, estimands = TRUE)
+          coarsening = TRUE, estimands = TRUE, lprior = TRUE)
   pts <- ord_points(case)
   for (k in seq_along(pts)) {
     u <- pts[[k]]
@@ -198,6 +198,11 @@ compare_case <- function(case, candidate = NULL, keep_values = FALSE) {
     }, numeric(1))
     ok["coarsening"] <- ok["coarsening"] & record(
       case$id, "coarsening", k, near(by_cat, v$log_lik_agd)
+    )
+    lprior <- ord_prior_parts(d, u)
+    ok["lprior"] <- ok["lprior"] & record(
+      case$id, "lprior", k,
+      near(c(lprior, sum(lprior)), c(v$lprior_parts, v$lprior))
     )
     want <- ord_estimands(d, u)
     for (name in estimand_names) {
@@ -368,7 +373,7 @@ run_control <- function(name, reject, run) {
       structure(c(log_prob = FALSE, log_prob_jacobian = FALSE,
                   gradient = FALSE, gradient_jacobian = FALSE,
                   pointwise_log_lik = FALSE, coarsening = FALSE,
-                  estimands = FALSE), threw = TRUE)
+                  estimands = FALSE, lprior = FALSE), threw = TRUE)
     })
     state$records <- state$records[seq_len(keep)]
     state$mutations[[length(state$mutations) + 1L]] <- data.frame(
@@ -449,6 +454,14 @@ if (do_mutations) {
          "student_t_lpdf(log(sigma) | df, location, scale);",
          include = "priors_functions.stan",
          reject = c(prior_families_c5_gap_prior_1_probit = "log_prob"))
+  # The cut points' component of the stored log prior dropped, by prior.
+  mutate("lprior_no_dirichlet",
+         "lprior_parts[k] += ordered_dirichlet_gap_lpdf(cut_gap[t] | link);",
+         "lprior_parts[k] += 0;",
+         reject = c(c4_relaxed_treatment_cuts_logit = "lprior"))
+  mutate("lprior_no_gap", "lprior_parts[k] += log_prior_sigma(cut_gap[t][g],",
+         "lprior_parts[k] += 0 * log_prior_sigma(cut_gap[t][g],",
+         reject = c(c5_gap_prior_1_probit = "lprior"))
   # Every set given the prior of the first.
   mutate("one_gap_prior_for_every_set",
          "target += ordered_dirichlet_gap_lpdf(cut_gap[t] | link);",

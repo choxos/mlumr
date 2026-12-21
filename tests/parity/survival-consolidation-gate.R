@@ -544,7 +544,8 @@ above_cap <- function(case, u) {
 
 # The outputs of a layout program for two-treatment data under the names the
 # frozen programs give them. Every variable must be used, except the second
-# effect's `delta_conditional` (the first again) and variables of size zero;
+# effect's `delta_conditional` (the first again), the stored log prior, which
+# the network cases compare, and variables of size zero;
 # anything else comes back under its own name, which no frozen program
 # reports, so the name check fails.
 two_treatment_view <- function(v, d) {
@@ -591,7 +592,7 @@ two_treatment_view <- function(v, d) {
   }
   used <- c(names(out), "mu", "beta", "delta_beta", "aux_of_mu", "aux2_of_mu",
             "scoef_of_mu", "delta_conditional", "loghr", "delta", "rmst_diff", "surv_pop",
-            "haz_pop", "cumhaz_pop", "rmst_pop")
+            "haz_pop", "cumhaz_pop", "rmst_pop", "lprior", "lprior_parts")
   left <- setdiff(names(v), used)
   c(out, v[left[lengths(v[left]) > 0L]])
 }
@@ -857,7 +858,10 @@ zero_coefficient <- function(case, fit) {
                                  generated_quantities = TRUE)
     v0 <- base$constrain_variables(u0, transformed_parameters = TRUE,
                                    generated_quantities = TRUE)
-    for (name in setdiff(names(v0)[lengths(v0) > 0L], "delta")) {
+    # The stored log prior has the regression's component on one side only;
+    # the reference holds it.
+    for (name in setdiff(names(v0)[lengths(v0) > 0L],
+                         c("delta", "lprior", "lprior_parts"))) {
       passed <- c(passed, record(case$id, "zero_coefficient", group_of(name),
                                  name, k, NA, near(v[[name]], v0[[name]])))
     }
@@ -1375,6 +1379,22 @@ define_mutations <- function() {
          reject = c(weibull_spfa_study = "estimands",
                     net_weibull_spfa_study = "estimands"),
          covers = "layout: effects")
+  # Each component of the stored log prior dropped.
+  mutate(lay, "lprior_no_aux", "lprior_parts[k] += log_prior_sigma(aux_raw[1, g],",
+         "lprior_parts[k] += 0 * log_prior_sigma(aux_raw[1, g],",
+         reject = c(net_weibull_spfa_study = "estimands"))
+  mutate(lay, "lprior_no_aux2",
+         "lprior_parts[k] += log_prior_sigma(aux2_raw[1, g],",
+         "lprior_parts[k] += 0 * log_prior_sigma(aux2_raw[1, g],",
+         reject = c(net_gengamma_treatment = "estimands"))
+  mutate(lay, "lprior_no_aux_reg",
+         "lprior_parts[k] = log_prior_vector(beta_aux,",
+         "lprior_parts[k] = 0 * log_prior_vector(beta_aux,",
+         reject = c(net_weibull_aux_reg_none = "estimands"))
+  mutate(lay, "lprior_no_aux_reg2",
+         "lprior_parts[k] += log_prior_vector(beta_aux2,",
+         "lprior_parts[k] += 0 * log_prior_vector(beta_aux2,",
+         reject = c(net_gengamma_aux_reg_relaxed = "estimands"))
   # A phantom slope in the populations' predictor of a model without
   # covariates, which moves every prediction there.
   mutate(lay, "phantom_slope_no_covariates",
@@ -1605,6 +1625,15 @@ define_mutations <- function() {
          reject = c(mspline_spfa_study = "log_prob",
                     net_mspline_hierarchical = "log_prob"),
          covers = "layout (spline): smoothing prior")
+  # Each component of the stored log prior dropped.
+  mutate(flex, "lprior_no_smooth",
+         "lprior_parts[k] += log_prior_sigma(sigma_smooth[g],",
+         "lprior_parts[k] += 0 * log_prior_sigma(sigma_smooth[g],",
+         reject = c(net_mspline_spfa_study = "estimands"))
+  mutate(flex, "lprior_no_aux_reg",
+         "lprior_parts[k] += log_prior_sigma(sigma_beta_aux[c],",
+         "lprior_parts[k] += 0 * log_prior_sigma(sigma_beta_aux[c],",
+         reject = c(net_mspline_aux_reg_none = "estimands"))
   # A phantom slope in the populations' predictor of a model without
   # covariates, which moves every prediction there.
   mutate(flex, "phantom_slope_no_covariates",

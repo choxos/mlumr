@@ -244,7 +244,7 @@ new ones are compared with what the package fitted before.
   under the frozen programs' names (`mu[1]` as `mu_index`, `aux_of_mu[2]` as
   `aux_val_cmp`, `scoef_of_mu[2, k]` as `scoef_cmp[k]`, `surv_pop[1, 2]` as
   `surv_index_comparator`, and so on, with the duplicate
-  `delta_conditional[2]` dropped), and any other variable of nonzero size
+  `delta_conditional[2]` and the stored log prior dropped), and any other variable of nonzero size
   fails the name check. The program comparison must be exact,
   except above a shape of 500, where the values agree within the tolerance
   and the gradient is judged as above. The mutations of the layout program
@@ -529,7 +529,7 @@ program per family and model.
   * for the other fixtures, every negative binomial one among them, the
     current program and the model written in R
     from its definition (`layout-reference.R`): the log density, the pointwise
-    log likelihoods, every estimand, and the gradient against Richardson
+    log likelihoods, the stored log prior by component, every estimand, and the gradient against Richardson
     central differences of the R density (within
     `1e-7 + 1e-6 * max(|x|, |y|)`). The reference forms each linear predictor
     from the index vectors and the slope map and never reads the design; it

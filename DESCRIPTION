@@ -54,6 +54,7 @@ Suggests:
     knitr,
     rmarkdown,
     posterior,
+    priorsense,
     bayesplot,
     loo,
     Matrix,

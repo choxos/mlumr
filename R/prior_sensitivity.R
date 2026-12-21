@@ -141,7 +141,8 @@
 #'   Side effect: prints a summary table at the end when `verbose = TRUE`,
 #'   which is the default; `verbose = FALSE` returns the same data frame and
 #'   prints nothing.
-#' @seealso [prior_summary()] for a one-shot description of the priors on
+#' @seealso [power-scaling with priorsense][mlumr-priorsense], which needs no
+#'   refit and covers every prior of the model; [prior_summary()] for a one-shot description of the priors on
 #'   a fit; [marginal_effects()] for the posterior summary quantities this
 #'   sweep tracks.
 #' @export

@@ -85,6 +85,7 @@ draw_pars <- function(fit, got, i) {
     x <- got[[name]]
     n <- dim(x)[1L]
     values <- x[i + (seq_len(prod(dim)) - 1L) * n]
+    if (!length(dim)) return(values)
     # A one-element vector needs its dimension, or rstan reads a scalar.
     array(values, dim)
   }), names)

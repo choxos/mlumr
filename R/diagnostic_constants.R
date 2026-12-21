@@ -46,14 +46,19 @@
 
 #' The summary rows the convergence diagnostics judge
 #'
-#' The summary without the quantities `.fixed_by_construction()` names.
+#' The summary without the quantities `.fixed_by_construction()` names, and
+#' without the stored log prior (`lprior`, `lprior_parts`): it is a function
+#' of the parameters, which are judged themselves, and a component with only
+#' flat priors is zero in every draw.
 #' @param fit An `mlumr_fit` object.
 #' @return A data frame, `fit$summary` less those rows.
 #' @noRd
 .judged_summary <- function(fit) {
   s <- fit$summary
-  fixed <- .fixed_by_construction(fit)
-  if (!length(fixed) || !is.data.frame(s)) return(s)
+  if (!is.data.frame(s)) return(s)
+  fixed <- c(.fixed_by_construction(fit),
+             grep("^lprior", s$variable, value = TRUE))
+  if (!length(fixed)) return(s)
   s[!as.character(s$variable) %in% fixed, , drop = FALSE]
 }
 

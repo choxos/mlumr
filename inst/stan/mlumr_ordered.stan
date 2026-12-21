@@ -294,4 +294,22 @@ generated quantities {
     log_lik_agd[k] = ordered_row_lpmf(r_agd[k] | reported[k], eta_int,
                                       log_w_int[k], cut[t], cut_gap[t], link);
   }
+
+  vector[n_layout_prior + (n_cat > 2)] lprior_parts;
+#include include/layout_prior_parts.stan
+  if (n_cat > 2) {
+    int k = n_layout_prior + 1;
+    lprior_parts[k] = 0;
+    for (t in 1:n_set) {
+      if (prior_gap_dirichlet) {
+        lprior_parts[k] += ordered_dirichlet_gap_lpdf(cut_gap[t] | link);
+      } else {
+        for (g in 1:(n_cat - 2))
+          lprior_parts[k] += log_prior_sigma(cut_gap[t][g], prior_aux_location,
+                                             prior_aux_scale, prior_aux_dist,
+                                             prior_aux_df);
+      }
+    }
+  }
+  real lprior = sum(lprior_parts);
 }

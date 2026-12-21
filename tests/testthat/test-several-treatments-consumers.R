@@ -103,6 +103,21 @@
     if (.is_count_family(one$family)) return(fitted_rate(fit))
     testthat::expect_error(fitted_rate(fit), "fitted_rate() reads fits of counts",
                            fixed = TRUE)
+  },
+  "priorsense::log_prior_draws.mlumr_fit" = function(fit) {
+    log_prior_draws.mlumr_fit(fit)
+  },
+  "priorsense::log_lik_draws.mlumr_fit" = function(fit) {
+    log_lik_draws.mlumr_fit(fit)
+  },
+  "priorsense::create_priorsense_data.mlumr_fit" = function(fit) {
+    if (inherits(fit, "mlumr_mi_fit") ||
+          requireNamespace("priorsense", quietly = TRUE)) {
+      create_priorsense_data.mlumr_fit(fit)
+    }
+  },
+  "priorsense::create_priorsense_data.mlumr_mi_fit" = function(fit) {
+    create_priorsense_data.mlumr_mi_fit(fit)
   }
 )
 
@@ -114,7 +129,11 @@
   "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit",
   "loo::loo_predictive_metric.mlumr_fit", "loo::loo_predictive_metric.mlumr_mi_fit",
   "prior_sensitivity",
-  "integration_sensitivity", "plot_prior_posterior", "plot_study_intercepts"
+  "integration_sensitivity", "plot_prior_posterior", "plot_study_intercepts",
+  "priorsense::log_prior_draws.mlumr_fit",
+  "priorsense::log_lik_draws.mlumr_fit",
+  "priorsense::create_priorsense_data.mlumr_fit",
+  "priorsense::create_priorsense_data.mlumr_mi_fit"
 )
 
 # A mocked fit has one draw of zeros; the criteria need draws whose pointwise
@@ -251,7 +270,7 @@ test_that("the same consumers take a fit to imputed second-shape data", {
                     message = name)
   }
   for (name in .consumers_imputed_refused) {
-    what <- sub("^loo::", "", sub("\\.mlumr_(mi_)?fit$", "", name))
+    what <- sub("\\.mlumr_(mi_)?fit$", "", sub("^(loo|priorsense)::", "", name))
     expect_error(.consumers_working[[name]](fit), paste0(
       what, "() does not take a fit to multiply imputed data"
     ), fixed = TRUE, info = name)
