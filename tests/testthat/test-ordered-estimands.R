@@ -375,6 +375,12 @@ test_that("arguments the readers do not take for ordered fits are refused", {
                "defined for the normal family only")
   expect_error(marginal_effects(fit, population = "S1", at_time = 1),
                "has no time axis")
+  expect_error(conditional_effects(fit, newdata = data.frame(x = 0),
+                                   at_time = 1),
+               "`at_time` applies to.*an ordered fit has no time axis")
+  expect_error(conditional_effects(fit, newdata = data.frame(x = 0),
+                                   effect = "rd", at_time = c(1, 2)),
+               "an ordered fit has no time axis")
   expect_error(predict(fit, population = "S1", times = 1),
                "`times` applies to survival fits")
   expect_error(predict(fit, population = "S1", type = "survival"),

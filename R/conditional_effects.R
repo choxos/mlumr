@@ -190,6 +190,10 @@ conditional_effects <- function(object,
   cfg_family <- get_family_config(family)
   lnk <- object$link %||% cfg_family$link_default
   if (identical(family, "ordered")) {
+    if (!is.null(at_time)) {
+      stop("`at_time` applies to the hazard ratio of a survival fit; an ",
+           "ordered fit has no time axis.", call. = FALSE)
+    }
     return(.conditional_effects_ordered(
       object, newdata, effect, summary, probs, pool, weights,
       if (!missing(study_effect)) study_effect
