@@ -106,6 +106,7 @@
   words <- c(parameters = "the slope verdicts", sources = "the slope sources",
              geometry = "the geometry of the aggregate rows",
              shapes = "the baseline shape groups",
+             symmetries = "the mirror images",
              baseline = "the baseline kind",
              shape_regression = "the shape regression verdicts",
              stored = "the verdicts mlumr() acted on")
@@ -238,6 +239,10 @@
               sources = sources, geometry = geometry,
               deficient_sets = layout$deficient_sets %||%
                 .deficient_sets(data, layout, params),
+              symmetries = layout$symmetries %||% .mirror_symmetries(
+                data, layout, link,
+                aux_covariates = shape_regression$covariates
+              ),
               allow_unidentified = layout$allow_unidentified %||%
                 character(0))
   if (identical(data$family, "ordered")) {
@@ -591,6 +596,29 @@
   invisible()
 }
 
+#' Print the slopes with an exact mirror image
+#' @param symmetries `.mirror_symmetries()`, or `NULL`.
+#' @param allow The `allow_unidentified` of the fit or planned fit.
+#' @noRd
+.print_symmetries <- function(symmetries, allow) {
+  for (i in seq_len(NROW(symmetries))) {
+    s <- symmetries[i, ]
+    tail <- if (s$transport != "can change") {
+      "mlumr() fits this layout."
+    } else if ("mirror" %in% allow) {
+      paste("mlumr() fits this layout, with a warning, because",
+            "allow_unidentified includes \"mirror\".")
+    } else {
+      paste("mlumr() refuses this layout unless allow_unidentified includes",
+            "\"mirror\". Share the slopes, add rows of another covariate",
+            "mean to an intercept of the group, or add patients.")
+    }
+    cat(strwrap(sprintf("MIRROR IMAGE: %s. %s", .symmetry_text(s), tail),
+                width = 78, exdent = 4), sep = "\n")
+  }
+  invisible()
+}
+
 #' Print the cut points of ordered data and the studies that report them
 #' @param b `.ordered_boundary_table()`.
 #' @param cutpoints `"shared"` or `"treatment"`.
@@ -664,6 +692,9 @@
   }
   ordered <- identical(x$family, "ordered")
   if (ordered) .print_ordered_boundaries(x$boundaries, x$cutpoints)
+  mirrored <- if (!"mirror" %in% x$allow_unidentified) {
+    unlist(.refused_symmetries(x$symmetries)$parameters)
+  }
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
@@ -703,11 +734,6 @@
       # A survival reason is sentences, another family's a clause.
       cat(strwrap(if (survival) {
         sprintf("NOT IDENTIFIED: %s mlumr() refuses this layout.", p$reason)
-      } else if (ordered && p$parameter %in% attr(params, "mirror") &&
-                   "mirror" %in% x$allow_unidentified) {
-        sprintf(paste("NOT IDENTIFIED: %s. mlumr() fits this layout, with",
-                      "a warning, because allow_unidentified includes",
-                      "\"mirror\"."), p$reason)
       } else if (ordered) {
         sprintf(paste(
           "NOT IDENTIFIED: %s; mlumr() refuses this layout. Share the slope",
@@ -725,6 +751,9 @@
         sprintf(paste("NOT ESTABLISHED: %s It belongs to a set of slopes not",
                       "identified together (below), which mlumr() refuses."),
                 p$reason)
+      } else if (p$parameter %in% mirrored) {
+        sprintf(paste("NOT ESTABLISHED: %s It has an exact mirror image",
+                      "(below), which mlumr() refuses."), p$reason)
       } else {
         sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
                 p$reason)
@@ -759,6 +788,7 @@
     }
   }
   .print_deficient_sets(x$deficient_sets, x$allow_unidentified, survival)
+  .print_symmetries(x$symmetries, x$allow_unidentified)
   geo <- x$geometry
   for (i in seq_len(nrow(geo))) {
     g <- geo[i, ]

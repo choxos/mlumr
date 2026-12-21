@@ -78,6 +78,49 @@
   out[, c("set", names(out)[names(out) != "set"])]
 }
 
+#' The units of the aggregate rows of a layout
+#'
+#' Rows of one intercept whose likelihoods agree (one point set, and for
+#' binary rows paired with counts one follow-up time; before
+#' [add_integration()], one declared law) are one unit; ordered rows of a
+#' unit report the union of their boundaries.
+#' @return A list: `units` (`unit`, `first`, `mu`, `K` and `varies`, as
+#'   `.ordered_units()`), `kept` (units by boundaries, one column outside
+#'   ordered data of three or more categories: the constraints left once
+#'   those a cut point or an intercept absorbs are peeled off ordered rows;
+#'   all of them for other rows), `ordered` and `set_of_mu`.
+#' @noRd
+.layout_units <- function(data, layout) {
+  ordered <- identical(data$family, "ordered") &&
+    length(data$categories) >= 3L
+  if (ordered) {
+    set_of_mu <- .ordered_set_of_mu(layout)
+    units <- .ordered_units(data, layout)
+    kept <- .ordered_peel(units, set_of_mu, layout$mu_ipd)
+  } else {
+    set_of_mu <- rep(1L, nrow(layout$mu))
+    x_int <- data$integration_points
+    points <- length(dim(x_int)) == 3L
+    key <- if (points) .agd_row_keys(data, x_int) else
+      .agd_declared_row_keys(data)
+    key <- key[seq_len(nrow(data$agd$data))]
+    mu <- layout$mu_agd
+    id <- paste(mu, key, sep = "\n")
+    unit <- match(id, unique(id))
+    spread <- .agd_row_spread(data, if (points) x_int)
+    n_u <- max(unit)
+    varies <- matrix(FALSE, n_u, ncol(spread))
+    for (r in seq_along(unit)) {
+      varies[unit[[r]], ] <- varies[unit[[r]], ] | spread[r, ]
+    }
+    first <- match(seq_len(n_u), unit)
+    units <- list(unit = unit, first = first, mu = mu[first],
+                  K = matrix(TRUE, n_u, 1L), varies = varies)
+    kept <- units$K
+  }
+  list(units = units, kept = kept, ordered = ordered, set_of_mu = set_of_mu)
+}
+
 #' The count of one slope group
 #'
 #' @return `NULL` when the rows' likelihood is not counted; else a function
@@ -95,42 +138,16 @@
   if (identical(lik, "binomial_exact")) return(NULL)
   two <- c("negbinomial", "binomial2", "binomial_moments")
   per_constraint <- if (lik %in% two) 2L else 1L
-  n_cat <- length(data$categories)
-  ordered <- identical(family, "ordered") && n_cat >= 3L
-  set_of_mu <- if (ordered) .ordered_set_of_mu(layout) else
-    rep(1L, nrow(layout$mu))
-  x_int <- data$integration_points
-  points <- length(dim(x_int)) == 3L
   joint <- .joint_rows(agd)
-  # Units: rows of one intercept on one point set (and follow-up time where
-  # it counts) report the union of their boundaries.
-  if (ordered) {
-    units <- .ordered_units(data, layout)
-    kept <- .ordered_peel(units, set_of_mu, layout$mu_ipd)
-  } else {
-    # Rows are one unit only when their likelihoods agree: their points
-    # and, for binary rows paired with counts, their follow-up times, or
-    # before integration their declared law and follow-up times.
-    key <- if (points) .agd_row_keys(data, x_int) else
-      .agd_declared_row_keys(data)
-    key <- key[seq_len(nrow(agd))]
-    mu <- layout$mu_agd
-    id <- paste(mu, key, sep = "\n")
-    unit <- match(id, unique(id))
-    spread <- .agd_row_spread(data, if (points) x_int)
-    n_u <- max(unit)
-    varies <- matrix(FALSE, n_u, ncol(spread))
-    for (r in seq_along(unit)) {
-      varies[unit[[r]], ] <- varies[unit[[r]], ] | spread[r, ]
-    }
-    first <- match(seq_len(n_u), unit)
-    units <- list(unit = unit, first = first, mu = mu[first],
-                  K = matrix(TRUE, n_u, 1L), varies = varies)
-    # No peeling: an intercept that would absorb a lone unit's constraint
-    # is counted in `q`, which leaves `d` unchanged, and a unit reporting
-    # two numbers keeps the one the intercept cannot absorb.
-    kept <- units$K
-  }
+  got <- .layout_units(data, layout)
+  units <- got$units
+  # Outside ordered data no constraint is peeled off: an intercept that
+  # would absorb a lone unit's constraint is counted in `q`, which leaves
+  # `d` unchanged, and a unit reporting two numbers keeps the one the
+  # intercept cannot absorb.
+  kept <- got$kept
+  ordered <- got$ordered
+  set_of_mu <- got$set_of_mu
   pinned <- unique(set_of_mu[unique(layout$mu_ipd)])
   map <- layout$slope_map
   # Whether patients inform the dispersion; without patients none do.
@@ -241,28 +258,62 @@
   if (length(alone) == 1L) "is" else "are")
 }
 
-#' Refuse, or warn about, a layout with a deficient set
-#' @param sets `.deficient_sets()`.
+#' Refuse, or warn about, a layout with a deficient set or a mirror image
+#' @param sets `.deficient_sets()`, or `NULL`.
+#' @param symmetries `.mirror_symmetries()`, or `NULL`; only those that can
+#'   change a transported answer are refused.
 #' @param allow The resolved `allow_unidentified`.
 #' @noRd
-.stop_deficient_sets <- function(sets, allow) {
-  if (!nrow(sets)) return(invisible(TRUE))
-  text <- paste(vapply(seq_len(nrow(sets)), function(i) {
-    .deficient_set_text(sets[i, ])
-  }, character(1)), collapse = "; ")
-  if (!"set" %in% allow) {
-    stop(sprintf(paste0(
-      "These slopes are not identified as a set: %s. Share them ",
-      "(model = \"spfa\", or a `slope_class`), relax fewer covariates ",
-      "(`relax`), add rows of other covariate distributions or more ",
-      "reported boundaries, or fit the layout as a sensitivity analysis ",
-      "with allow_unidentified = \"set\"."
-    ), text), call. = FALSE)
+.stop_findings <- function(sets, symmetries, allow) {
+  symmetries <- .refused_symmetries(symmetries)
+  text_of <- function(x, sentence) {
+    paste(vapply(seq_len(NROW(x)), function(i) sentence(x[i, ]),
+                 character(1)), collapse = "; ")
   }
-  warning(sprintf(paste0(
-    "Fitted although these slopes are not identified as a set, because ",
-    "allow_unidentified includes \"set\": %s. Along the directions the ",
-    "rows do not inform, the posterior is the prior's."
-  ), text), call. = FALSE)
-  invisible(FALSE)
+  found <- list(
+    set = if (NROW(sets)) text_of(sets, .deficient_set_text),
+    mirror = if (NROW(symmetries)) text_of(symmetries, .symmetry_text)
+  )
+  found <- Filter(Negate(is.null), found)
+  refused <- found[!names(found) %in% allow]
+  if (length(refused)) {
+    said <- c(
+      set = paste0(
+        "These slopes are not identified as a set: %s. Share them ",
+        "(model = \"spfa\", or a `slope_class`), relax fewer covariates ",
+        "(`relax`), add rows of other covariate distributions or more ",
+        "reported boundaries, or fit the layout as a sensitivity analysis ",
+        "with allow_unidentified = \"set\"."
+      ),
+      mirror = paste0(
+        "These slopes have an exact mirror image: %s. Share them ",
+        "(model = \"spfa\", or a `slope_class`), add rows of another ",
+        "covariate mean to an intercept of the group, add patients, or fit ",
+        "the layout as a sensitivity analysis with allow_unidentified = ",
+        "\"mirror\"."
+      )
+    )
+    what <- vapply(names(refused), function(n) {
+      sprintf(said[[n]], refused[[n]])
+    }, character(1))
+    stop(paste(what, collapse = " "), if (length(refused) == 2L) {
+      " Both: allow_unidentified = c(\"set\", \"mirror\")."
+    }, call. = FALSE)
+  }
+  if (!is.null(found$set)) {
+    warning(sprintf(paste0(
+      "Fitted although these slopes are not identified as a set, because ",
+      "allow_unidentified includes \"set\": %s. Along the directions the ",
+      "rows do not inform, the posterior is the prior's."
+    ), found$set), call. = FALSE)
+  }
+  if (!is.null(found$mirror)) {
+    warning(sprintf(paste0(
+      "Fitted although these slopes have an exact mirror image, because ",
+      "allow_unidentified includes \"mirror\": %s. The rows do not choose ",
+      "between the two: start chains at both, and report the transported ",
+      "answers of both."
+    ), found$mirror), call. = FALSE)
+  }
+  invisible(!length(found))
 }

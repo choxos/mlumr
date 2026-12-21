@@ -427,7 +427,9 @@
   flat <- function(v) ifelse(is.na(v), "NA", as.character(v))
   data.frame(parameter = new$parameter, old = flat(old$identified),
              new = flat(new$identified),
-             mirror = grepl("mirror image", new$reason),
+             mirror = new$parameter %in% unlist(
+               .mirror_symmetries(data, layout, link)$parameters
+             ),
              stringsAsFactors = FALSE)
 }
 

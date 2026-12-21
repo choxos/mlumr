@@ -550,8 +550,9 @@
 #'   studies: the findings of [check_identification()] a fit may proceed
 #'   with, as a sensitivity analysis. `"set"`: slopes not identified as a set
 #'   (the aggregate rows of a slope group without patients report fewer
-#'   numbers than the unknowns they must determine); `"mirror"`: slopes of
-#'   ordered data with an exact mirror image. By default (`character()`)
+#'   numbers than the unknowns they must determine); `"mirror"`: slopes with an
+#'   exact mirror image that can transport differently. Both may be given.
+#'   By default (`character()`)
 #'   such layouts are refused. With one of them the fit proceeds with a
 #'   warning naming the finding, and the finding stays on the fit
 #'   (`fit$layout`) and in `summary()`. A slope the data alias exactly is
@@ -1129,6 +1130,10 @@ mlumr <- function(data,
         baseline = .survival_baseline_kind(surv_info)
       )
       .stop_unidentified(layout$identification)
+      layout$symmetries <- .mirror_symmetries(
+        data, layout, aux_covariates = aux_reg$covariates
+      )
+      .stop_findings(NULL, layout$symmetries, layout$allow_unidentified)
       .warn_not_established(layout$identification)
     }
     layout$shape_regression <- .survival_shape_regression_identification(

@@ -153,19 +153,18 @@
 #' its SD in each covariate that can vary, so a covariate without spread of
 #' its own can still be separated through the spread of another.
 #'
-#' Without integration points the verdict is for the declared summaries:
-#' the check cannot know what a grid will realize. A grid with few points
-#' can realize less variation than declared, in particular for a rare binary
+#' Without integration points the verdict is for the declared summaries: the
+#' check cannot know what a grid will realize. A grid with few points can
+#' realize less variation than declared, in particular for a rare binary
 #' covariate, whose points can all be 0; a slope whose covariate takes one
 #' value over the points of the rows that would inform it is then not
-#' identified. The verdict after [add_integration()] is the one that
-#' describes the fit, except for the mirror of ordered data (section
-#' Ordered categorical data), which is a finding about the declared law
-#' and says whether the fit's points share it. The rows of a subgroup table, and the three margins of
-#' an arm declared with `subgroup_method = "joint"`, have no declared means
-#' of their own: their profiles are those of the arm's distribution given
-#' each condition, which [add_integration()] builds, so such data are
-#' refused until then.
+#' identified. The verdict after [add_integration()] is the one that describes
+#' the fit; a mirror image (section Slopes with a mirror image) is a finding
+#' about the declared law and says whether the fit's points share it. The rows
+#' of a subgroup table, and the three margins of an arm declared with
+#' `subgroup_method = "joint"`, have no declared means of their own: their
+#' profiles are those of the arm's distribution given each condition, which
+#' [add_integration()] builds, so such data are refused until then.
 #'
 #' An aggregate row enters as the likelihood sees it once the data have
 #' integration points. Under the identity link of the normal family that is
@@ -209,6 +208,52 @@
 #' summarized from the mixed draws of every imputation, and the sources come
 #' from the first imputation, with a note naming any imputation whose sources
 #' differ.
+#'
+#' @section Slopes with a mirror image:
+#' The check also reports slopes the data cannot tell from their negatives
+#' (`symmetries`), in every family. In a slope group without patients let
+#' `F` be the covariates that vary within its aggregate rows, and let their
+#' joint law in every row of intercept `a` be symmetric about one center
+#' `m_a`. Then replacing the slopes `beta_F` by `-beta_F` and `mu_a` by
+#' `mu_a + 2 m_a' beta_F` leaves the law of the linear predictor over every
+#' row unchanged, and with it everything an aggregate row reports: its mean
+#' outcome, variance, category probabilities, or survival curve, under any
+#' link, dispersion, cut points or baseline shape. A population whose mean of
+#' `F` is not `m_a` can have another mean outcome at the two, so the
+#' transported answer can depend on a sign the data do not give.
+#'
+#' The check certifies this from the declared distributions of
+#' [add_integration()]: normal, logistic or uniform margins, a binary
+#' covariate of probability 1/2, or a row given as strata whose table is
+#' symmetric ([set_strata()]), with exactly one center per intercept (a
+#' covariate constant in a row must be constant at the center). All of `F`
+#' is reflected together: the Gaussian copula with symmetric margins is
+#' symmetric under reflecting every coordinate, whatever the correlations,
+#' and not under reflecting a part of them, so a covariate whose slope
+#' another group shares must not vary within the rows. Nor may a covariate of
+#' a shape regression, on which the curve depends outside the linear
+#' predictor. A row alone in its intercept that is read through its mean is
+#' set aside, since the intercept solves it again (`peeled`); a constraint of
+#' ordered rows that a cut point absorbed voids the certificate, since the
+#' cut point could need a value out of order. Rows of a subgroup table, joint
+#' arms and categorical indicators are not certified. The check is
+#' sufficient, not necessary: slopes it does not certify may still have a
+#' mirror image. Under the identity link of the normal family such slopes are
+#' aliased outright, so none is reported.
+#'
+#' The per-slope verdicts are unchanged by the finding: the rows can separate
+#' the slope locally around either image. `scope` says whether the stored
+#' integration points, on which the fit computes its likelihood, are
+#' symmetric too, up to the rounding of their computation (then the two fit
+#' alike) or not (then nearly alike, by integration error, which is no
+#' evidence for a sign). `transport` is `"can change"` when a study
+#' population has another mean of a reflected covariate, the first of which
+#' is `witness`, and `"not shown"` otherwise. [mlumr()] refuses a layout with
+#' an image that can change transport unless `allow_unidentified` includes
+#' `"mirror"`; with it the fit proceeds with a warning, and the finding stays
+#' on the fit and in `summary()`. The posterior of such a fit can have two
+#' modes that the chains do not move between: the share of chains in each is
+#' not its posterior probability, so report the transported answers of both.
 #'
 #' @section Survival data:
 #' For survival data and fits, of two treatments or several, the linear
@@ -310,49 +355,23 @@
 #' report one boundary on one distribution is the common case: its rows
 #' give one mean constraint, which the intercept absorbs.
 #'
-#' Otherwise the slope is not established (`NA`). A row that keeps two or
-#' more boundaries may inform it through the shape of its category counts
-#' (role `"category shapes"`, basis `"aggregate category shapes"`), which
-#' depends on the spread of the linear predictor over the row's points.
-#' That information vanishes as the slope goes to 0; for normal covariates
-#' it reads only the variance of the linear predictor; and for covariates
-#' distributed symmetrically about the row's mean it does not give the
-#' sign. When the rows of a slope group without patients keep fewer numbers
-#' than the unknowns they must determine (its own slopes whose covariates
-#' vary, and its intercepts and the free cut points only they reach,
-#' counted by the rank of their incidence), the reason says so with both
-#' counts: the information is short by at least their difference at every
-#' value of the parameters, and the slopes cannot be determined together.
-#' At a singular value they can still be unique, so this is a statement
-#' about the information and about the set, not about which slope.
+#' Otherwise the slope is not established (`NA`). A row that keeps two or more
+#' boundaries may inform it through the shape of its category counts (role
+#' `"category shapes"`, basis `"aggregate category shapes"`), which depends on
+#' the spread of the linear predictor over the row's points. That information
+#' vanishes as the slope goes to 0; for normal covariates it reads only the
+#' variance of the linear predictor; and for covariates distributed
+#' symmetrically about the row's mean it does not give the sign (section
+#' Slopes with a mirror image). When the rows of a slope group without
+#' patients keep fewer numbers than the unknowns they must determine (its own
+#' slopes whose covariates vary, and its intercepts and the free cut points
+#' only they reach, counted by the rank of their incidence), the reason says
+#' so with both counts: the information is short by at least their difference
+#' at every value of the parameters, and the slopes cannot be determined
+#' together. At a singular value they can still be unique, so this is a
+#' statement about the information and about the set, not about which slope.
 #'
-#' A mirror is reported as not identified. When the rows of a slope group
-#' without patients inform its own slopes through category shape, every
-#' covariate varying within them has a slope of that group alone, the
-#' declared distributions of those covariates are symmetric about the
-#' rows' centers (normal, logistic or uniform margins, or a binary
-#' covariate of mean 1/2), the rows of each intercept share one center,
-#' and no constraint of the group was absorbed by a cut point, then the
-#' slopes and their mirror image, with the intercepts moved, give the same
-#' likelihood and can transport differently to a population of another
-#' mean. Every varying covariate is reflected at once, so the joint law is
-#' needed, not only the margins: the Gaussian copula of [add_integration()]
-#' with symmetric margins is symmetric under reflecting all coordinates
-#' together, whatever their correlations, and a covariate whose slope
-#' another group shares is required not to vary, since reflecting part of
-#' a correlated vector is not a symmetry. A cut point that absorbed a
-#' constraint could need a value out of order after the reflection, so
-#' such groups get no certificate. The finding is about the declared law;
-#' the reason says whether the stored integration points, on which the fit
-#' computes its likelihood, are symmetric too, up to the rounding of their
-#' computation (then the two fit alike) or not (then nearly alike, by
-#' integration error, which is no evidence for a sign). This is the one finding that reads the declared
-#' law rather than the points, so it is judged after [add_integration()]
-#' only. [mlumr()] refuses such a layout; with
-#' `allow_unidentified = "mirror"` it fits it with a warning as a
-#' sensitivity analysis, and the finding stays as it is. The check is
-#' sufficient, not necessary: a slope it does not certify may still have a
-#' mirror image. With two categories the check is that of a binary
+#' With two categories the check is that of a binary
 #' outcome. Subgroup tables and strata do not take ordered rows yet
 #' ([set_agd()], [set_strata()]).
 #'
@@ -454,7 +473,11 @@
 #'   Data of the second shape and their fits add `deficient_sets`, one row
 #'   per set of slopes not identified as a set (`set`, `group`, `label`,
 #'   `parameters`, `covariates`, `rows`, `observables`, `nuisance_rank`,
-#'   `slopes`, `deficiency` and `proof`), and `allow_unidentified`.
+#'   `slopes`, `deficiency` and `proof`); `symmetries`, one row per group
+#'   of slopes with a mirror image (`group`, `label`, `covariates`,
+#'   `transformation`, `scope`, `transport`, `witness`, `peeled`,
+#'   `parameters`, `centers`, a matrix of the center of each reflected
+#'   covariate by intercept, and `rows`); and `allow_unidentified`.
 #'
 #'   Ordered data and fits add `family` (`"ordered"`), `cutpoints` and
 #'   `boundaries`, a list of `table`, one row per cut point set and boundary
@@ -1064,7 +1087,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
   ord <- design$ordered
   sys <- design$verdicts
-  mirrored <- integer(0)
   if (!is.null(sys)) {
     # A numerical alias is a candidate; `sys$alias()` says whether it is
     # confirmed exactly.
@@ -1102,7 +1124,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     if (!is.null(ordered)) {
       identified <- ordered$identified
       reason <- ordered$reason
-      if (isTRUE(ordered$mirror)) mirrored <<- c(mirrored, p)
       if (isFALSE(identified) && ord$aliased(p)) {
         reason <- .merged_reason(design, p, j, covs, groups) %||% reason
       }
@@ -1162,7 +1183,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     }
     if (!is.null(sys)) {
       checked <- .certified_verdict(sys, p, identified, reason,
-                                    p %in% mirrored,
                                     .slope_words(covs[[j]], if (one_label) {
                                       rownames(map)[groups[[1L]]]
                                     }))
@@ -1204,8 +1224,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   rownames(out) <- NULL
   # Read by `.stop_unidentified()`, whose survival reasons are sentences.
   if (identical(data$family, "survival")) attr(out, "survival") <- TRUE
-  # Mirror findings, which an option lets mlumr() fit without changing them.
-  attr(out, "mirror") <- mirrored
   out
 }
 
@@ -1881,17 +1899,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' Stop when the identification table has an unidentified parameter
 #' @noRd
-.stop_unidentified <- function(table, allow = character(0)) {
-  fit_mirror <- table$parameter %in% attr(table, "mirror") &
-    "mirror" %in% allow
-  if (any(fit_mirror)) {
-    # The finding stays; only the decision to fit changes.
-    warning(paste0(
-      "Fitted although not identified, because allow_unidentified includes ",
-      "\"mirror\": ", paste(table$reason[fit_mirror], collapse = " ")
-    ), call. = FALSE)
-  }
-  bad <- table[table$identified %in% FALSE & !fit_mirror, , drop = FALSE]
+.stop_unidentified <- function(table) {
+  bad <- table[table$identified %in% FALSE, , drop = FALSE]
   if (!nrow(bad)) return(invisible(TRUE))
   what <- ifelse(is.na(bad$label),
                  sprintf("shared slope of %s", bad$covariate),

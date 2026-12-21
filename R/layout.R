@@ -99,6 +99,7 @@
 #'     \item{`allow_unidentified`}{The findings a fit may proceed with
 #'       (`"set"`, `"mirror"`).}
 #'     \item{`deficient_sets`}{`.deficient_sets()` for the second shape.}
+#'     \item{`symmetries`}{`.mirror_symmetries()` for the second shape.}
 #'   }
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
@@ -121,11 +122,14 @@
   if (identical(layout$shape, "network") &&
         !identical(data$family, "survival")) {
     layout$identification <- .identification_table(data, layout, link)
-    .stop_unidentified(layout$identification, layout$allow_unidentified)
-    # Slopes not identified as a set: refused unless allowed.
+    .stop_unidentified(layout$identification)
+    # Slopes not identified as a set, or with an exact mirror image:
+    # refused unless allowed.
     layout$deficient_sets <- .deficient_sets(data, layout,
                                              layout$identification)
-    .stop_deficient_sets(layout$deficient_sets, layout$allow_unidentified)
+    layout$symmetries <- .mirror_symmetries(data, layout, link)
+    .stop_findings(layout$deficient_sets, layout$symmetries,
+                   layout$allow_unidentified)
     .warn_not_established(layout$identification)
   }
   layout

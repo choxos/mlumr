@@ -4,8 +4,7 @@
 # F(eta - c_k) at the boundaries between its reported groups. Rows of one
 # intercept on one covariate distribution form a unit, which reports the
 # union of their boundaries. The rules below read the rank of three linear
-# systems in the intercepts, the free cut points of each set and the slopes;
-# the mirror certificate reads the declared distributions.
+# systems in the intercepts, the free cut points of each set and the slopes.
 #
 # * First order at zero slopes: each reported boundary of a row is the row
 #   at its mean profile. A slope this system identifies is identified by
@@ -18,10 +17,8 @@
 # * Between the two the slope is not established (`NA`): a unit that
 #   reports two or more boundaries may inform it through the shape of its
 #   category counts, and rows of one intercept on different distributions
-#   through their means at each boundary. A slope the units inform only
-#   through category shape, on covariates declared symmetric about the
-#   units' means, has an exact mirror image and is refused (`FALSE`) unless
-#   `allow_unidentified` includes "mirror".
+#   through their means at each boundary. An exact mirror image of such
+#   slopes is a finding of its own (`.mirror_symmetries()`).
 
 #' The cut point set of each intercept
 #' @param layout A layout of ordered data; `layout$cutpoints` is `"shared"`
@@ -250,8 +247,7 @@
 #'   on each profile; `l0_realized` is `NULL` without points), `aliased`
 #'   (the system at the points leaves it free), `informed` (a patient or a
 #'   kept aggregate constraint uses it), `shapes` (the aggregate rows that
-#'   may inform it through category shape) and `mirror` (the mirror
-#'   certificate holds), `count` (the constraint count of
+#'   may inform it through category shape), `count` (the constraint count of
 #'   `.ordered_count_test()`) and `mean_role` (`.ordered_mean_role()`); and
 #'   `units`, `kept`.
 #' @noRd
@@ -308,7 +304,6 @@
                                       n_set, n_cat),
        l0_realized = first_order(realized), aliased = aliased,
        informed = informed, shapes = shapes,
-       mirror = .ordered_mirror_test(data, layout, units, kept, shapes),
        units = units, kept = kept)
 }
 
@@ -375,177 +370,16 @@
   function(p) isFALSE(identifies(p))
 }
 
-#' Quantile functions whose distributions are symmetric about their mean
-#' @noRd
-.ordered_symmetric_margins <- c("qnorm", "qlogis", "qunif")
-
-#' The mirror certificate of ordered data
-#'
-#' A slope parameter `p` of one slope group `g` has an exact mirror when:
-#' no intercept of `g` holds patients; every covariate that varies over a
-#' kept unit of `g` has a slope that `g` alone uses (the flipped set `F`);
-#' each such unit's declared distribution is symmetric about its mean in
-#' every covariate that varies over it (a margin whose quantile function is
-#' in `.ordered_symmetric_margins`, or a binary covariate of declared mean
-#' 1/2), which with the Gaussian copula of [add_integration()] makes the
-#' joint law centrally symmetric about its center (the margins' medians,
-#' read from the declared law); the kept units of each intercept of `g`
-#' share one center in the covariates of `F`; some unit of `g`
-#' informs `p` through category shape (`shapes`); and some population of
-#' the layout has another mean of a flipped covariate. Then
-#' `beta_F -> -beta_F`, `mu_a -> mu_a + 2 m_a' beta_F` leaves the law of
-#' the linear predictor over every kept unit unchanged, the peeled
-#' constraints are solved again, and no other row uses `beta_F`; the mean
-#' prediction in a population of another mean moves at first order in
-#' `beta_F`. No constraint of the group may have been absorbed by a cut
-#' point: after the finite reflection the cut point that would solve it
-#' again can break the ordering. The certificate is sufficient, not
-#' necessary: a slope it does not certify may still have a mirror. It
-#' reads the declared distributions, since a finite grid's asymmetry is
-#' not evidence for a sign, and records whether the stored points are
-#' symmetric too, up to their rounding (`.ordered_grid_reflects()`; the
-#' scope: the declared law, or the declared law and the grid on which the
-#' fit's likelihood is computed).
-#' @return A function of a parameter number: `FALSE`, or a list with
-#'   `scope`.
-#' @noRd
-.ordered_mirror_test <- function(data, layout, units, kept, shapes) {
-  # Without add_integration() there is no declared distribution
-  # (`integration_specs`), so nothing is certified.
-  specs <- data$integration_specs
-  if (is.null(specs) || length(dim(data$integration_points)) != 3L) {
-    return(function(p) FALSE)
-  }
-  covs <- data$covariates
-  agd <- data$agd$data
-  map <- layout$slope_map
-  declared <- .agd_declared_means(data, covs)
-  x_int <- data$integration_points
-  # The center of each unit's declared law: the median of a symmetric
-  # margin (its center of symmetry, read from the law itself rather than
-  # from the mean column), 1/2 for a binary covariate of mean 1/2, and the
-  # value of a covariate that does not vary over the unit's points; `NA`
-  # where the law is not certified symmetric.
-  centers_of <- t(vapply(seq_along(units$mu), function(u) {
-    r <- units$first[[u]]
-    ds <- specs$studies[[as.character(agd[[".study"]][[r]])]]$ds
-    vapply(seq_along(covs), function(j) {
-      if (!units$varies[u, j]) return(as.numeric(x_int[r, 1L, j]))
-      d <- ds[[covs[[j]]]]
-      if (is.null(d)) return(NA_real_)
-      if (identical(data$agd$cov_info[[covs[[j]]]][["type"]], "binary")) {
-        ok <- identical(d$qfun_name, "qbern") &&
-          identical(as.numeric(declared[r, j]), 0.5)
-        return(if (ok) 0.5 else NA_real_)
-      }
-      if (!d$qfun_name %in% .ordered_symmetric_margins) return(NA_real_)
-      center <- tryCatch(eval_distr(d, 0.5, as.list(agd[r, , drop = FALSE])),
-                         error = function(e) NA_real_)
-      if (length(center) == 1L && is.finite(center)) center else NA_real_
-    }, numeric(1))
-  }, numeric(length(covs))))
-  centers_of <- matrix(centers_of, length(units$mu), length(covs))
-  symmetric <- !is.na(rowSums(centers_of))
-  x_ipd <- as.matrix(data$ipd$data[, covs, drop = FALSE])
-  study_ipd <- as.character(data$ipd$data[[".study"]])
-  pop_means <- rbind(
-    do.call(rbind, lapply(split(seq_len(nrow(x_ipd)), study_ipd),
-                          function(i) colMeans(x_ipd[i, , drop = FALSE]))),
-    declared
-  )
-  function(p) {
-    g <- which(apply(map == p, 1L, any))
-    if (length(g) != 1L || !length(shapes(p))) return(FALSE)
-    mus <- which(layout$slope_of_mu == g)
-    if (any(mus %in% layout$mu_ipd)) return(FALSE)
-    own <- vapply(seq_len(ncol(map)), function(j) {
-      sum(map[, j] == map[g, j]) == 1L
-    }, logical(1))
-    # A constraint a cut point absorbed is solved again after a small
-    # move, but after the finite reflection the cut point it needs can
-    # break the ordering of the cut points, so such groups get no
-    # certificate; an intercept that absorbed one constraint solves it
-    # again whatever the slopes.
-    if (any(attr(kept, "by_cut")[units$mu %in% mus, ])) return(FALSE)
-    u_g <- which(units$mu %in% mus & rowSums(kept) > 0L)
-    if (any(units$varies[u_g, !own, drop = FALSE]) || !all(symmetric[u_g])) {
-      return(FALSE)
-    }
-    flipped <- which(own & apply(units$varies[u_g, , drop = FALSE], 2L, any))
-    centers <- NULL
-    for (a in unique(units$mu[u_g])) {
-      m <- unique(centers_of[u_g[units$mu[u_g] == a], own, drop = FALSE])
-      if (nrow(m) != 1L) return(FALSE)
-      centers <- rbind(centers, centers_of[u_g[units$mu[u_g] == a][[1L]], ])
-    }
-    moves <- any(vapply(seq_len(nrow(centers)), function(i) {
-      any(sweep(pop_means[, flipped, drop = FALSE], 2L,
-                centers[i, flipped]) != 0)
-    }, logical(1)))
-    if (!moves) return(FALSE)
-    # The fitted grid is symmetric too when reflecting every kept unit's
-    # points about its center gives the same multiset of points (every
-    # point weighs the same).
-    grid <- all(vapply(u_g, function(u) {
-      r <- units$first[[u]]
-      x <- matrix(x_int[r, , ], dim(x_int)[[2L]], length(covs))
-      .ordered_grid_reflects(x, flipped, centers_of[u, ])
-    }, logical(1)))
-    list(scope = if (grid) "declared law and grid" else "declared law")
-  }
-}
-
-#' Is a grid of equally weighted points symmetric under a reflection?
-#'
-#' Reflects columns `flipped` of the points `x` about `center` and asks
-#' whether the reflected points are the stored ones, as a multiset. The
-#' stored points carry the rounding of their computation: a symmetric
-#' quantile read at `p` and at `1 - p` (`1 - p` itself rounded) differs from
-#' the reflection of the other by a few units in the last place of the
-#' point divided by the density there, and `2 * center - x` rounds once
-#' more; which of these bits agree depends on the platform's arithmetic. So
-#' two points are matched when they agree within `sqrt(eps)` times the
-#' column's magnitude (its largest absolute point or center): far above
-#' that rounding for any grid the integration builds, and far below the
-#' spacing between distinct points of such a grid, of order the column's
-#' spread over the number of points, which a grid that is not symmetric
-#' misses by.
-#' @param x A points by covariates matrix.
-#' @param flipped The reflected columns.
-#' @param center The center, one value per column.
-#' @return `TRUE` or `FALSE`.
-#' @noRd
-.ordered_grid_reflects <- function(x, flipped, center) {
-  y <- x
-  y[, flipped] <- sweep(-x[, flipped, drop = FALSE], 2L,
-                        2 * center[flipped], "+")
-  size <- pmax(apply(abs(x), 2L, max), abs(center))
-  tol <- sqrt(.Machine$double.eps) * pmax(size, .Machine$double.xmin)
-  near <- function(a, b) {
-    # `near[i, k]`: point `i` of `a` matches point `k` of `b`.
-    out <- matrix(TRUE, nrow(a), nrow(b))
-    for (j in seq_len(ncol(a))) {
-      out <- out & abs(outer(a[, j], b[, j], "-")) <= tol[[j]]
-    }
-    out
-  }
-  # Same multiset: every reflected point has as many stored points as
-  # reflected ones within the tolerance (points closer than it count as one
-  # point with their multiplicity).
-  identical(rowSums(near(y, x)), rowSums(near(y, y))) &&
-    identical(rowSums(near(x, y)), rowSums(near(x, x)))
-}
-
 #' The verdict of the ordered slope rule on one parameter
 #'
 #' @param ord `.ordered_slope_rule()`.
 #' @param p The parameter.
 #' @param slope The slope as words ("the `x` slope for group B").
 #' @param from What absorbs the means ("its intercepts").
-#' @return A list: `identified` (`TRUE`, `FALSE` or `NA`), `reason` (`NA`
-#'   when identified) and, for a mirror finding, `mirror = TRUE`, or `NULL` when the first order system leaves
-#'   the slope free and no rule of this function applies, which the caller
-#'   reads as not established for the row distributions.
+#' @return A list: `identified` (`FALSE` or `NA`) and `reason`; or `NULL`
+#'   when the first order system identifies the slope, or leaves it free and
+#'   no rule of this function applies, which the caller reads as not
+#'   established for the row distributions.
 #' @noRd
 .ordered_verdict <- function(ord, p, slope, from) {
   if (ord$l0(p)) return(NULL)
@@ -563,24 +397,6 @@
             "boundaries the rows report")
     }
     return(list(identified = FALSE, reason = reason))
-  }
-  mirror <- ord$mirror(p)
-  if (!isFALSE(mirror)) {
-    scope <- if (identical(mirror$scope, "declared law")) {
-      paste("in the declared law; the integration points are not exactly",
-            "symmetric, so on them the two fit nearly, not exactly, alike")
-    } else {
-      "in the declared law and on the integration points"
-    }
-    return(list(identified = FALSE, mirror = TRUE, reason = paste0(
-      "its rows inform it only through the shape of their category counts, ",
-      "and the declared distributions of the covariates that vary within ",
-      "them are symmetric about the rows' centers, so these slopes and ",
-      "their mirror image, with the intercepts moved, give the same ",
-      "likelihood (", scope, ") and transport to other populations ",
-      "differently; mlumr() fits it as a sensitivity analysis with ",
-      "allow_unidentified = \"mirror\""
-    )))
   }
   if (!length(ord$shapes(p))) return(NULL)
   reason <- sprintf(paste(

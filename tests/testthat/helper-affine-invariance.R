@@ -166,7 +166,9 @@
     }
     list(identified = ifelse(is.na(tab$identified), "NA",
                              as.character(tab$identified)),
-         mirror = grepl("mirror image", tab$reason), sets = sets)
+         mirror = .mirror_symmetries(dat, lay, link)[
+           c("covariates", "scope", "transport")
+         ], sets = sets)
   }, error = function(e) .aff_condition(e))
   warned <- character(0)
   fit <- tryCatch(withCallingHandlers({

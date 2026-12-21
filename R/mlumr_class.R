@@ -616,6 +616,8 @@ summary.mlumr_fit <- function(object, ...) {
       }
       .print_deficient_sets(layout$deficient_sets,
                             x$allow_unidentified %||% character(0))
+      .print_symmetries(layout$symmetries,
+                        x$allow_unidentified %||% character(0))
       if (identical(family, "ordered")) {
         cat("The table reads each aggregate row at the boundaries it",
             "reports; check_identification()\nnames the studies that",

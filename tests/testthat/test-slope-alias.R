@@ -83,7 +83,9 @@ test_that("a negative binomial row's size moves with the slope", {
 
 # The table, and what mlumr() does with the layout through the mocked
 # backend: the error, or the warnings and whether the backend was reached.
-.alias_verdict <- function(dat) {
+# A normal covariate has a mirror image where the rows inform its slope
+# beyond their means, which `allow` lets mlumr() fit.
+.alias_verdict <- function(dat, allow = "mirror") {
   tab <- check_identification(dat, model = "relaxed",
                               verbose = FALSE)$parameters
   env <- new.env()
@@ -92,7 +94,7 @@ test_that("a negative binomial row's size moves with the slope", {
   seen <- character()
   err <- tryCatch(
     withCallingHandlers(
-      .several_fit(dat, model = "relaxed"),
+      .several_fit(dat, model = "relaxed", allow_unidentified = allow),
       warning = function(w) {
         seen <<- c(seen, conditionMessage(w))
         invokeRestart("muffleWarning")
@@ -112,7 +114,10 @@ test_that("a negative binomial row's size moves with the slope", {
 )
 
 test_that("negative binomial rows on a varying grid are not established", {
-  v <- .alias_verdict(.alias_data("negbinomial"))
+  dat <- .alias_data("negbinomial")
+  expect_match(.alias_verdict(dat, allow = character())$error,
+               "exact mirror image: group C", fixed = TRUE)
+  v <- .alias_verdict(dat)
   expect_true(is.na(v$row$identified))
   expect_identical(v$row$reason, .variance_reason)
   expect_null(v$error)
@@ -174,7 +179,10 @@ test_that("equal declared means on different grids are not established", {
     "slope."
   )
   for (family in c("poisson", "binomial")) {
-    v <- .alias_verdict(.alias_data(family, c(0.2, 0.2), c(0.5, 1.5)))
+    dat <- .alias_data(family, c(0.2, 0.2), c(0.5, 1.5))
+    expect_match(.alias_verdict(dat, allow = character())$error,
+                 "exact mirror image: group C", fixed = TRUE)
+    v <- .alias_verdict(dat)
     expect_true(is.na(v$row$identified), label = family)
     expect_identical(v$row$reason, reason)
     expect_null(v$error)
@@ -194,7 +202,8 @@ test_that("print and summary tell the three verdicts apart", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
-  fit <- suppressWarnings(.several_fit(dat, model = "relaxed"))
+  fit <- suppressWarnings(.several_fit(dat, model = "relaxed",
+                                       allow_unidentified = "mirror"))
   expect_true(is.na(.c_slope(fit$layout$identification)$identified))
   shown <- utils::capture.output(summary(fit))
   expect_true(any(grepl("identified NA: the row means do not establish",
