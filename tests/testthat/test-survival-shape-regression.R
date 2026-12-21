@@ -1039,3 +1039,75 @@ test_that("stc() maximizes the model mlumr() samples under a shape regression", 
     }
   }
 })
+
+# Without a shape regression stc() never fits two shape groups in one
+# model: under aux_by = ".study" or ".trt" every arm is fitted on its own
+# (fit_arm() of the network benchmark, the per-arm fits of the
+# two-treatment STC), and under aux_by = "none" one model with one shape
+# holds an arm pair, the second arm a shift of the linear predictor
+# (fit_pair(), the shared-shape fit). Within one shape, flexsurv's
+# accelerated failure time Weibull is the program's proportional hazards
+# Weibull with eta_PH = -shape * eta_AFT, linear in the covariates and the
+# shift; the log-logistic and the gamma are accelerated failure time
+# models in both, eta the log scale and minus the log rate. So each model
+# stc() fits is the model mlumr() samples for its rows: checked at three
+# parameter values for a single arm and for a pair of arms of different
+# data.
+test_that("each model stc() fits without a shape regression holds one shape", {
+  skip_if_not_installed("flexsurv")
+  withr::local_seed(2026)
+  arm <- function(n, scale) {
+    x <- stats::rnorm(n)
+    t <- stats::rweibull(n, 1.3, scale * exp(-0.3 * x))
+    status <- sample(0:3, n, replace = TRUE, prob = c(0.3, 0.4, 0.1, 0.2))
+    start <- ifelse(status == 3L, 0.5 * t, 0)
+    delay <- ifelse(stats::runif(n) < 0.3,
+                    0.4 * ifelse(status == 3L, start, t), 0)
+    list(obs = data.frame(.time = t, .status = status, .start_time = start,
+                          .delay_time = delay), x = x)
+  }
+  a <- arm(100, 2)
+  b <- arm(80, 3.5)
+  cols <- c(".time", ".start_time", ".delay_time", ".status")
+  cases <- list(
+    one_arm = list(obs = a$obs, X = cbind(x = a$x)),
+    pair = list(obs = rbind(a$obs[cols], b$obs[cols]),
+                X = cbind(second = rep(c(0, 1), c(100, 80)),
+                          x = c(a$x, b$x)))
+  )
+  codes <- c(weibull = 2L, loglogistic = 7L, gamma = 8L)
+  for (d in names(codes)) {
+    dist_fs <- mlumr:::.stc_survival_distribution(d, NULL)$dist_fs
+    model <- mlumr:::.surv_model_parametric(dist_fs)
+    def <- flexsurv::flexsurv.dists[[dist_fs]]
+    nb <- model$n_base
+    for (nm in names(cases)) {
+      cs <- cases[[nm]]
+      fit <- mlumr:::.surv_ml_fit(cs$obs, cs$X, model)
+      expect_equal(drop(fit$to_original %*% fit$par), c(fit$base, fit$beta),
+                   tolerance = 1e-12, info = paste(d, nm))
+      for (k in 1:3) {
+        theta <- fit$par +
+          if (k > 1L) stats::rnorm(length(fit$par), sd = 0.2) else 0
+        orig <- drop(fit$to_original %*% theta)
+        lp <- drop(cs$X %*% orig[nb + seq_len(ncol(cs$X))])
+        p <- stats::setNames(lapply(seq_along(def$pars), function(j) {
+          def$inv.transforms[[j]](orig[j] + if (j == model$lp_base) lp else 0)
+        }), def$pars)
+        s <- .reg_stan_parameters(dist_fs, p)
+        # flexsurv's Weibull is the accelerated failure time one; the
+        # program's "weibull" takes eta = -shape * log(scale).
+        if (d == "weibull") s$eta <- -s$aux * s$eta
+        want <- .reg_program_loglik(
+          cs$obs,
+          function(t) mlumr:::.r_log_surv(codes[[d]], t, s$eta, s$aux, s$aux2),
+          function(t) {
+            mlumr:::.r_log_density(codes[[d]], t, s$eta, s$aux, s$aux2)
+          }
+        )
+        expect_equal(-fit$negloglik(theta), want, tolerance = 1e-8,
+                     info = paste(d, nm, k))
+      }
+    }
+  }
+})
