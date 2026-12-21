@@ -761,9 +761,9 @@ that the subgroups hold.
 
 \strong{Two tables of one cohort.} An arm declared with
 \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is fitted through the joint
-law of its three event margins given its three patient margins, one term
+law of its event margins given its patient margins, one term
 per cohort (\code{log_lik_joint}; one unit of \code{\link[=calculate_loo]{calculate_loo()}} under every
-\code{unit}), its four cells' risks the mean of the inverse link over each
+\code{unit}), its cells' risks the mean of the inverse link over each
 cell's points. Its cohort is not an aggregate row: its population is
 weighted by its patients and reads its reported cohort, the cells at the
 cohort's shares given its patient margins. When the latent correlation of
@@ -778,7 +778,12 @@ the worst of them, \code{\link[=calculate_loo]{calculate_loo()}} mixes their lea
 \code{\link[=calculate_dic]{calculate_dic()}} refuse the pooled fit. Joint arms whose estimated
 correlations differ are refused. A supplied correlation gives one fit,
 and print() and summary() say that its uncertainty is not in the
-posterior. Only the default \code{agd_likelihood} reads a joint arm.
+posterior; so does an arm with a table on a nominal group, whose cells
+are products of the two tables' margins. The sum of a table of more than
+two rows takes time that grows with the square of the cohort's size, and
+\code{mlumr()} warns when it is large, from about 10,000 patients; the number of cross
+tables summed over grows much faster, as a power of the size, but they are
+never listed. Only the default \code{agd_likelihood} reads a joint arm.
 
 \strong{Identifying the relaxed model.} \code{beta_comparator} is informed only by
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}

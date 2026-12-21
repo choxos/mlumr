@@ -64,14 +64,16 @@ centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
 \code{"descriptive"}) and \code{flagged}; and \code{merged}, naming the rows
 integration merged, only when it lost a direction under the identity
 link. An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}
-counts as three rows, the profiles of the patients its three margins
-count (overall and the designated level of each table) under its
-reported cohort's mixture of cells, and never as its four cells; and
-\code{joint} has one row per such arm: \code{cell_rank} of \code{n_par} (the rank of
+counts as one row per free outcome margin, three for two tables of two
+rows and \code{L + 1} for one of two rows and one of \code{L}: the profiles of the
+patients each margin counts (overall, one row of the table of two and
+all rows but one of the other) under its reported cohort's mixture of
+cells, and never as its cells; and
+\code{joint} has one row per such arm: \code{n_margin} and \code{n_cell}, \code{cell_rank} of \code{n_par} (the rank of
 the intercept and covariates over the points of its cells), \code{aliased}
 (covariates that take one value over all of them), and \code{jacobian_rank},
 \code{jacobian_min_sv} and \code{jacobian_max_sv} (the local Jacobian of the
-three expected event margins in the intercept and slopes, at the
+expected event margins in the intercept and slopes, at the
 cohort's event rate and zero slopes, a diagnostic under a nonlinear
 link). Data of the second shape read such an arm the same way and
 return \code{joint} too.
@@ -103,8 +105,8 @@ or \code{NA}).}
 \item{\code{sources}}{One row per slope parameter and study of the groups
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows}, \code{margins} (the outcome summaries of
-those rows: one per row, three for an arm declared with
-\code{subgroup_method = "joint"}) and \code{role} (\code{"within-study"},
+those rows: one per row, and for an arm declared with
+\code{subgroup_method = "joint"} its free outcome margins, three or more) and \code{role} (\code{"within-study"},
 \code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
 \code{"follow-up times"}, \code{"curve shapes"}, \code{"category shapes"}, joined
 by "and" when several apply, or \code{"borrows"}).}
@@ -313,7 +315,7 @@ value over the points of the rows that would inform it is then not
 identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that describes
 the fit; a mirror image (section Slopes with a mirror image) is a finding
 about the declared law and says whether the fit's points share it. The rows
-of a subgroup table, and the three margins of an arm declared with
+of a subgroup table, and the margins of an arm declared with
 \code{subgroup_method = "joint"}, have no declared means of their own: their
 profiles are those of the arm's distribution given each condition, which
 \code{\link[=add_integration]{add_integration()}} builds, so such data are refused until then.

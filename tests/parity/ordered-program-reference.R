@@ -439,6 +439,8 @@ ord_binary_twin <- function(d, cut = 1L) {
   # No joint arms: the binary program's joint fields, empty, as
   # .joint_stan_fields() writes them for data without joint arms.
   out$G <- 0L
+  out$n_cell <- 4L
+  out$n_lev <- array(integer(0))
   out$mu_joint <- array(integer(0))
   out$H <- matrix(integer(0), 0L, 3L)
   out$R <- matrix(integer(0), 0L, 3L)

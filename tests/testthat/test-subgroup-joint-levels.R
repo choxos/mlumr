@@ -79,7 +79,7 @@ test_that("at two levels the law is the law of two binary splits", {
     for (pi in pis) {
       if (pi[[1]] == 0 && h[[2]] + h[[3]] > N) next
       lp <- matrix(log(pi), 2, byrow = TRUE)
-      q2 <- .joint_reported_shares(log(pi), N, h[[2]], h[[3]])$q
+      q2 <- .joint_reported_shares(log(pi), h)$q
       q_lev <- .levels_reported_shares(lp, c(h, N - h[[3]]))
       worst <- max(worst, abs(q2 - as.vector(t(q_lev))))
       for (u in us) {
@@ -97,12 +97,6 @@ test_that("at two levels the law is the law of two binary splits", {
     }
   }
   expect_lt(worst, 1e-12)
-  z1 <- list(level = c(-Inf, 0.3), rest = c(0.3, Inf))
-  z2 <- list(level = c(-Inf, -0.5), rest = c(-0.5, Inf))
-  for (rho in c(-0.7, 0, 0.4, 0.95)) {
-    expect_equal(as.vector(t(.levels_cell_pi(z1, z2, rho)$log_pi)),
-                 unname(.joint_cell_pi(z1, z2, rho)$log_pi), tolerance = 0)
-  }
 })
 
 # A fixture of four levels.
@@ -267,11 +261,6 @@ test_that("the levels of an ordered covariate are bands of its latent score", {
                         0.3)
   expect_equal(colSums(cp$pi), stats::dbinom(0:2, 3, 0.4) +
                  c(0, 0, stats::dbinom(3, 3, 0.4)), tolerance = 1e-10)
-})
-
-test_that("a nominal split is refused with its reason", {
-  expect_error(.levels_refuse_nominal("region", "S1 (A)"),
-               "no latent score.*several log odds ratios")
 })
 
 test_that("two tables of one covariate are one refined table", {

@@ -595,12 +595,11 @@ test_that("a table on an indicator conditions on its level", {
   expect_lte(abs(mean(Xn[zero, , "g2"]) - 0.4 / 0.7), 1 / 64)
 })
 
-test_that("a joint arm ranks a group as a further covariate and refuses it as a table", {
+test_that("a joint arm takes a group as a table and as a further covariate", {
   agd <- .cat_table_agd(c(NA, "x < 0", "x >= 0", "g3 == 0", "g3 == 1"),
                         method = "joint")
-  expect_error(.cat_table_data(agd, g = categorical(g2 = g2_mean,
-                                                    g3 = g3_mean)),
-               "table on `g3`, an indicator of the categorical group `g`")
+  dat <- .cat_table_data(agd, g = categorical(g2 = g2_mean, g3 = g3_mean))
+  expect_identical(unname(dat$joint_cells[[1]]$covs), c("x", "g"))
   # Tables on `x` and on a binary `b`; the group is a further covariate.
   ipd <- .cat_ipd_frame(300)
   ipd$b <- as.integer(sin(1.3 * seq_len(300)) > 0)
@@ -827,7 +826,7 @@ test_that("a table by a group's levels needs the group and its levels", {
     "does not hold the level `g3` of `g`"
   )
   # set_agd(): the group must be listed, its rows name levels, and a level
-  # sits in one row; a joint arm refuses a table on a group.
+  # sits in one row; a joint arm takes a table on a group.
   rows <- .cat_level_rows(.cat_per_level)
   expect_error(
     set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
@@ -844,7 +843,7 @@ test_that("a table by a group's levels needs the group and its levels", {
     n = c(200, 100, 100), r = c(70, 35, 35)
   )), "the level `g2` is in more than one row")
   expect_error(.cat_level_agd(rows, subgroup_method = "joint"),
-               "split of several levels is not available in this release")
+               "takes exactly two complete tables per arm", fixed = TRUE)
   expect_error(set_agd(rows[1, -2], "trt", outcome_n = "n", outcome_r = "r",
                        cov_means = c("x_mean", "g2_mean", "g3_mean"),
                        cov_sds = c("x_sd", NA, NA), subgroup_categorical = "g"),

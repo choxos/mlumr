@@ -245,7 +245,7 @@
 #' the declared distribution when the rows' shares differ from the shares
 #' the declared distribution gives their conditions. An arm declared with
 #' `subgroup_method = "joint"` enters as its reported cohort: the points of
-#' the four cells of its two tables, each cell at its expected share of the
+#' the cells of its two tables, each cell at its expected share of the
 #' cohort given the reported patient margins, from which its masses, means
 #' and covariance all come. The arms of a
 #' randomized study share its population: arms that

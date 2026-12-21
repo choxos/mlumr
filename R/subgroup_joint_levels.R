@@ -29,11 +29,12 @@
 # row major order are the cells 11, 10, 01, 00 of `.joint_log_law()`.
 #
 # This file holds the law (both forms of `Z`, the moments of the first row
-# and the score in the log odds ratios), the reported cohort's mixture, the
-# cell probabilities of a half line of the binary split's latent score
-# against bands of the second split's latent score, the refusal of a nominal
-# second split, and the refined table of two tables of one covariate. It is
-# not yet wired into set_agd(), add_integration() or mlumr().
+# and the score in the log odds ratios), the reported cohort's mixture and
+# the cell probabilities of a half line of the binary split's latent score
+# against bands of the second split's latent score, which
+# R/subgroup_joint.R reads for every joint arm (the law in Stan is in
+# include/joint_law_functions.stan); and the refined table of two tables of
+# one covariate, which nothing reads yet.
 
 # Log scale convolution ---------------------------------------------------------
 
@@ -454,8 +455,8 @@
 #' interval and its cells are empty (`-Inf`, a structural zero). No floor is
 #' applied. At `L = 2`, with the two half lines of a second binary split, it
 #' is `.joint_cell_pi()` in row major order.
-#' @param z1 The binary split's latent intervals: a list with `level` and
-#'   `rest`, each a half line or `NULL`.
+#' @param z1 The binary split's latent intervals: a list of its designated
+#'   level and its rest, each a half line or `NULL`.
 #' @param z2 A list of the L levels' latent intervals (`NULL` for an empty
 #'   level).
 #' @return A list: `log_pi` and `pi` (2 by L), `abs_dev` and `log_dev` (the
@@ -465,10 +466,9 @@
   L <- length(z2)
   log_pi <- matrix(-Inf, 2L, L, dimnames = list(c("level", "rest"), NULL))
   abs_dev <- log_dev <- 0
-  rows <- list(z1$level, z1$rest)
   for (i in 1:2) {
-    if (is.null(rows[[i]])) next
-    side <- .joint_side(rows[[i]])
+    if (is.null(z1[[i]])) next
+    side <- .joint_side(z1[[i]])
     for (j in seq_len(L)) {
       band <- z2[[j]]
       if (is.null(band)) next
@@ -529,30 +529,6 @@
     }
   }
   z
-}
-
-#' Refuse a nominal split of several levels in the joint law
-#'
-#' The cell probabilities of the joint law are rectangle probabilities of
-#' the latent scores of the two split covariates. A nominal covariate has no
-#' order and no latent score: add_integration() draws its indicator columns
-#' as separate binary margins, which do not form one categorical variable,
-#' so its levels are not bands of one score and a single latent correlation
-#' does not fix its association with the binary split. The law itself
-#' depends on the cells only through the `L - 1` log odds ratios of the
-#' binary split against the levels, which a declaration of one correlation
-#' per pair of covariates does not supply.
-#' @noRd
-.levels_refuse_nominal <- function(cov, label) {
-  stop(sprintf(paste0(
-    "Arm %s splits by `%s` in levels that have no order. The joint law ",
-    "(`subgroup_method = \"joint\"`) reads its cells as rectangles of the ",
-    "latent scores of the two split covariates, and a nominal covariate has ",
-    "no latent score: its association with the binary split is several log ",
-    "odds ratios, which the declared latent correlations do not supply. Give ",
-    "the levels of an ordered covariate or cuts of a continuous one, or give ",
-    "`subgroup_method = \"primary\"`."
-  ), label, cov), call. = FALSE)
 }
 
 # Two tables of one covariate: the refined table ----------------------------------

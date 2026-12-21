@@ -117,8 +117,10 @@
 #' the other covariates given the band; a row of a nominal group holds any
 #' set, drawn from the declared probabilities renormalized over the set, the
 #' other covariates as on any row. A table on one indicator is read as the
-#' set of levels it holds. A table on a group cannot be one of the two
-#' tables of a joint arm.
+#' set of levels it holds. A table on a group may be one of the two tables
+#' of a joint arm (`subgroup_method = "joint"`): the rows of an ordered group
+#' are bands of its latent score there too, and those of a nominal group are
+#' read as independent of the other table.
 #'
 #' A declared group is refused under `construction = "legacy"` and
 #' `cor_mapping = "legacy"`, which reproduce release 0.2.2, which had no

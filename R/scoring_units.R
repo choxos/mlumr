@@ -88,9 +88,9 @@
     } else if (survival && f %in% pseudo_fields && flat &&
                  length(v) == n_agd) {
       put(agd_at, v, f, label(f))
-    } else if (f %in% c("H", "R") && G > 0L && identical(dim(v), c(G, 3L)) &&
-                 length(sd$joint_row) == G) {
-      for (j in seq_len(3L)) {
+    } else if (f %in% c("H", "R") && G > 0L && length(dim(v)) == 2L &&
+                 nrow(v) == G && length(sd$joint_row) == G) {
+      for (j in seq_len(ncol(v))) {
         put(n_ipd + as.integer(sd$joint_row), v[, j],
             sprintf("%s[,%d]", f, j), label(f))
       }

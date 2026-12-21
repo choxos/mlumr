@@ -374,7 +374,7 @@
         sum(r & design$is_ipd) +
           length(unique(design$src_agd[which(r & !design$is_ipd) - n_ipd]))
       }, integer(1)),
-      # A joint arm is one row with three margins.
+      # A joint arm is one row with several margins.
       margins = vapply(codes, function(a) sum(use & design$arm == a),
                        integer(1)),
       role = role, stringsAsFactors = FALSE

@@ -195,7 +195,7 @@ test_that("the two mixtures keep the margins they describe", {
   expect_gt(max(abs(q - cells$pi)), 0.01)
   # A subgroup's mixture is its cells renormalized; every point is counted
   # once in each mixture.
-  sub <- .joint_mixture(cells, "reported", table = 2L, level = FALSE)
+  sub <- .joint_mixture(cells, "reported", table = 2L, level = 2L)
   expect_equal(sub$w, rep(q[c("10", "00")] / sum(q[c("10", "00")]) / 256,
                           each = 256), tolerance = 1e-15)
   whole <- .joint_mixture(cells, "reported")

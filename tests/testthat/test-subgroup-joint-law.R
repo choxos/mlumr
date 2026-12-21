@@ -127,10 +127,13 @@ test_that("the law reads the cells of a joint arm's data", {
     x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
     x2 = distr(qbern, prob = x2_mean)
   ))
-  co <- .joint_cohorts(dat)
+  k <- .joint_rows(dat$agd$data)
+  d <- dat$agd$data[k, ]
+  co <- list(N = d$.n, a = d$.joint_a, b = d$.joint_b, R = d$.r,
+             r_a = d$.joint_ra, r_b = d$.joint_rb)
   expect_identical(unlist(co[c("N", "a", "b", "R", "r_a", "r_b")],
                           use.names = FALSE), c(200, 100, 80, 60, 40, 30))
-  cells <- dat$joint_cells[[as.character(co$row)]]
+  cells <- dat$joint_cells[[as.character(k)]]
   # Cell risks of a logistic model at the cells' mean profiles.
   X <- apply(cells$X, c(1, 3), mean)
   u <- stats::plogis(-1 + 0.8 * X[, "x1"] - 0.6 * X[, "x2"])

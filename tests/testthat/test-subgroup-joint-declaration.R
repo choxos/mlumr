@@ -148,11 +148,11 @@ test_that("the joint law takes binary outcomes of binomial rows only", {
   )
 })
 
-test_that("the joint law takes two binary splits of two covariates", {
+test_that("the joint law takes two tables of two covariates, one of two rows", {
   expect_error(.jl_agd(.jl_rows()[1:3, ]), paste0(
     "Arm AgD_Study (B) reports 1 table (`x1`). `subgroup_method = ",
-    "\"joint\"` takes exactly two complete tables per arm, each a binary ",
-    "split; give `subgroup_method = \"primary\"` to fit one table and ",
+    "\"joint\"` takes exactly two complete tables per arm, one of them with ",
+    "two rows; give `subgroup_method = \"primary\"` to fit one table and ",
     "report the others."
   ), fixed = TRUE)
   three <- rbind(.jl_rows(),
@@ -168,18 +168,22 @@ test_that("the joint law takes two binary splits of two covariates", {
             subgroup_method = "joint"),
     "Arm AgD_Study (B) reports 3 tables (`x1`, `x2`, `x3`).", fixed = TRUE
   )
-  levels <- .jl_rows()
-  levels <- rbind(levels[1, ], data.frame(
-    trt = "B", sub = c("x1 < -1", "x1 >= -1 & x1 < 1", "x1 >= 1"),
-    n = c(30, 140, 30), r = c(5, 40, 15), x1_mean = NA, x1_sd = NA,
-    x2_mean = NA
-  ), levels[4:5, ])
-  expect_error(.jl_agd(levels), paste0(
-    "Table `x1` of arm AgD_Study (B) has 3 rows (`x1 < -1`, `x1 >= -1 & ",
-    "x1 < 1`, `x1 >= 1`). `subgroup_method = \"joint\"` takes binary ",
-    "splits, a binary covariate (`x == 0` and `x == 1`) or one cut of a ",
-    "continuous one (`x < c` and `x >= c`); levels beyond two are refused."
-  ), fixed = TRUE)
+  both <- data.frame(
+    trt = "B", tab = rep(c("x1", "x2"), each = 3),
+    sub = c("x1 < -1", "x1 >= -1 & x1 < 1", "x1 >= 1", "x2 < -1",
+            "x2 >= -1 & x2 < 1", "x2 >= 1"),
+    n = 100, r = 30, x1_mean = 0, x1_sd = 1, x2_mean = 0, x2_sd = 1
+  )
+  expect_error(
+    set_agd(both, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x1_mean", "x2_mean"),
+            cov_sds = c("x1_sd", "x2_sd"), subgroup = "sub",
+            subgroup_method = "joint"),
+    paste0("Tables `x1` and `x2` of arm AgD_Study (B) have 3 and 3 rows. ",
+           "`subgroup_method = \"joint\"` takes one table of two rows ",
+           "against one of two or more; two tables of more than two rows ",
+           "each are refused."), fixed = TRUE
+  )
   same <- .jl_rows()
   same$tab <- c(NA, "a", "a", "b", "b")
   same$sub[4:5] <- c("x1 < 1", "x1 >= 1")

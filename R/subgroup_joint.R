@@ -1,20 +1,22 @@
 # The joint law of two subgroup tables of one cohort ---------------------------
 #
 # Declared with set_agd(subgroup_method = "joint"): an arm of binary rows
-# that reports its events overall and by two complete binary splits of its
-# patients. The four cells of the two splits are never reported; given the
-# reported patient margins `h = (N, a, b)`, the event margins
-# `r = (R, r_a, r_b)` have the law
+# that reports its events overall and by two complete splits of its patients,
+# one of two levels and one of L levels (L = 2 for two binary splits). The
+# 2 L cells of the two splits are never reported; given the reported patient
+# margins `h = (N, a, b)`, the event margins `r = (R, r_a, r_b)` have the law
 #
 #   P(r | h) = Z(pi * u, r) Z(pi * (1 - u), h - r) / Z(pi, h),
 #
-# with cell probabilities `pi` and cell risks `u` in the order 11, 10, 01,
-# 00 (first table, second table; 1 the designated level), and
-# `Z(w, (t, a, b)) = sum_j prod_c w_c^x_c / x_c!` over the counts
-# `x = (j, a - j, b - j, t - a - b + j)` with those margins. Each `Z` is one
-# sum over `j`. The multinomial coefficient `t!` of each `Z` is left out:
-# with it the law carries the factor `N! / (R! (N - R)!)`, which the
-# reported margins fix.
+# with cell probabilities `pi` and cell risks `u`. Cells are listed by row:
+# those of the designated level of the first split over the L levels of the
+# second, then those of its rest (at L = 2 the order 11, 10, 01, 00, 1 the
+# designated level). At L = 2 `Z(w, (t, a, b)) = sum_j prod_c w_c^x_c / x_c!`
+# over the counts `x = (j, a - j, b - j, t - a - b + j)` with those margins,
+# one sum over `j`; with more levels it is a sum over the 2 by L tables of
+# counts (R/subgroup_joint_levels.R). The multinomial coefficient `t!` of
+# each `Z` is left out: with it the law carries the factor
+# `N! / (R! (N - R)!)`, which the reported margins fix.
 #
 # This file holds the declaration's checks, the cohort record, the cell
 # probabilities, the cells' points by equal-weight conditional inversion,
@@ -49,11 +51,11 @@
   invisible(TRUE)
 }
 
-#' The tables of a joint arm: two binary splits of two covariates
+#' The tables of a joint arm: a split of two levels and one of two or more
 #'
-#' Each table is complete (set_agd() has checked its partition). A binary
-#' split is a table of two rows: the two levels of a binary covariate, or a
-#' cut of another covariate and its complement.
+#' Each table is complete (set_agd() has checked its partition). Its rows are
+#' the levels of a binary covariate, bands of another covariate, or the
+#' levels of a categorical group.
 #' @noRd
 .check_joint_tables <- function(tables, in_table, tab, iv, cond, label) {
   rows_of <- function(t) in_table[tab[in_table] == t]
@@ -61,24 +63,30 @@
   if (length(tables) != 2L) {
     stop(sprintf(paste0(
       "Arm %s reports %d table%s (%s). `subgroup_method = \"joint\"` takes ",
-      "exactly two complete tables per arm, each a binary split; give ",
+      "exactly two complete tables per arm, one of them with two rows; give ",
       "`subgroup_method = \"primary\"` to fit one table and report the ",
       "others."
     ), label, length(tables), if (length(tables) == 1L) "" else "s",
     listed), call. = FALSE)
   }
-  for (t in tables) {
-    tr <- rows_of(t)
-    if (length(tr) != 2L) {
-      stop(sprintf(paste0(
-        "Table `%s` of arm %s has %d rows (%s). `subgroup_method = ",
-        "\"joint\"` takes binary splits, a binary covariate (`x == 0` and ",
-        "`x == 1`) or one cut of a continuous one (`x < c` and `x >= c`); ",
-        "levels beyond two are refused. Give `subgroup_method = ",
-        "\"primary\"` to fit one table and report the others."
-      ), t, label, length(tr), paste0("`", cond[tr], "`", collapse = ", ")),
-      call. = FALSE)
-    }
+  size <- vapply(tables, function(t) length(rows_of(t)), integer(1))
+  if (any(size < 2L)) {
+    t <- tables[[which(size < 2L)[[1L]]]]
+    stop(sprintf(paste0(
+      "Table `%s` of arm %s has one row (`%s`), which splits nothing. ",
+      "`subgroup_method = \"joint\"` takes two tables of two rows or more."
+    ), t, label, cond[rows_of(t)]), call. = FALSE)
+  }
+  if (all(size > 2L)) {
+    stop(sprintf(paste0(
+      "Tables `%s` and `%s` of arm %s have %d and %d rows. ",
+      "`subgroup_method = \"joint\"` takes one table of two rows against one ",
+      "of two or more; two tables of more than two rows each are refused. ",
+      "Add up the rows of one of them into two (their patients and events ",
+      "add), or give `subgroup_method = \"primary\"` to fit one table and ",
+      "report the others."
+    ), tables[[1L]], tables[[2L]], label, size[[1L]], size[[2L]]),
+    call. = FALSE)
   }
   covs <- vapply(tables, function(t) iv[[rows_of(t)[[1L]]]]$cov, "")
   if (covs[[1L]] == covs[[2L]]) {
@@ -125,13 +133,20 @@
 
 #' The cohort record of a joint arm
 #'
-#' The two tables in the order of their covariates in the model, so that the
-#' order the tables are given in does not matter; in each, the designated
-#' level is the row above the other (`x == 1`, or `x > c` and `x >= c`).
-#' `a` and `b` are the patients of the designated levels, `r_a` and `r_b`
-#' their events.
+#' The first table is the one of two rows; when both have two, they stand in
+#' the order of their covariates in the model, a categorical group after
+#' them, so that the order the tables are given in does not matter. The
+#' designated level of the first table is the row above the other (`x == 1`,
+#' or `x > c` and `x >= c`). The levels of the second are listed from the
+#' second lowest up, with the lowest as the rest, so that a table of two rows
+#' gives its upper row and its lower one. The rows of a categorical group
+#' have no order here and are sorted by the text of their conditions.
+#' `a` and `b` are the patients of the designated level and of the listed
+#' levels, `r_a` and `r_b` their events.
 #' @return A one-row data frame: `carrier` (the row that carries the record
-#'   into the aggregate data), `N`, `R`, and the `.joint_*` fields.
+#'   into the aggregate data), `N`, `R`, and the `.joint_*` fields, of which
+#'   `.joint_level2`, `.joint_b` and `.joint_rb` are lists holding one entry
+#'   per listed level of the second table.
 #' @noRd
 .joint_cohort_record <- function(rows, overall, in_table, tab, iv, cond, n,
                                  r, cov_names) {
@@ -139,21 +154,27 @@
   covs <- vapply(tables, function(t) {
     iv[[in_table[tab[in_table] == t][[1L]]]]$cov
   }, "")
-  tables <- tables[order(match(covs, cov_names))]
+  size <- vapply(tables, function(t) sum(tab[in_table] == t), integer(1))
+  tables <- tables[order(size, match(covs, cov_names), covs)]
   split <- lapply(tables, function(t) {
     tr <- in_table[tab[in_table] == t]
-    tr[.subgroup_order(iv[tr])]
+    if (isTRUE(iv[[tr[[1L]]]]$categorical)) {
+      tr[order(cond[tr], method = "radix")]
+    } else {
+      tr[.subgroup_order(iv[tr])]
+    }
   })
   any_table <- split[[1L]]
+  one <- split[[1L]]
+  two <- split[[2L]]
   data.frame(
     carrier = rows[[1L]], N = sum(n[any_table]), R = sum(r[any_table]),
     .joint_table1 = tables[[1L]], .joint_table2 = tables[[2L]],
-    .joint_level1 = cond[[split[[1L]][[2L]]]],
-    .joint_rest1 = cond[[split[[1L]][[1L]]]],
-    .joint_level2 = cond[[split[[2L]][[2L]]]],
-    .joint_rest2 = cond[[split[[2L]][[1L]]]],
-    .joint_a = n[[split[[1L]][[2L]]]], .joint_b = n[[split[[2L]][[2L]]]],
-    .joint_ra = r[[split[[1L]][[2L]]]], .joint_rb = r[[split[[2L]][[2L]]]],
+    .joint_level1 = cond[[one[[2L]]]], .joint_rest1 = cond[[one[[1L]]]],
+    .joint_level2 = I(list(cond[two[-1L]])),
+    .joint_rest2 = cond[[two[[1L]]]],
+    .joint_a = n[[one[[2L]]]], .joint_b = I(list(n[two[-1L]])),
+    .joint_ra = r[[one[[2L]]]], .joint_rb = I(list(r[two[-1L]])),
     stringsAsFactors = FALSE
   )
 }
@@ -162,7 +183,9 @@
 #'
 #' The carrier row becomes the arm's one aggregate row: its patients and
 #' events are the cohort's, it has no condition, and it is marked
-#' `.subgroup_method = "joint"`.
+#' `.subgroup_method = "joint"`. The fields with one entry per level of the
+#' second table are plain columns when every table has two rows, and lists
+#' otherwise.
 #' @param agd_data The aggregate rows kept (`keep`).
 #' @param cohorts `cohorts` of `.subgroup_declare()`.
 #' @param kept The input positions of `agd_data`'s rows.
@@ -175,8 +198,16 @@
   agd_data[[".subgroup"]][at] <- NA_character_
   agd_data[[".n"]][at] <- cohorts$N
   agd_data[[".r"]][at] <- cohorts$R
+  from <- match(seq_len(nrow(agd_data)), at)
   for (f in grep("^[.]joint_", names(cohorts), value = TRUE)) {
-    agd_data[[f]] <- cohorts[[f]][match(seq_len(nrow(agd_data)), at)]
+    v <- cohorts[[f]]
+    agd_data[[f]] <- if (!is.list(v)) {
+      v[from]
+    } else if (all(lengths(v) == 1L)) {
+      unlist(v)[from]
+    } else {
+      lapply(from, function(i) if (is.na(i)) NA else v[[i]])
+    }
   }
   agd_data
 }
@@ -189,29 +220,6 @@
 .joint_rows <- function(agd) {
   m <- agd[[".subgroup_method"]]
   if (is.null(m)) integer(0) else which(m %in% "joint")
-}
-
-#' The cohort records of joint arms, one row each
-#' @param data An `mlumr_data` object.
-#' @return A data frame: `row` (the aggregate row), `study`, `trt`, `arm`
-#'   (the arm of data of the second shape, `NA` otherwise), `source`,
-#'   `N`, `a`, `b`, `R`, `r_a`, `r_b`, `table1`, `table2`, `level1`,
-#'   `rest1`, `level2`, `rest2`.
-#' @noRd
-.joint_cohorts <- function(data) {
-  agd <- data$agd$data
-  k <- .joint_rows(agd)
-  col <- function(x) if (is.null(agd[[x]])) rep(NA, length(k)) else agd[[x]][k]
-  data.frame(
-    row = k, study = as.character(agd[[".study"]][k]),
-    trt = as.character(agd[[".trt"]][k]), arm = col(".arm"),
-    source = col(".source"), N = agd[[".n"]][k], a = agd[[".joint_a"]][k],
-    b = agd[[".joint_b"]][k], R = agd[[".r"]][k], r_a = agd[[".joint_ra"]][k],
-    r_b = agd[[".joint_rb"]][k], table1 = agd[[".joint_table1"]][k],
-    table2 = agd[[".joint_table2"]][k], level1 = agd[[".joint_level1"]][k],
-    rest1 = agd[[".joint_rest1"]][k], level2 = agd[[".joint_level2"]][k],
-    rest2 = agd[[".joint_rest2"]][k], stringsAsFactors = FALSE
-  )
 }
 
 #' Refuse a joint arm under a likelihood other than the binomial
@@ -279,6 +287,9 @@
   }, cells %||% list())
   if (!length(hit)) return(line)
   cl <- hit[[1L]]
+  if (identical(cl$cor_source, "independent")) {
+    return(sprintf("%s; %s", line, .joint_independence_text(cl)))
+  }
   paste0(line, sprintf(
     "; latent correlation of `%s` and `%s` %s, %s%s",
     cl$covs[[1L]], cl$covs[[2L]], format(signif(cl$rho, 4L)),
@@ -295,6 +306,14 @@
               format(signif(cl$rho_se, 2L)))
     }
   ))
+}
+
+#' What a nominal split assumes about the other table
+#' @noRd
+.joint_independence_text <- function(cl) {
+  sprintf(paste0("`%s` and `%s` independent (`categorical(ordered = FALSE)`), ",
+                 "every odds ratio between the two tables fixed at 1"),
+          cl$covs[[1L]], cl$covs[[2L]])
 }
 
 # Cell probabilities ------------------------------------------------------------
@@ -399,57 +418,44 @@
        call. = FALSE)
 }
 
-#' The cell probabilities of two binary splits
+#' The cells of a joint arm, in their one order
 #'
-#' The bivariate normal probability of each cell's rectangle (here an
-#' orthant, each split being two half lines) at the latent correlation `rho`,
-#' on the log scale, by `.log_orthant()`. Two further evaluations check it:
-#' the same integral over the other score agrees on the log scale within
-#' `1e-9` (relative to the logarithm when it is below -1), which holds
-#' small cells to their relative accuracy; and the
-#' angular covariance kernel `Phi2(h, k; r) = Phi(h) Phi(k) + H(h, k; r)`
-#' (`.bvn_cov_kernel()`) agrees within `1e-10` in absolute terms. A row the
-#' distribution gives no probability has no interval and its cells are
-#' empty (`-Inf`). No floor is applied.
-#' @param z1,z2 Lists of the two rows' latent intervals of each table:
-#'   `level` (the designated row) and `rest`; `NULL` for an empty row.
-#' @return A list: `log_pi` (cells 11, 10, 01, 00), `pi`, `abs_dev` and
+#' Cell `c` of the `2 L` stands in row `row[c]` of the first table (1 its
+#' designated level, 2 its rest) and in level `col[c]` of the second, by row.
+#' @return A list: `row`, `col` and `name`, `"11"`, ..., `"10"`, `"01"`, ...,
+#'   `"00"`: 1 or 0 for the first table, the level's position for the second,
+#'   0 its last.
+#' @noRd
+.joint_cell_index <- function(L) {
+  row <- rep(1:2, each = L)
+  col <- rep(seq_len(L), 2L)
+  list(row = row, col = col, name = paste0(2L - row, col %% L))
+}
+
+#' The cell probabilities of a joint arm
+#'
+#' Two latent splits: the bivariate normal rectangles of
+#' `.levels_cell_pi()` at the latent correlation `rho`. A nominal split,
+#' whose group is declared independent of the other covariates, has product
+#' cells: the probability of the first table's row times that of the second
+#' table's.
+#' @param z1,z2 Lists of the rows' latent intervals of each table, `NULL`
+#'   for an empty row; read when neither split is nominal.
+#' @param log_p1,log_p2 The log probabilities of each table's rows, given
+#'   when a split is nominal.
+#' @return A list: `log_pi` (`.joint_cell_index()`), `pi`, `abs_dev` and
 #'   `log_dev` (the largest disagreements of the checks).
 #' @noRd
-.joint_cell_pi <- function(z1, z2, rho) {
-  cells <- list(c("level", "level"), c("level", "rest"), c("rest", "level"),
-                c("rest", "rest"))
-  log_pi <- numeric(4L)
-  abs_dev <- log_dev <- 0
-  for (c in seq_along(cells)) {
-    i1 <- z1[[cells[[c]][[1L]]]]
-    i2 <- z2[[cells[[c]][[2L]]]]
-    if (is.null(i1) || is.null(i2)) {
-      log_pi[[c]] <- -Inf
-      next
-    }
-    s1 <- .joint_side(i1)
-    s2 <- .joint_side(i2)
-    h <- s1[["at"]]
-    k <- s2[["at"]]
-    r <- s1[["sign"]] * s2[["sign"]] * rho
-    a <- .log_orthant(h, k, r)
-    b <- .log_orthant(k, h, r)
-    kern <- stats::pnorm(h) * stats::pnorm(k) +
-      .bvn_cov_kernel(h, k, r)[["value"]]
-    if (is.finite(a)) log_dev <- max(log_dev, abs(a - b) / max(1, abs(a)))
-    abs_dev <- max(abs_dev, abs(exp(a) - kern))
-    log_pi[[c]] <- a
+.joint_cell_pi <- function(z1, z2, rho, log_p1 = NULL, log_p2 = NULL) {
+  out <- if (is.null(log_p1)) {
+    .levels_cell_pi(z1, z2, rho)
+  } else {
+    list(log_pi = outer(log_p1, log_p2, `+`), abs_dev = 0, log_dev = 0)
   }
-  if (log_dev > 1e-9 || abs_dev > 1e-10) {
-    stop(sprintf(paste0("Internal error: the cell probabilities disagree ",
-                        "between evaluations (%.3g on the log scale, %.3g ",
-                        "in absolute terms)."), log_dev, abs_dev),
-         call. = FALSE)
-  }
-  names(log_pi) <- c("11", "10", "01", "00")
-  list(log_pi = log_pi, pi = exp(log_pi), abs_dev = abs_dev,
-       log_dev = log_dev)
+  log_pi <- as.vector(t(out$log_pi))
+  names(log_pi) <- .joint_cell_index(ncol(out$log_pi))$name
+  list(log_pi = log_pi, pi = exp(log_pi), abs_dev = out$abs_dev,
+       log_dev = out$log_dev)
 }
 
 # Cells by equal-weight conditional inversion -----------------------------------
@@ -619,7 +625,7 @@
             bisections = sum(bisected), segments = length(nodes) - 1L)
 }
 
-#' The points of the four cells of a joint arm
+#' The points of the cells of a joint arm
 #'
 #' One grid per arm and integration specification, from the Sobol block of
 #' the construction (`.sobol_block()`, `n_int` by the number of
@@ -638,10 +644,11 @@
 #' covariates and both are binary, the cells are the four profiles and
 #' nothing is integrated. Scores are kept within `[-37, 8.2]`, where the
 #' margins' quantile functions are evaluated.
-#' @param z1,z2 The latent intervals of each table's rows (`level`, `rest`).
+#' @param z1,z2 The latent intervals of each table's rows, in the order of
+#'   `.joint_cell_index()`: the first table's are half lines.
 #' @param log_pi The cells' log probabilities, an empty cell `-Inf`.
 #' @param construction `"ranked"` or `"legacy"`.
-#' @return A list: `X` (`[4, n_int, n_cov]`, `NA` in an empty cell) and
+#' @return A list: `X` (`[2 L, n_int, n_cov]`, `NA` in an empty cell) and
 #'   `inversion` (the largest residual, the bisections, the segments and the
 #'   scores kept within the limits).
 #' @noRd
@@ -649,15 +656,14 @@
                                n_int, copula_cor, levels = NULL,
                                construction = "legacy") {
   n_cov <- length(cov_names)
-  X <- array(NA_real_, c(4L, n_int, n_cov),
+  X <- array(NA_real_, c(length(log_pi), n_int, n_cov),
              dimnames = list(names(log_pi), NULL, cov_names))
-  cells <- list(c("level", "level"), c("level", "rest"), c("rest", "level"),
-                c("rest", "rest"))
+  at <- .joint_cell_index(length(z2))
   info <- list(max_residual = 0, bisections = 0L, segments = 0L, kept = 0L)
   if (!is.null(levels)) {
     for (c in which(is.finite(log_pi))) {
-      X[c, , j[[1L]]] <- levels[[1L]][[cells[[c]][[1L]]]]
-      X[c, , j[[2L]]] <- levels[[2L]][[cells[[c]][[2L]]]]
+      X[c, , j[[1L]]] <- levels[[1L]][[at$row[[c]]]]
+      X[c, , j[[2L]]] <- levels[[2L]][[at$col[[c]]]]
     }
     return(list(X = X, inversion = info))
   }
@@ -676,8 +682,8 @@
     structure(pmin(pmax(z, lo), hi), kept = sum(z < lo | z > hi))
   }
   for (c in which(is.finite(log_pi))) {
-    i1 <- z1[[cells[[c]][[1L]]]]
-    i2 <- z2[[cells[[c]][[2L]]]]
+    i1 <- z1[[at$row[[c]]]]
+    i2 <- z2[[at$col[[c]]]]
     first <- .joint_first_scores(s[, jc[[1L]]], i1, i2, rho)
     info$max_residual <- max(info$max_residual, attr(first, "max_residual"))
     info$bisections <- info$bisections + attr(first, "bisections")
@@ -764,7 +770,7 @@
 #'   `"node"` for a node of the pooling over an estimated correlation,
 #'   `.joint_node_data()`), `node` (that node, `NULL` otherwise),
 #'   `scenario` (that scenario's name, `NULL` otherwise), the
-#'   latent intervals `z` (`level` and `rest` of each table), `log_pi`,
+#'   latent intervals `z` (one per row of each table), `log_pi`,
 #'   `pi`, `pi_check`, `q` and `jbar` (`.joint_reported_shares()`), `X`,
 #'   `n_int`, `profiles` and `inversion`; `.attach_joint_cells()` adds
 #'   `rho_se` for an estimated correlation.
@@ -774,9 +780,39 @@
   label <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
   # A declared categorical group is one dimension of the cells, its level
   # code (`cov_names` holds the dimensions, `covariates` the model's
-  # covariates): as a further covariate it is ranked to its law in the cell
-  # and expanded to its indicators; as a table covariate it is refused.
+  # covariates), expanded to its indicators once the points are drawn. The
+  # rows of a table on an ordered group are bands of its latent score; those
+  # of a table on a nominal group are sets of its levels.
   groups <- .spec_groups(st)
+  row <- as.list(agd[k, , drop = FALSE])
+  conds <- list(c(agd[[".joint_level1"]][[k]], agd[[".joint_rest1"]][[k]]),
+                c(agd[[".joint_level2"]][[k]], agd[[".joint_rest2"]][[k]]))
+  ivs <- lapply(conds, function(x) {
+    lapply(x, function(text) {
+      .categorical_condition(.subgroup_interval(text), groups, sprintf(
+        "Arm %s, declared `subgroup_method = \"joint\"`: `%s`", label, text
+      ))
+    })
+  })
+  covs <- vapply(ivs, function(x) x[[1L]]$cov, "")
+  if (covs[[1L]] == covs[[2L]]) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and both of its ",
+      "tables split the categorical group `%s`. The joint law takes two ",
+      "tables of two covariates; give `subgroup_method = \"primary\"`."
+    ), label, covs[[1L]]), call. = FALSE)
+  }
+  arm <- list(row = k, study = as.character(agd[[".study"]][[k]]),
+              trt = as.character(agd[[".trt"]][[k]]),
+              arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else
+                NA_integer_,
+              covs = covs, j = match(covs, covariates))
+  h <- c(agd[[".n"]][[k]], agd[[".joint_a"]][[k]], agd[[".joint_b"]][[k]])
+  if (any(covs %in% .nominal_groups(groups))) {
+    return(c(arm, .joint_nominal_cells(ivs, conds, covs, st, row, cov_names,
+                                       n_int, construction, groups,
+                                       covariates, h, label)))
+  }
   why <- if (!identical(st$cor_mapping, "exact")) {
     sprintf("its study %s was integrated with `cor_mapping = \"legacy\"`",
             st$study)
@@ -813,22 +849,6 @@
   } else {
     "estimated"
   }
-  row <- as.list(agd[k, , drop = FALSE])
-  conds <- list(c(agd[[".joint_level1"]][[k]], agd[[".joint_rest1"]][[k]]),
-                c(agd[[".joint_level2"]][[k]], agd[[".joint_rest2"]][[k]]))
-  ivs <- lapply(conds, function(x) lapply(x, .subgroup_interval))
-  covs <- vapply(ivs, function(x) x[[1L]]$cov, "")
-  for (g in groups) {
-    hit <- intersect(covs, g$indicators)
-    if (length(hit)) {
-      stop(sprintf(paste0(
-        "Arm %s is declared `subgroup_method = \"joint\"` with a table on ",
-        "`%s`, an indicator of the categorical group `%s`. The joint law of a ",
-        "binary split against a split of several levels is not available; ",
-        "give `subgroup_method = \"primary\"`."
-      ), label, hit[[1L]], g$name), call. = FALSE)
-    }
-  }
   j <- match(covs, cov_names)
   rho <- st$copula_cor[j[[1L]], j[[2L]]]
   if (abs(rho) >= 1) {
@@ -841,8 +861,7 @@
   }
   z <- lapply(seq_along(ivs), function(t) {
     d <- st$ds[[covs[[t]]]]
-    list(level = .subgroup_latent_z(ivs[[t]][[1L]], d, row),
-         rest = .subgroup_latent_z(ivs[[t]][[2L]], d, row))
+    lapply(ivs[[t]], .subgroup_latent_z, d = d, row = row)
   })
   pi <- .joint_cell_pi(z[[1L]], z[[2L]], rho)
   binary <- vapply(seq_along(covs), function(t) {
@@ -853,26 +872,102 @@
       ivs[[t]][[2L]]$equality
   }, logical(1))
   levels <- if (length(cov_names) == 2L && all(binary)) {
-    lapply(ivs, function(x) list(level = x[[1L]]$lo, rest = x[[2L]]$lo))
+    lapply(ivs, function(x) list(x[[1L]]$lo, x[[2L]]$lo))
   }
   pts <- .joint_cell_points(z[[1L]], z[[2L]], pi$log_pi, rho, j, st$ds, row,
                             cov_names, n_int, st$copula_cor, levels,
                             construction)
-  pts$X <- .expand_points(pts$X, groups, covariates)
   .check_joint_points(pts$X, ivs, label)
-  shares <- .joint_reported_shares(pi$log_pi, agd[[".n"]][[k]],
-                                   agd[[".joint_a"]][[k]],
-                                   agd[[".joint_b"]][[k]])
-  list(row = k, study = as.character(agd[[".study"]][[k]]),
-       trt = as.character(agd[[".trt"]][[k]]),
-       arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else NA_integer_,
-       covs = covs, j = match(covs, covariates), rho = rho,
-       cor_source = origin,
-       scenario = st$scenario, node = st$joint_node, z = z,
-       log_pi = pi$log_pi, pi = pi$pi,
-       pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
-       q = shares$q, jbar = shares$jbar, X = pts$X, n_int = n_int,
-       profiles = !is.null(levels), inversion = pts$inversion)
+  shares <- .joint_reported_shares(pi$log_pi, h)
+  c(arm, list(
+    rho = rho, cor_source = origin, scenario = st$scenario,
+    node = st$joint_node, z = z, log_pi = pi$log_pi, pi = pi$pi,
+    pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
+    q = shares$q, jbar = shares$jbar,
+    X = .expand_points(pts$X, groups, covariates), n_int = n_int,
+    profiles = !is.null(levels), inversion = pts$inversion
+  ))
+}
+
+#' The cells of a joint arm with a nominal split
+#'
+#' A group declared `categorical(ordered = FALSE)` is independent of the
+#' other covariates, so its split has no latent score and no latent
+#' correlation with the other split: every odds ratio between the two tables
+#' is one. A cell's probability is the product of its two rows'
+#' (`.joint_cell_pi()`), and its points are those of the other table's row
+#' (`.subgroup_row_uniforms()`), the same in every level of the nominal
+#' table, with the nominal group's level drawn from its declared masses
+#' over the row's set of levels (`.nominal_set_uniforms()`). When both
+#' splits are nominal the points of the other covariates are those of an
+#' ordinary row.
+#' @param ivs,conds The conditions of each table's rows, parsed and as text.
+#' @return The fields of `.joint_cells()` after the arm's own; `rho` is
+#'   `NA` and `cor_source` `"independent"`; `z` is `NULL` at a nominal
+#'   table, whose rows' sets of level codes are in `codes`.
+#' @noRd
+.joint_nominal_cells <- function(ivs, conds, covs, st, row, cov_names, n_int,
+                                 construction, groups, covariates, h, label) {
+  nominal <- covs %in% .nominal_groups(groups)
+  masses <- lapply(covs, function(v) {
+    if (!isTRUE(groups[[v]]$ordered) && !is.null(groups[[v]])) {
+      d <- st$ds[[v]]
+      .categorical_masses(eval_distr_arg(d$args$prob, row, d$envir),
+                          groups[[v]]$reference)
+    }
+  })
+  z <- lapply(1:2, function(t) {
+    if (nominal[[t]]) return(NULL)
+    lapply(ivs[[t]], .subgroup_latent_z, d = st$ds[[covs[[t]]]], row = row)
+  })
+  codes <- lapply(1:2, function(t) {
+    if (nominal[[t]]) lapply(ivs[[t]], `[[`, "codes")
+  })
+  log_p <- lapply(1:2, function(t) {
+    if (nominal[[t]]) {
+      return(vapply(codes[[t]], function(s) log(sum(masses[[t]][s + 1L])), 0))
+    }
+    vapply(z[[t]], function(i) {
+      if (is.null(i)) -Inf else .log_norm_interval(i[[1L]], i[[2L]])
+    }, 0)
+  })
+  pi <- .joint_cell_pi(log_p1 = log_p[[1L]], log_p2 = log_p[[2L]])
+  at <- .joint_cell_index(length(ivs[[2L]]))
+  # The uniforms of the points of each row of the latent split; one ordinary
+  # set when both splits are nominal.
+  latent <- which(!nominal)
+  base <- if (length(latent)) {
+    lapply(seq_along(ivs[[latent]]), function(i) {
+      if (log_p[[latent]][[i]] == -Inf) return(NULL)
+      .subgroup_row_uniforms(conds[[latent]][[i]], row, st$ds, cov_names,
+                             n_int, st$copula_cor,
+                             sprintf("Arm %s", label), construction, groups)
+    })
+  } else {
+    list(.generate_copula_uniforms(n_int, length(cov_names), st$copula_cor,
+                                   cov_names, construction))
+  }
+  X <- array(NA_real_, c(length(at$row), n_int, length(cov_names)),
+             dimnames = list(at$name, NULL, cov_names))
+  for (c in which(is.finite(pi$log_pi))) {
+    in_row <- c(at$row[[c]], at$col[[c]])
+    u <- base[[if (length(latent)) in_row[[latent]] else 1L]]
+    for (t in which(nominal)) {
+      v <- match(covs[[t]], cov_names)
+      u[, v] <- .nominal_set_uniforms(u[, v], masses[[t]],
+                                      codes[[t]][[in_row[[t]]]], label)
+    }
+    for (v in seq_along(cov_names)) {
+      X[c, , v] <- eval_distr(st$ds[[cov_names[[v]]]], as.vector(u[, v]), row)
+    }
+  }
+  .check_joint_points(X, ivs, label)
+  shares <- .joint_reported_shares(pi$log_pi, h)
+  list(rho = NA_real_, cor_source = "independent", scenario = NULL,
+       node = NULL, z = z, codes = codes, log_pi = pi$log_pi, pi = pi$pi,
+       pi_check = c(abs_dev = 0, log_dev = 0), q = shares$q,
+       jbar = shares$jbar, X = .expand_points(X, groups, covariates),
+       n_int = n_int, profiles = FALSE, inversion = NULL)
 }
 
 #' Every point of a cell meets the conditions of its two rows
@@ -880,12 +975,14 @@
 #' By construction; a failure is an internal error.
 #' @noRd
 .check_joint_points <- function(X, ivs, label) {
-  pick <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))
-  for (c in seq_len(4L)) {
-    if (all(is.na(X[c, , ]))) next
+  at <- .joint_cell_index(length(ivs[[2L]]))
+  for (c in which(!is.na(X[, 1L, 1L]))) {
     for (t in 1:2) {
-      iv <- ivs[[t]][[pick[[c]][[t]]]]
-      if (!all(.subgroup_in_interval(X[c, , iv$cov], iv))) {
+      iv <- ivs[[t]][[if (t == 1L) at$row[[c]] else at$col[[c]]]]
+      x <- X[c, , iv$cov]
+      ok <- if (isTRUE(iv$nominal)) x %in% iv$codes else
+        .subgroup_in_interval(x, iv)
+      if (!all(ok)) {
         stop(sprintf(paste0("Internal error: points of cell %s of arm %s ",
                             "break the condition on `%s`."),
                      dimnames(X)[[1L]][[c]], label, iv$cov), call. = FALSE)
@@ -985,8 +1082,14 @@
 #' @noRd
 .joint_latent_se <- function(data, st, covs, row) {
   scale <- st$cor_adjust %||% "spearman"
-  sources <- .ipd_cor_sources(data$ipd$data, data$covariates,
-                              .is_network_data(data))
+  # The dimensions the correlation was estimated over: each ordered group by
+  # its level code, the nominal groups set aside.
+  groups <- .spec_groups(st)
+  sources <- .ipd_cor_sources(
+    .categorical_ipd(data$ipd$data, groups),
+    setdiff(.spec_draw_names(st, data$covariates), .nominal_groups(groups)),
+    .is_network_data(data)
+  )
   types <- vapply(covs, function(cv) {
     unname(do.call(get_distribution_type,
                    c(stats::setNames(list(st$ds[[cv]]), cv),
@@ -1122,16 +1225,31 @@
 #' The reported cohort's shares of the cells
 #'
 #' `q = E_pi(X | h) / N`: the expected cell counts of a cohort of `N`
-#' patients with `a` and `b` in the designated levels, under the cell
-#' probabilities, from the normalized summands of `Z(pi, h)`:
-#' `q = (jbar, a - jbar, b - jbar, N - a - b + jbar) / N`. It reproduces
-#' both patient margins and does not read the outcomes.
+#' patients with `a` in the designated level of the first table and `b` in
+#' the listed levels of the second, under the cell probabilities, from the
+#' normalized summands of `Z(pi, h)`. For two tables of two rows
+#' `q = (jbar, a - jbar, b - jbar, N - a - b + jbar) / N`; with more levels
+#' `.levels_reported_shares()`. It reproduces every patient margin and does
+#' not read the outcomes.
+#' @param h The patient margins `(N, a, b)`.
+#' @return A list: `q` and `jbar`, the expected counts of the designated row
+#'   of the first table over the listed levels of the second.
 #' @noRd
-.joint_reported_shares <- function(log_pi, N, a, b) {
-  z <- .joint_log_z(log_pi, N, a, b, moment = TRUE)
-  jbar <- z[["mean_j"]]
-  q <- c(jbar, a - jbar, b - jbar, N - a - b + jbar) / N
-  names(q) <- c("11", "10", "01", "00")
+.joint_reported_shares <- function(log_pi, h) {
+  N <- h[[1L]]
+  a <- h[[2L]]
+  b <- h[-(1:2)]
+  L <- length(b) + 1L
+  if (L == 2L) {
+    jbar <- .joint_log_z(log_pi, N, a, b, moment = TRUE)[["mean_j"]]
+    q <- c(jbar, a - jbar, b - jbar, N - a - b + jbar) / N
+  } else {
+    q <- as.vector(t(.levels_reported_shares(
+      matrix(log_pi, 2L, L, byrow = TRUE), c(h, N - sum(b))
+    )))
+    jbar <- q[seq_len(L - 1L)] * N
+  }
+  names(q) <- .joint_cell_index(L)$name
   list(q = q, jbar = jbar)
 }
 
@@ -1151,18 +1269,18 @@
 #' The points and weights of a mixture of cells
 #'
 #' Every point weighs its cell's mass over `n_int`. With `table` and
-#' `level`, the mixture of the cells of one reported subgroup (the
-#' designated row of table 1 or 2 when `level` is `TRUE`, the other row
-#' otherwise), the masses renormalized within it.
+#' `level`, the mixture of the cells of one reported subgroup, the masses
+#' renormalized within it.
+#' @param table 1 or 2; `level` the position of the subgroup's row in that
+#'   table, 1 the designated one.
 #' @return A list: `X` (`[n, n_cov]`) and `w` (summing to one).
 #' @noRd
 .joint_mixture <- function(cells, mixture = c("declared", "reported"),
-                           table = NULL, level = TRUE) {
+                           table = NULL, level = 1L) {
   m <- .joint_cell_masses(cells, mixture)
   if (!is.null(table)) {
-    pos <- if (table == 1L) c(1L, 2L) else c(1L, 3L)
-    keep <- if (level) pos else setdiff(1:4, pos)
-    m[-keep] <- 0
+    at <- .joint_cell_index(length(m) / 2L)
+    m[at[[table]] != level] <- 0
     m <- m / sum(m)
   }
   use <- which(m > 0)
@@ -1273,14 +1391,15 @@
 
 #' The expected-margin profiles of the joint arms
 #'
-#' A joint cohort reports three outcome margins: its events overall and in
-#' the designated level of each table. Identification reads it as three
-#' profiles, the mean covariates of the patients each margin counts under
-#' the reported cohort's mixture of cells (`.joint_mixture()`), and never
-#' as four observed cells. In the rows of the identification design the
-#' cohort record keeps its place and its overall profile, and the two
-#' margins of the designated levels follow every aggregate row, in the
-#' order of the records.
+#' A joint cohort reports `L + 1` free outcome margins, `L` the levels of its
+#' second table: its events overall, in the designated level of the first
+#' table and in the `L - 1` listed levels of the second. Identification
+#' reads it as as many profiles, the mean covariates of the patients each
+#' margin counts under the reported cohort's mixture of cells
+#' (`.joint_mixture()`), and never as `2 L` observed cells. In the rows of
+#' the identification design the cohort record keeps its place and its
+#' overall profile, and the margins of the levels follow every aggregate
+#' row, in the order of the records.
 #' @param data An `mlumr_data` object; with joint arms, refused before
 #'   add_integration() has built their cells (`joint_cells`), as the rows of
 #'   a subgroup table are (`.agd_declared_means()`).
@@ -1297,7 +1416,7 @@
   if (is.null(data$joint_cells)) {
     stop(sprintf(paste0(
       "Arm %s is declared `subgroup_method = \"joint\"`: identification ",
-      "reads its cohort as the profiles of its three margins, the mean ",
+      "reads its cohort as the profiles of its outcome margins, the mean ",
       "covariates of the patients each margin counts under the joint law ",
       "of its two tables, which add_integration() builds from the arm's ",
       "distribution. Run add_integration() first."
@@ -1307,14 +1426,17 @@
   covs <- data$covariates
   mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
   key_of <- function(m) .profile_share_key(m$X[, covs, drop = FALSE], m$w)
-  out <- list(rows = rows, src = rep(rows, each = 2L),
+  # The added margins of each arm: one, and one per listed level.
+  added <- 1L + lengths(lapply(rows, function(k) agd[[".joint_b"]][[k]]))
+  first <- cumsum(c(0L, added))
+  out <- list(rows = rows, src = rep(rows, times = added),
               overall = matrix(NA_real_, length(rows), length(covs),
                                dimnames = list(NULL, covs)),
-              levels = matrix(NA_real_, 2L * length(rows), length(covs),
+              levels = matrix(NA_real_, sum(added), length(covs),
                               dimnames = list(NULL, covs)),
               key_overall = character(length(rows)),
-              key_levels = character(2L * length(rows)),
-              text = character(2L * length(rows)))
+              key_levels = character(sum(added)),
+              text = character(sum(added)))
   label <- .agd_row_text(agd, rows)
   for (i in seq_along(rows)) {
     k <- rows[[i]]
@@ -1322,13 +1444,14 @@
     all <- .joint_mixture(cl, "reported")
     out$overall[i, ] <- mean_of(all)
     out$key_overall[[i]] <- key_of(all)
-    for (t in 1:2) {
-      m <- .joint_mixture(cl, "reported", table = t)
-      j <- 2L * (i - 1L) + t
+    margin <- c(agd[[".joint_level1"]][[k]], agd[[".joint_level2"]][[k]])
+    for (t in seq_along(margin)) {
+      m <- if (t == 1L) .joint_mixture(cl, "reported", table = 1L) else
+        .joint_mixture(cl, "reported", table = 2L, level = t - 1L)
+      j <- first[[i]] + t
       out$levels[j, ] <- mean_of(m)
       out$key_levels[[j]] <- paste0(key_of(m), "\r\rjoint level ", t)
-      out$text[[j]] <- sprintf("%s, margin `%s`", label[[i]],
-                               agd[[paste0(".joint_level", t)]][[k]])
+      out$text[[j]] <- sprintf("%s, margin `%s`", label[[i]], margin[[t]])
     }
   }
   out
@@ -1365,7 +1488,7 @@
 
 #' What the cells of each joint arm tell about the slopes
 #'
-#' For each joint arm, two diagnostics that its three margins need beyond
+#' For each joint arm, two diagnostics that its margins need beyond
 #' the screening of their profiles:
 #'
 #' * structural aliases: a covariate that takes one value over every point
@@ -1373,13 +1496,14 @@
 #'   whatever its margins (`aliased`), and the rank of the cell predictor
 #'   design (intercept and covariates over the points of the cells of
 #'   positive share, `cell_rank` of `1 + n_cov`);
-#' * the local Jacobian of the three expected event margins
-#'   `N (sum_c q_c ubar_c, q_11 ubar_11 + q_10 ubar_10,
-#'   q_11 ubar_11 + q_01 ubar_01)` in the intercept and the slopes, `ubar_c`
+#' * the local Jacobian of the expected event margins `N sum_c q_c ubar_c`
+#'   (over every cell, over the cells of the designated level of the first
+#'   table and over those of each listed level of the second) in the
+#'   intercept and the slopes, `ubar_c`
 #'   the mean risk over the points of cell `c`, at the intercept of the
 #'   cohort's event rate and zero slopes, under the link: its rank (at most
-#'   three, so at most two slopes beside the intercept can rest on one
-#'   cohort) and its singular values, a diagnostic under a nonlinear link
+#'   the number of margins, `n_margin`, so at most one slope fewer beside
+#'   the intercept can rest on one cohort) and its singular values, a diagnostic under a nonlinear link
 #'   where the profiles alone do not decide.
 #' @param link The link name.
 #' @return A data frame, one row per joint arm; `NULL` without one.
@@ -1404,18 +1528,22 @@
     N <- agd[[".n"]][[k]]
     rate <- min(max(agd[[".r"]][[k]] / N, 0.5 / N), 1 - 0.5 / N)
     eta0 <- lk$linkfun(rate)
-    J <- matrix(0, 3L, 1L + length(covs))
+    at <- .joint_cell_index(length(cl$q) / 2L)
+    n_margin <- 1L + max(at$col)
+    J <- matrix(0, n_margin, 1L + length(covs))
     for (c in use) {
       Xc <- cbind(1, matrix(cl$X[c, , covs], cl$n_int, length(covs)))
       grad <- colMeans(lk$mu.eta(rep(eta0, cl$n_int)) * Xc)
-      weight <- c(1, c(1, 1, 0, 0)[[c]], c(1, 0, 1, 0)[[c]]) * cl$q[[c]] * N
+      weight <- c(1, at$row[[c]] == 1L,
+                  at$col[[c]] == seq_len(n_margin - 2L)) * cl$q[[c]] * N
       J <- J + outer(weight, grad)
     }
     sv <- svd(J)$d
     data.frame(
       row = k, arm = .subgroup_arm_label(agd[[".study"]][[k]],
                                          agd[[".trt"]][[k]]),
-      cell_rank = cell_rank, n_par = 1L + length(covs),
+      n_margin = n_margin, n_cell = length(cl$q), cell_rank = cell_rank,
+      n_par = 1L + length(covs),
       aliased = if (length(aliased)) paste(aliased, collapse = ", ") else
         NA_character_,
       jacobian_rank = sum(sv > 3 * max(dim(J)) * .Machine$double.eps * sv[[1L]]),
@@ -1443,11 +1571,14 @@
 #' @param layout The fit's `mlumr_layout`.
 #' @return `NULL` without joint arms; else a list: `G`, `row` (the record of
 #'   each arm), `ordinary` (the other aggregate rows), `mu_joint` (each
-#'   arm's intercept), `H` and `R` (`[G, 3]`: patients and events overall
-#'   and in the designated level of each table), `cell_in` (`[G, 4]`),
-#'   `log_pi` (`[G, 4]`, 0 in a cell left out), `q` (`[G, 4]`, the reported
-#'   cohort's shares), `X_cell` (`[G, 4, n_int, n_cov]`, centered) and
-#'   `design` (`[G, 4, n_int, nB]`, before any rotation).
+#'   arm's intercept), `n_lev` (the levels of each arm's second table),
+#'   `H` and `R` (`[G, n_cell / 2 + 1]`: patients and events overall, in the
+#'   designated level of the first table and in the listed levels of the
+#'   second), `cell_in` (`[G, n_cell]`), `log_pi` (`[G, n_cell]`, 0 in a cell
+#'   left out), `q` (`[G, n_cell]`, the reported cohort's shares), `X_cell`
+#'   (`[G, n_cell, n_int, n_cov]`, centered) and `design` (`[G, n_cell,
+#'   n_int, nB]`, before any rotation). `n_cell` is twice the most levels of
+#'   any arm; an arm of fewer has zeros in the places it does not use.
 #' @noRd
 .joint_stan_parts <- function(data, stan_data, layout) {
   agd <- data$agd$data
@@ -1471,31 +1602,37 @@
   xbar <- as.numeric(stan_data$cov_center %||% rep(0, n_cov))
   nB <- as.integer(layout$n_mu + layout$n_slope_par)
   G <- length(rows)
-  X_cell <- array(0, c(G, 4L, n_int, n_cov))
-  design <- array(0, c(G, 4L, n_int, nB))
-  cell_in <- matrix(0L, G, 4L)
-  log_pi <- q <- matrix(0, G, 4L)
+  n_lev <- vapply(cells, function(cl) length(cl$log_pi), integer(1)) %/% 2L
+  n_cell <- 2L * max(n_lev)
+  X_cell <- array(0, c(G, n_cell, n_int, n_cov))
+  design <- array(0, c(G, n_cell, n_int, nB))
+  cell_in <- matrix(0L, G, n_cell)
+  log_pi <- q <- matrix(0, G, n_cell)
+  H <- R <- matrix(0, G, n_cell / 2L + 1L)
   mu_joint <- layout$mu_agd[rows]
   for (g in seq_len(G)) {
+    k <- rows[[g]]
     on <- is.finite(cells[[g]]$log_pi)
-    cell_in[g, ] <- as.integer(on)
-    log_pi[g, on] <- cells[[g]]$log_pi[on]
-    q[g, ] <- cells[[g]]$q
+    use <- seq_along(on)
+    cell_in[g, use] <- as.integer(on)
+    log_pi[g, use[on]] <- cells[[g]]$log_pi[on]
+    q[g, use] <- cells[[g]]$q
+    H[g, seq_len(n_lev[[g]] + 1L)] <-
+      c(agd[[".n"]][[k]], agd[[".joint_a"]][[k]], agd[[".joint_b"]][[k]])
+    R[g, seq_len(n_lev[[g]] + 1L)] <-
+      c(agd[[".r"]][[k]], agd[[".joint_ra"]][[k]], agd[[".joint_rb"]][[k]])
     X <- sweep(cells[[g]]$X[, , covs, drop = FALSE], 3L, xbar)
     X[!on, , ] <- 0
-    X_cell[g, , , ] <- X
+    X_cell[g, use, , ] <- X
     one <- utils::modifyList(layout, list(mu_ipd = integer(0),
-                                          mu_agd = rep(mu_joint[[g]], 4L)))
-    design[g, , , ] <- .layout_design(one, matrix(0, 0L, n_cov), X)$int
-    design[g, !on, , ] <- 0
+                                          mu_agd = rep(mu_joint[[g]],
+                                                       length(on))))
+    design[g, use, , ] <- .layout_design(one, matrix(0, 0L, n_cov), X)$int
+    design[g, use[!on], , ] <- 0
   }
   list(
     G = G, row = rows, ordinary = setdiff(seq_len(nrow(agd)), rows),
-    mu_joint = as.integer(mu_joint),
-    H = cbind(agd[[".n"]][rows], agd[[".joint_a"]][rows],
-              agd[[".joint_b"]][rows]),
-    R = cbind(agd[[".r"]][rows], agd[[".joint_ra"]][rows],
-              agd[[".joint_rb"]][rows]),
+    mu_joint = as.integer(mu_joint), n_lev = n_lev, H = H, R = R,
     cell_in = cell_in, log_pi = log_pi, q = q, X_cell = X_cell,
     design = design
   )
@@ -1519,6 +1656,41 @@
   stan_data
 }
 
+#' Warn when the joint law of a table of several rows is slow to compute
+#'
+#' The program convolves the rows of the table one by one, and its time is
+#' proportional to the summands of the convolutions (`.levels_transitions()`,
+#' for the events and for the rest): 8 to 15 ms per million in a gradient, on
+#' 3 to 8 rows and 1,000 to 10,000 patients, on one busy machine. A chain of
+#' 2,000 iterations takes about 16,000 gradients, so 5 million summands are
+#' some quarter of an hour per chain. Time is the only cost, so no size is refused. A table of
+#' two rows has a direct sum of its own and is not counted; the node fits of
+#' an estimated correlation do not repeat the warning.
+#' @noRd
+.warn_joint_cost <- function(data) {
+  agd <- data$agd$data
+  if (any(lengths(lapply(data$joint_cells, `[[`, "node")))) return(invisible())
+  n <- vapply(data$joint_cells, function(cl) {
+    k <- cl$row
+    if (length(cl$log_pi) == 4L) return(0)
+    h <- c(agd[[".n"]][[k]], agd[[".joint_a"]][[k]], agd[[".joint_b"]][[k]])
+    r <- c(agd[[".r"]][[k]], agd[[".joint_ra"]][[k]], agd[[".joint_rb"]][[k]])
+    sum(vapply(list(r, h - r), function(m) {
+      b <- m[-(1:2)]
+      .levels_transitions(c(b, m[[1L]] - sum(b)), m[[2L]])[["transitions"]]
+    }, 0))
+  }, 0)
+  if (sum(n) <= 5e6) return(invisible())
+  warning(sprintf(paste0(
+    "The joint law of the subgroup tables of these data sums about %s ",
+    "million products at each gradient, and a chain of 2,000 iterations may ",
+    "take a quarter of an hour or more. The time grows with the square ",
+    "of the cohort's size. Fewer rows in the longer table shorten it a ",
+    "little; `subgroup_method = \"primary\"` in set_agd() avoids it."
+  ), format(round(sum(n) / 1e6), big.mark = ",")), call. = FALSE)
+  invisible()
+}
+
 #' The Stan fields of the joint arms
 #'
 #' Added to the Stan data of every fit of the binary program, empty (`G` 0)
@@ -1538,6 +1710,8 @@
   nB <- stan_data$nB
   if (is.null(joint)) {
     stan_data$G <- 0L
+    stan_data$n_cell <- 4L
+    stan_data$n_lev <- array(integer(0))
     stan_data$mu_joint <- array(integer(0))
     stan_data$H <- matrix(integer(0), 0L, 3L)
     stan_data$R <- matrix(integer(0), 0L, 3L)
@@ -1549,9 +1723,11 @@
     return(stan_data)
   }
   stan_data$G <- as.integer(joint$G)
+  stan_data$n_cell <- as.integer(ncol(joint$cell_in))
+  stan_data$n_lev <- as.array(joint$n_lev)
   stan_data$mu_joint <- as.array(joint$mu_joint)
-  stan_data$H <- matrix(.as_count_integer(joint$H), joint$G, 3L)
-  stan_data$R <- matrix(.as_count_integer(joint$R), joint$G, 3L)
+  stan_data$H <- matrix(.as_count_integer(joint$H), joint$G, ncol(joint$H))
+  stan_data$R <- matrix(.as_count_integer(joint$R), joint$G, ncol(joint$R))
   stan_data$cell_in <- joint$cell_in
   stan_data$log_pi <- joint$log_pi
   stan_data$X_cell <- joint$X_cell
@@ -1911,6 +2087,12 @@
   if (!length(cells)) return(character())
   pool <- fit$joint_pool
   vapply(cells, function(cl) {
+    if (identical(cl$cor_source, "independent")) {
+      return(sprintf("%s: joint law of %s; %s",
+                     .subgroup_arm_label(cl$study, cl$trt),
+                     .joint_independence_text(cl),
+                     "an association of the two is not in the posterior"))
+    }
     head <- sprintf("%s: joint law of `%s` and `%s` at latent correlation %s",
                     .subgroup_arm_label(cl$study, cl$trt), cl$covs[[1L]],
                     cl$covs[[2L]], format(signif(cl$rho, 4L)))
@@ -1958,7 +2140,7 @@
     .joint_correlation_lines(fit)
   }
   if (!length(lines)) return(invisible())
-  cat("Joint arms (latent correlation of the table covariates):\n")
+  cat("Joint arms (association of the table covariates):\n")
   cat(paste0("  ", lines, "\n"), sep = "")
   cat("\n")
   invisible()

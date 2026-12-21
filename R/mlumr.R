@@ -729,9 +729,9 @@
 #'
 #' **Two tables of one cohort.** An arm declared with
 #' `subgroup_method = "joint"` in [set_agd()] is fitted through the joint
-#' law of its three event margins given its three patient margins, one term
+#' law of its event margins given its patient margins, one term
 #' per cohort (`log_lik_joint`; one unit of [calculate_loo()] under every
-#' `unit`), its four cells' risks the mean of the inverse link over each
+#' `unit`), its cells' risks the mean of the inverse link over each
 #' cell's points. Its cohort is not an aggregate row: its population is
 #' weighted by its patients and reads its reported cohort, the cells at the
 #' cohort's shares given its patient margins. When the latent correlation of
@@ -746,7 +746,12 @@
 #' [calculate_dic()] refuse the pooled fit. Joint arms whose estimated
 #' correlations differ are refused. A supplied correlation gives one fit,
 #' and print() and summary() say that its uncertainty is not in the
-#' posterior. Only the default `agd_likelihood` reads a joint arm.
+#' posterior; so does an arm with a table on a nominal group, whose cells
+#' are products of the two tables' margins. The sum of a table of more than
+#' two rows takes time that grows with the square of the cohort's size, and
+#' `mlumr()` warns when it is large, from about 10,000 patients; the number of cross
+#' tables summed over grows much faster, as a power of the size, but they are
+#' never listed. Only the default `agd_likelihood` reads a joint arm.
 #'
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
@@ -987,6 +992,7 @@ mlumr <- function(data,
   }
   # A joint arm whose latent correlation was estimated is fitted at three
   # nodes of the estimate's distribution and pooled.
+  .warn_joint_cost(data)
   nodes <- .joint_pooling_nodes(data)
   if (!is.null(nodes)) {
     return(.mlumr_joint_pooled(match.call(), environment(), nodes))
@@ -2432,7 +2438,7 @@ mlumr <- function(data,
 #' @param layout An `mlumr_layout` whose row maps match `X_ipd` and `X_int`.
 #' @param qr Logical: rotate the design.
 #' @param cells `NULL`, or the design of the cells of joint arms,
-#'   `[G, 4, n_int, nB]` (`.joint_stan_parts()`).
+#'   `[G, n_cell, n_int, nB]` (`.joint_stan_parts()`).
 #' @noRd
 .mlumr_qr_design <- function(stan_data, layout, qr = FALSE, cells = NULL) {
   if (is.null(stan_data$X_ipd) || is.null(stan_data$X_int)) {
