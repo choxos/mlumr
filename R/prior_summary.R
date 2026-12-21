@@ -50,7 +50,9 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     stop("No prior information stored on this fit (was it fitted with an ",
          "older version of mlumr?).", call. = FALSE)
   }
-  if (!is.null(priors$beta_resolved)) {
+  no_slopes <- inherits(object$data, "mlumr_data") &&
+    !length(object$data$covariates)
+  if (!is.null(priors$beta_resolved) && !no_slopes) {
     priors$beta_resolved <- .validate_resolved_beta_prior(priors$beta_resolved)
   }
   if (!is.null(priors$beta_comparator_resolved)) {
@@ -101,8 +103,8 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("  ", .format_prior(priors$het, digits = digits), "\n\n", sep = "")
   }
 
-  # Beta (regression coefficients)
-  .print_beta_prior_block(
+  # Beta (regression coefficients); a fit without covariates has none.
+  if (!no_slopes) .print_beta_prior_block(
     if (network) {
       "Regression coefficients (beta, every slope group):"
     } else {

@@ -30,7 +30,8 @@
 #'   units of the IPD outcome SD, as the fit's own prior is (see
 #'   [prior_normal()]). The intercept and `sigma` priors are held at the
 #'   fit's own. `NULL` sweeps no coefficient prior, which is allowed when
-#'   `prior_trt_scales`, `prior_het_scales` or `prior_aux_scales` is given.
+#'   `prior_trt_scales`, `prior_het_scales` or `prior_aux_scales` is given;
+#'   those are the only sweeps of a fit without covariates.
 #' @param prior_beta_comparator_scales (Relaxed fits only.) Numeric vector of
 #'   scales for `prior_beta_comparator`, paired elementwise with
 #'   `prior_beta_scales`. `NULL` (default) sweeps the comparator prior in
@@ -177,7 +178,18 @@ prior_sensitivity <- function(fit,
                het = .validate_hierarchical_scales(prior_het_scales,
                                                    "prior_het_scales", fit),
                aux = .validate_gap_scales(prior_aux_scales, fit))
-  # The coefficient prior need not be swept when another one is.
+  # The coefficient prior need not be swept when another one is, and cannot
+  # be when there are no coefficients.
+  if (!length(unlist(hier, use.names = FALSE))) {
+    .require_covariates(fit$data, "prior_sensitivity",
+                        "varies the prior of the covariate slopes",
+                        paste(" A fit with intercepts = \"hierarchical\" can",
+                              "vary `prior_trt_scales` or",
+                              "`prior_het_scales`, and an ordered fit",
+                              "`prior_aux_scales`."))
+  } else if (!length(fit$data$covariates)) {
+    prior_beta_scales <- NULL
+  }
   sweep_beta <- !is.null(prior_beta_scales) ||
     !length(unlist(hier, use.names = FALSE))
   # `any()` of an empty vector is FALSE, so the length check is needed.

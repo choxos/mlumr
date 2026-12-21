@@ -373,6 +373,14 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   copula_args <- .check_copula_args(cor_mapping, cor_margins, cor_repair)
   copula_args$margins <- cor_margins
   construction <- .check_construction(construction)
+  if (inherits(data, "mlumr_data") && !length(data$covariates)) {
+    if (...length()) .require_covariates(
+      data, "add_integration", "takes a distribution for each covariate"
+    )
+    mlumr_message("No covariates, so there is nothing to integrate over: ",
+                  "the data are ready for mlumr().", verbose = verbose)
+    return(data)
+  }
   if (is.null(n_int) && inherits(data, c("mlumr_data", "mlumr_mi_data"))) {
     n_int <- .data_default_n_int(data)
   }
@@ -1332,6 +1340,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE,
                               cor_mapping = NULL, cor_margins = NULL,
                               cor_repair = NULL) {
+  .require_covariates(data, "check_integration",
+                      "judges the integration over the covariates")
   .require_classic_shape(data, "check_integration")
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)

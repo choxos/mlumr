@@ -8,7 +8,7 @@ set_ipd(
   data,
   treatment,
   outcome = NULL,
-  covariates,
+  covariates = NULL,
   family = c("binomial", "normal", "poisson", "negbinomial", "survival", "ordered"),
   exposure = NULL,
   study = NULL,
@@ -37,7 +37,9 @@ counts. For \code{family = "ordered"}, the category of each patient: a value
 of \code{categories}, or an ordered factor. Not used (leave \code{NULL}) for
 \code{family = "survival"}, which uses \code{Surv}/\code{time}/\code{status} instead.}
 
-\item{covariates}{Character vector of covariate column names}
+\item{covariates}{Character vector of covariate column names. \code{NULL}, the
+default, or \code{character(0)} declares none: \code{\link[=mlumr]{mlumr()}} then fits an
+unadjusted comparison.}
 
 \item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"},
 \code{"negbinomial"} (counts with more variation than the Poisson allows; see

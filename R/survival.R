@@ -173,7 +173,6 @@
 .set_ipd_survival <- function(data, treatment, covariates, study,
                               Surv, time, status, entry_time) {
   .validate_non_empty_data(data, "IPD")
-  .validate_required_covariates(covariates, "covariates")
 
   surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
   required_cols <- c(treatment, covariates, surv_cols, study)
@@ -259,7 +258,8 @@
 #'   `Surv` (right-censoring with status `0`/`1`, plus optional delayed entry).
 #' @param cov_means Character vector of covariate mean/proportion column names
 #'   (constant within each arm). Suffixes `_mean`/`_prop` are stripped to match
-#'   the IPD covariate names.
+#'   the IPD covariate names. `NULL`, the default, or `character(0)` declares
+#'   no covariates.
 #' @param cov_sds Character vector of covariate SD column names (`NA` for binary
 #'   covariates). `NULL` treats all covariates as binary.
 #' @param cov_types Character vector of `"continuous"`/`"binary"` per covariate.
@@ -312,7 +312,7 @@
 #' }
 set_agd_surv <- function(data, treatment, Surv = NULL,
                          time = NULL, status = NULL, entry_time = NULL,
-                         cov_means, cov_sds = NULL, cov_types = NULL,
+                         cov_means = NULL, cov_sds = NULL, cov_types = NULL,
                          study = NULL, arm = NULL, subgroup = NULL) {
   if (!is.null(subgroup)) {
     stop("Subgroup tables are declared for binomial, normal, Poisson, ",
@@ -326,7 +326,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   data <- .as_double_columns(data, c(time, status, entry_time, cov_means,
                                      cov_sds))
   .validate_non_empty_data(data, "AgD survival")
-  .validate_required_covariates(cov_means, "cov_means")
+  cov_means <- .model_covariates(cov_means, "cov_means")
 
   spec <- .agd_covariate_spec(cov_means, cov_sds, cov_types)
   cov_sds <- spec$cov_sds

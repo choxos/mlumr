@@ -156,6 +156,8 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   .validate_probs(probs)
   .validate_flag(verbose, "verbose")
   data <- fit$data
+  .require_covariates(data, "integration_sensitivity",
+                      "varies the correlation of the covariates")
   if (.all_rows_stratified(data)) {
     stop("Every aggregate row of this fit is given as strata (set_strata()), ",
          "whose joint table fixes the covariates' correlation; there is no ",

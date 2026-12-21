@@ -1860,7 +1860,7 @@ rstantools::loo_R2
     # The index arm's intercept and slopes only; the comparator's are not
     # used.
     prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
-    slopes <- paste0(prefix, seq_len(ncol(x)), "]")
+    slopes <- sprintf("%s%d]", prefix, seq_len(ncol(x)))
     aux <- if (want_aux) {
       switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
     }

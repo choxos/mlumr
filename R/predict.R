@@ -1731,13 +1731,15 @@ marginal_effects <- function(object,
   effect_draws <- list()
   for (p in pops) {
     if (p == "index") {
-      x <- matrix(as.numeric(sd$X_ipd), ncol = n_cov)
+      x <- matrix(as.numeric(sd$X_ipd), nrow = NROW(sd$X_ipd),
+                  ncol = n_cov)
       w <- rep(1, nrow(x))
     } else {
       # `X_int` is [n_agd_rows, n_int, n_cov]; flattening runs over the AgD
       # row fastest, so each row's weight repeats once per integration point.
       n_int <- dim(sd$X_int)[2]
-      x <- matrix(as.numeric(sd$X_int), ncol = n_cov)
+      x <- matrix(as.numeric(sd$X_int), nrow = prod(dim(sd$X_int)[1:2]),
+                  ncol = n_cov)
       w_row <- sd[[get_family_config("normal")$comp_weight_field]] %||%
         rep(1, dim(sd$X_int)[1])
       w <- rep(as.numeric(w_row), times = n_int)
@@ -2383,14 +2385,12 @@ marginal_effects <- function(object,
   }
   covariates <- object$data$covariates
   n_cov <- length(covariates)
-  if (!n_cov) {
-    return(invisible(NULL))
-  }
   ib <- object$stan_data$rmst_ibasis
   ib_cmp <- object$stan_data$rmst_ibasis_cmp
   cov_center <- object$stan_data$cov_center %||% rep(0, n_cov)
   index_rows <- object$data$ipd$data[, covariates, drop = FALSE]
-  comparator_rows <- matrix(as.numeric(x_int), ncol = n_cov)
+  comparator_rows <- matrix(as.numeric(x_int), nrow = prod(dim(x_int)[1:2]),
+                            ncol = n_cov)
   comparator_rows <- as.data.frame(sweep(comparator_rows, 2L, cov_center, "+"))
   names(comparator_rows) <- covariates
 
@@ -2759,7 +2759,9 @@ marginal_effects <- function(object,
     stop("This fit's data hold no integration points to standardize the ",
          "comparator population over.", call. = FALSE)
   }
+  # `nrow` is given: without covariates the array has no entries.
   stats::setNames(as.data.frame(matrix(aperm(ip, c(2L, 1L, 3L)),
+                                       nrow = prod(dim(ip)[1:2]),
                                        ncol = dim(ip)[3L])), cov)
 }
 

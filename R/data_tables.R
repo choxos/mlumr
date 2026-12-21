@@ -444,7 +444,7 @@
   )
   if (identical(family, "ordered")) out$categories <- sources[[1L]]$categories
   class(out) <- c("mlumr_data", "list")
-  out
+  .without_covariates(out)
 }
 
 #' A study label may belong to one source only
@@ -657,7 +657,11 @@ print.summary.mlumr_data <- function(x, ...) {
   print(x$studies, row.names = FALSE)
   cat("\nArms:\n")
   print(x$arms, row.names = FALSE)
-  cat("\nCovariates:", paste(x$covariates, collapse = ", "), "\n")
+  cat("\nCovariates:", if (length(x$covariates)) {
+    paste(x$covariates, collapse = ", ")
+  } else {
+    "none"
+  }, "\n")
   if (length(x$left_out)) {
     cat("\nSubgroup tables (rows left out are reported, not fitted):\n")
     cat(paste0("  ", x$left_out, "\n"), sep = "")

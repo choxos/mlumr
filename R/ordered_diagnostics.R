@@ -279,7 +279,8 @@ check_row_fit <- function(fit, probs = c(0.025, 0.975)) {
   n_cat <- length(cats)
   a <- sd$mu_agd[k]
   trt <- fit$layout$mu$treatment[a]
-  x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+  x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]],
+              ncol = sd$n_cov)
   eta <- (coef$mu[, a] +
             coef$beta[[sd$slope_of_mu[a]]] %*% t(x))[use, , drop = FALSE]
   cuts <- lapply(.ordered_cut_draws(fit, .ordered_unit_set(

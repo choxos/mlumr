@@ -11,7 +11,7 @@ set_agd_surv(
   time = NULL,
   status = NULL,
   entry_time = NULL,
-  cov_means,
+  cov_means = NULL,
   cov_sds = NULL,
   cov_types = NULL,
   study = NULL,
@@ -35,7 +35,8 @@ this for left/interval censoring or delayed entry.}
 
 \item{cov_means}{Character vector of covariate mean/proportion column names
 (constant within each arm). Suffixes \verb{_mean}/\verb{_prop} are stripped to match
-the IPD covariate names.}
+the IPD covariate names. \code{NULL}, the default, or \code{character(0)} declares
+no covariates.}
 
 \item{cov_sds}{Character vector of covariate SD column names (\code{NA} for binary
 covariates). \code{NULL} treats all covariates as binary.}

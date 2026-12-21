@@ -82,8 +82,8 @@ its resolution has not been checked and how to check it: \code{mlumr()}
 says it after fitting unless \code{verbose = FALSE}, as it says its other
 fit messages, and \code{check_diagnostics()} beside its other lines,
 which do not read \code{verbose}. A fit checked within tolerance at its
-own \code{n_int} says nothing, and so does a fit without aggregate rows
-or whose rows are all strata. No check is run by either.}
+own \code{n_int} says nothing, and so does a fit without aggregate
+rows, without covariates, or whose rows are all strata. No check is run by either.}
 }
 }
 \description{
@@ -155,7 +155,8 @@ checks it.": call \code{check_resolution(fit)}, or \code{check_resolution(fit, r
 and \code{summary()} show: checked within tolerance at its own \code{n_int}, it says
 nothing; beyond tolerance or not assessed, it says "was checked: beyond
 tolerance" (or "not assessed") and the check's \code{advice} says what to do. A
-fit without aggregate rows, or whose rows are all strata, says nothing.
+fit without aggregate rows, without covariates, or whose rows are all
+strata, says nothing.
 The line follows \code{verbose} as the fit's other messages do:
 \code{mlumr(verbose = FALSE)} does not say it, on every path (a fit to imputed
 data and a pooled fit say it once for the whole), and refits read only

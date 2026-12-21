@@ -182,6 +182,8 @@ conditional_effects <- function(object,
     return(.mi_estimand(conditional_effects, match.call(), environment()))
   }
   .validate_mlumr_fit_object(object)
+  .require_covariates(object$data, "conditional_effects",
+                      "reads the model at values of the covariates")
   effect <- .validate_effect_choice(effect)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
@@ -545,7 +547,7 @@ conditional_effects <- function(object,
       draws[, beta_comparator_cols, drop = FALSE]
     )
   } else {
-    beta_cols <- paste0("beta[", seq_len(n_cov), "]")
+    beta_cols <- sprintf("beta[%d]", seq_len(n_cov))
     .require_draw_columns(draws, beta_cols, "conditional parameter")
     out$beta <- as.matrix(
       draws[, beta_cols, drop = FALSE]
@@ -679,6 +681,8 @@ conditional_predict <- function(object,
     return(.mi_estimand(conditional_predict, match.call(), environment()))
   }
   .validate_mlumr_fit_object(object)
+  .require_covariates(object$data, "conditional_predict",
+                      "reads the model at values of the covariates")
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
 

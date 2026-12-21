@@ -28,7 +28,8 @@ Default \code{c(0.5, 1, 2.5, 5, 10)}. For a normal identity-link fit whose
 units of the IPD outcome SD, as the fit's own prior is (see
 \code{\link[=prior_normal]{prior_normal()}}). The intercept and \code{sigma} priors are held at the
 fit's own. \code{NULL} sweeps no coefficient prior, which is allowed when
-\code{prior_trt_scales}, \code{prior_het_scales} or \code{prior_aux_scales} is given.}
+\code{prior_trt_scales}, \code{prior_het_scales} or \code{prior_aux_scales} is given;
+those are the only sweeps of a fit without covariates.}
 
 \item{prior_beta_comparator_scales}{(Relaxed fits only.) Numeric vector of
 scales for \code{prior_beta_comparator}, paired elementwise with
