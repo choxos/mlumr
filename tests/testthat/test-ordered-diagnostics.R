@@ -503,3 +503,19 @@ test_that("check_diagnostics() names the ordered rows that are flagged", {
                all = FALSE)
   expect_false(any(grepl("check_row_fit", warned(c(FALSE, NA, NA, FALSE)))))
 })
+
+test_that("the fit report judges no first cut point and counts the patients", {
+  skip_if_not_installed("rstan")
+  fit <- .om_gq_fit(.om_data(), model = "spfa", cutpoints = "treatment")
+  fit$summary <- data.frame(variable = names(fit$draws))
+  constant <- names(Filter(function(x) all(x == x[[1L]]), fit$draws))
+  expect_setequal(.fixed_by_construction(fit), sprintf("cut[%d,1]", 1:3))
+  expect_setequal(constant, .fixed_by_construction(fit))
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  said <- capture_messages(suppressWarnings(
+    mlumr(.om_data(), model = "spfa", verbose = TRUE)
+  ))
+  expect_match(said, "AgD: 4 rows, total n = 200", all = FALSE)
+})

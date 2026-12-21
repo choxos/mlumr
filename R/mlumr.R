@@ -3591,7 +3591,7 @@ mlumr <- function(data,
   mlumr_message(sprintf("  IPD: n = %d", stan_data$n_ipd),
                 verbose = verbose)
 
-  if (family == "binomial") {
+  if (family %in% c("binomial", "ordered")) {
     mlumr_message(sprintf("  AgD: %d rows, total n = %d",
                           stan_data$n_agd_rows, sum(stan_data$n_agd)),
                   verbose = verbose)

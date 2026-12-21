@@ -7,7 +7,9 @@
 #' first shape, and every distribution but the generalized gamma (code 9)
 #' has no second shape: the program sets each such entry to 1 in every
 #' draw. Their Rhat and effective sample sizes cannot be computed and say
-#' nothing about convergence, so they are left out of the checks. No other
+#' nothing about convergence, so they are left out of the checks. The
+#' ordered program reports the first cut point of each set, `cut[t,1]`,
+#' which is 0 in every draw. No other
 #' quantity any program reports is fixed by construction: the binary,
 #' normal, count and spline survival programs derive every reported
 #' quantity from sampled parameters.
@@ -20,6 +22,9 @@
 #' @noRd
 .fixed_by_construction <- function(fit) {
   vars <- as.character(fit$summary$variable)
+  if (identical(fit$family, "ordered")) {
+    return(grep("^cut\\[[0-9]+,1\\]$", vars, value = TRUE))
+  }
   dist <- fit$stan_data$dist
   if (!identical(fit$family, "survival") || !length(vars) ||
         length(dist) != 1L || is.na(dist)) {
