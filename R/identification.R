@@ -131,7 +131,8 @@
 #' intercepts with one row. Data without patient-level data are judged the
 #' same way, with the covariate SDs of the population their aggregate rows
 #' describe together (see "Aggregate data alone" in [mlumr()]) in place of
-#' the IPD SDs. With one aggregate intercept this is the
+#' the IPD SDs; ordered data without patient-level data are refused, as
+#' [mlumr()] refuses them. With one aggregate intercept this is the
 #' two-treatment design, and the row count, distinct rows less one per
 #' intercept against the number of slopes, is the `K + 1` rule. The flags
 #' apply to the normal identity link only, as above.
@@ -441,6 +442,14 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     # likelihoods, so that the check and the fit accept the same links.
     link <- .resolve_likelihoods(x, link, agd_likelihood,
                                  verbose = FALSE)$link_info$link
+  }
+  if (inherits(x, "mlumr_data") && .is_network_data(x) &&
+        identical(x$family, "ordered") && is.null(x$ipd)) {
+    # As mlumr() refuses these data, so does the check that it reads.
+    stop("check_identification() does not yet check ordered data without ",
+         "patient-level data, which mlumr() does not fit either: each slope ",
+         "would rest on the aggregate rows' category counts alone.",
+         call. = FALSE)
   }
   if (inherits(x, "mlumr_data") && .is_network_data(x)) {
     return(.slope_sources_data(x, verbose, link, c(layout_args, list(
