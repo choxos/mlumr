@@ -94,6 +94,10 @@ test_that("mlumr() refuses a deficient set unless it is allowed", {
   expect_identical(.refit_args(fit, verbose = FALSE)$allow_unidentified,
                    "set")
   expect_true("allow_unidentified" %in% .refit_protected)
+  # check_resolution() rebuilds the fit's data without judging it again.
+  expect_no_warning(rebuilt <- .resolution_stan_data(fit, fit$data))
+  expect_identical(.resolution_fields_differ(rebuilt, fit$stan_data),
+                   character(0))
   # A fit's report uses its own decision.
   res <- check_identification(fit, verbose = FALSE)
   expect_identical(res$allow_unidentified, "set")
@@ -163,6 +167,43 @@ test_that("a private dispersion is counted, a shared one is held fixed", {
   }
   informed(private, 2L)
   informed(shared, 1L)
+})
+
+test_that("without patients the dispersion belongs to the rows", {
+  # Two negative binomial rows alone, one slope group: two means and two
+  # sizes for two intercepts, two slopes and the dispersion.
+  agd <- data.frame(trt = c("A", "B"), study = c("S1", "S2"),
+                    x_mean = c(0.2, -0.4), x_sd = 1, z_mean = c(-0.1, 0.5),
+                    z_sd = 1, n = 100L, r = c(150L, 180L), E = 100)
+  build <- function(agd) {
+    suppressWarnings(suppressMessages(add_integration(
+      combine_data(agd = set_agd(
+        agd, "trt", family = "negbinomial", outcome_n = "n",
+        outcome_r = "r", outcome_E = "E", cov_means = c("x_mean", "z_mean"),
+        cov_sds = c("x_sd", "z_sd"), study = "study"
+      )),
+      n_int = 16L, verbose = FALSE,
+      x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+      z = distr(stats::qnorm, mean = z_mean, sd = z_sd)
+    )))
+  }
+  dat <- build(agd)
+  lay <- .layout_skeleton(dat, model = "spfa")
+  sets <- .deficient_sets(dat, lay)
+  expect_identical(c(sets$observables, sets$nuisance_rank, sets$slopes,
+                     sets$deficiency), c(4L, 3L, 2L, 1L))
+  # The information of the means and sizes agrees at generic values.
+  set.seed(2026)
+  a <- .oi_nb_jacobian(dat, lay, stats::rnorm(lay$n_mu, 0, 0.5),
+                       stats::runif(lay$n_slope_par, 0.4, 1.2),
+                       patients_nb = FALSE)
+  expect_lt(qr(a)$rank, ncol(a))
+  # A third row adds two numbers for one intercept, which is enough.
+  more <- build(rbind(agd, transform(agd[1L, ], trt = "C", study = "S3",
+                                     x_mean = 0.7, z_mean = 0.3)))
+  expect_identical(nrow(.deficient_sets(more, .layout_skeleton(
+    more, model = "spfa"
+  ))), 0L)
 })
 
 test_that("rows whose count is not bounded are not counted", {

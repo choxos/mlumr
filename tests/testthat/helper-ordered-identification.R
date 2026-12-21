@@ -384,7 +384,8 @@
     if (patient && !patients_nb) return(rbind(log_m))
     rbind(log_m, size)
   }
-  x_ipd <- as.matrix(data$ipd$data[, covs, drop = FALSE])
+  x_ipd <- if (is.null(data$ipd)) matrix(0, 0L, length(covs)) else
+    as.matrix(data$ipd$data[, covs, drop = FALSE])
   x_int <- data$integration_points
   out <- lapply(seq_len(nrow(x_ipd)), function(i) {
     rows_of(x_ipd[i, , drop = FALSE], layout$mu_ipd[[i]], TRUE)

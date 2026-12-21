@@ -27,11 +27,12 @@
   network <- .is_network_data(data)
   model <- fit$model
   center_used <- .resolve_center(args$center, data$covariates)
-  layout <- .build_layout(data, model = model, intercepts = mc$intercepts,
-                          slope_class = mc$slope_class, relax = mc$relax,
-                          link = args$link,
-                          agd_likelihood = args$agd_likelihood,
-                          cutpoints = args$cutpoints)
+  # The fit's layout without judging its identification again: mlumr() did
+  # so when it fitted, and the Stan data do not depend on the verdicts.
+  layout <- .layout_skeleton(data, model = model, intercepts = mc$intercepts,
+                             slope_class = mc$slope_class, relax = mc$relax,
+                             agd_likelihood = args$agd_likelihood,
+                             cutpoints = args$cutpoints)
   likelihoods <- .resolve_likelihoods(data, args$link, args$agd_likelihood,
                                       verbose = FALSE)
   family <- likelihoods$family

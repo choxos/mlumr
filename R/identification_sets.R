@@ -133,7 +133,9 @@
   }
   pinned <- unique(set_of_mu[unique(layout$mu_ipd)])
   map <- layout$slope_map
-  ipd_family <- data$ipd$family %||% family
+  # Whether patients inform the dispersion; without patients none do.
+  patients_nb <- !is.null(data$ipd) &&
+    identical(data$ipd$family %||% family, "negbinomial")
   function(g) {
     mus <- which(layout$slope_of_mu == g)
     if (any(mus %in% layout$mu_ipd)) return(NULL)
@@ -180,7 +182,7 @@
     q <- if (length(inc)) as.integer(qr(inc)$rank) else 0L
     # A dispersion only these rows inform: one more nuisance direction, the
     # size rows' (the means do not depend on it).
-    if (identical(lik, "negbinomial") && ipd_family != "negbinomial" &&
+    if (identical(lik, "negbinomial") && !patients_nb &&
           all(layout$slope_of_mu[units$mu[rowSums(kept) > 0L]] == g)) {
       q <- q + 1L
     }
