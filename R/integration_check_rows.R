@@ -210,9 +210,21 @@
     stringsAsFactors = FALSE
   )
 
+  # The errors the verdicts are formed from, before rounding. Under the
+  # ranked construction the two grids of a binary or categorical margin
+  # differ by rounding alone (see check_integration()), which measures no
+  # resolution.
+  lattice <- identical(.spec_construction(specs), "ranked") &
+    (binary | stats_orig$covariate %in% names(groups))
+  errors <- data.frame(
+    agd_row = stats_orig$agd_row,
+    resolution_error = ifelse(lattice, NA_real_, res_ratio),
+    grid_error = pick("grid_error"),
+    declaration_error = pick("declaration_error")
+  )
   all_strata <- all(seq_len(n_agd) %in% skip)
   out <- list(marginals = result,
-              verdict = .budget_verdicts(result, all_strata))
+              verdict = .budget_verdicts(errors, all_strata))
 
   cor_rows <- NULL
   if (isTRUE(check_joint) && length(covs) >= 2L) {
@@ -223,7 +235,7 @@
     out$correlations <- cor_rows$diff
     out$correlation_pairs <- cor_rows$pairs
   }
-  out$rows <- .row_verdicts(result, out$correlations,
+  out$rows <- .row_verdicts(errors, cor_rows$exact,
                             out$correlation_pairs$applicable, agd, skip,
                             sub_rows)
   if (!is.null(agd[[".input_row"]])) {
@@ -242,9 +254,11 @@
   # The cells of joint arms, judged as rows.
   out <- .with_joint_cell_checks(out, data, if (!is.null(cor)) doubled)
   if (verbose) {
-    .print_study_check(out, n_int_orig, n_int_double, agd)
-    .print_joint_cells(out)
+    .print_study_check(out, n_int_orig, n_int_double, agd,
+                       lattice = any(lattice & !strata_row))
   }
+  out <- .with_nominal_check(out, data, groups, verbose)
+  if (verbose) .print_joint_cells(out)
   .warn_not_finite(out)
   invisible(out)
 }
@@ -273,18 +287,18 @@
 }
 
 
-#' The verdicts of the marginal tables over their rows, as the two-treatment
+#' The verdicts of the marginal errors over their rows, as the two-treatment
 #' check forms them
 #'
 #' With every row given as strata, no point is drawn: the resolution and the
 #' points against the declarations are `"given as strata"`.
 #' @noRd
-.budget_verdicts <- function(result, all_strata = FALSE) {
+.budget_verdicts <- function(errors, all_strata = FALSE) {
   drawn <- function(v) if (all_strata) "given as strata" else v
   list(
-    resolution = drawn(.error_verdict(result$resolution_error, "stable")),
-    target_moments = drawn(.error_verdict(result$grid_error, "close")),
-    declaration = .error_verdict(result$declaration_error, "close")
+    resolution = drawn(.error_verdict(errors$resolution_error, "stable")),
+    target_moments = drawn(.error_verdict(errors$grid_error, "close")),
+    declaration = .error_verdict(errors$declaration_error, "close")
   )
 }
 
@@ -299,12 +313,14 @@
 #' "none"`. The arithmetic is that of the two-treatment check
 #' (`.exact_row_targets()`, `.int_cor_stats()`, `.int_cor_pair_status()`).
 #' @return A list: `diff` (the pair table with `study` and `treatment`),
+#'   `exact` (its differences before rounding, by which they are judged),
 #'   `pairs`, and `verdict` (`target_correlation`, `resolution_correlation`).
 #' @noRd
 .study_correlations <- function(data, doubled, specs_used, X_orig, X_double,
                                 stats_orig, target_sd, covs, skip, sub_rows) {
   agd <- data$agd$data
   diffs <- list()
+  exacts <- list()
   unresolved <- list()
   compared_target <- FALSE
   for (st in specs_used$studies) {
@@ -339,22 +355,29 @@
       !is.null(implied)
     counts <- data$integration_counts
     counts_d <- doubled$integration_counts
-    d <- .int_cor_stats(
+    stats <- .int_cor_stats(
       X_orig[rows, , , drop = FALSE], X_double[rows, , , drop = FALSE], covs,
       length(rows), cor_target = cor_target, cor_method = method,
       counts = if (is.null(counts)) NULL else counts[rows, , drop = FALSE],
       counts_double = if (is.null(counts_d)) NULL else
         counts_d[rows, , drop = FALSE],
       latent = latent, implied = implied
-    )$diff
+    )
+    d <- stats$diff
     d$agd_row <- rows[d$agd_row]
     if (latent_target) d$cor_target <- NA_real_
-    d$abs_diff_target[d$agd_row %in% sub_rows] <- NA_real_
+    e <- cbind(agd_row = d$agd_row, stats$exact)
     # Strata are the same at any `n_int` and are not drawn to a target.
-    d[d$agd_row %in% skip, c("abs_diff", "abs_diff_target")] <- NA_real_
+    for (v in c("abs_diff", "abs_diff_target")) {
+      none <- d$agd_row %in% c(skip, if (v == "abs_diff_target") sub_rows)
+      d[[v]][none] <- NA_real_
+      e[[v]][none] <- NA_real_
+    }
     diffs[[length(diffs) + 1L]] <- d
+    exacts[[length(exacts) + 1L]] <- e
   }
   diff <- do.call(rbind, diffs)
+  exact <- do.call(rbind, exacts)[order(diff$agd_row), , drop = FALSE]
   diff <- diff[order(diff$agd_row), , drop = FALSE]
   rownames(diff) <- NULL
   diff <- cbind(diff[1L], study = as.character(agd[[".study"]])[diff$agd_row],
@@ -373,7 +396,7 @@
     data.frame(agd_row = integer(0), pair = character(0),
                reason = character(0), stringsAsFactors = FALSE)
   pairs$unresolved <- unresolved
-  applicable <- diff[pairs$applicable, , drop = FALSE]
+  applicable <- exact[pairs$applicable, , drop = FALSE]
   max_cor_diff <- .max_or_nan(applicable$abs_diff)
   max_target <- if (!compared_target) NA_real_ else
     .max_or_nan(applicable$abs_diff_target)
@@ -397,7 +420,7 @@
               "stable", pairs$measured_resolution)
     }
   )
-  list(diff = diff, pairs = pairs, verdict = verdict)
+  list(diff = diff, exact = exact, pairs = pairs, verdict = verdict)
 }
 
 
@@ -419,14 +442,17 @@
 #' the row is, `"close"` when none is and one passed, `"given as strata"`
 #' for a row given as strata with nothing to judge, and `"unavailable"`
 #' when no verdict could be formed.
+#' @param errors The marginal errors before rounding, by `agd_row`.
+#' @param correlations The correlation differences before rounding, by
+#'   `agd_row`, or `NULL`.
 #' @noRd
-.row_verdicts <- function(result, correlations, applicable, agd,
+.row_verdicts <- function(errors, correlations, applicable, agd,
                           skip = integer(0), sub_rows = integer(0)) {
-  rows <- sort(unique(result$agd_row))
+  rows <- sort(unique(errors$agd_row))
   drawn_only <- c("resolution", "target_moments", "target_correlation",
                   "resolution_correlation")
   out <- lapply(rows, function(r) {
-    m <- result[result$agd_row == r, , drop = FALSE]
+    m <- errors[errors$agd_row == r, , drop = FALSE]
     e <- c(resolution = .max_or_nan(m$resolution_error),
            target_moments = .max_or_nan(m$grid_error),
            declaration = .max_or_nan(m$declaration_error))
@@ -450,7 +476,7 @@
       "drawn given a subgroup" else "drawn"
     data.frame(agd_row = r, study = as.character(agd[[".study"]])[[r]],
                treatment = as.character(agd[[".trt"]])[[r]], points = points,
-               t(v), worst = .max_or_nan(e), status = status,
+               t(v), worst = round(.max_or_nan(e), 4), status = status,
                stringsAsFactors = FALSE)
   })
   res <- do.call(rbind, out)
@@ -506,8 +532,11 @@
 #' The overall verdicts, the rows counted by status, and the rows with the
 #' largest errors first (at most ten), each named by study, treatment and
 #' row.
+#' @param lattice Whether a drawn row has a margin left out of the
+#'   resolution.
 #' @noRd
-.print_study_check <- function(out, n_int_orig, n_int_double, agd) {
+.print_study_check <- function(out, n_int_orig, n_int_double, agd,
+                               lattice = FALSE) {
   if (all(out$rows$points == "given as strata")) {
     cat(sprintf(paste("Integration check: every one of %d aggregate rows is",
                       "given as strata\n"), nrow(out$rows)))
@@ -521,6 +550,13 @@
       "correlation within 0.02.\n")
   v <- unlist(out$verdict)
   cat(paste(sprintf("  %s: %s", names(v), v), collapse = "\n"), "\n")
+  if (lattice) {
+    cat(paste0(
+      "Binary and categorical margins are left out of the resolution: ",
+      "their two grids differ\nonly by rounding, within 3 / (4 n_int) by ",
+      "construction.\n"
+    ))
+  }
   counts <- table(factor(out$rows$status,
                          c("not finite", "review", "close", "given as strata",
                            "unavailable")))

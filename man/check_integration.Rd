@@ -69,14 +69,16 @@ grid's largest departure from the declared distribution in units of
 its budget: the mean error over 0.01 SD and the SD error over 0.02 SD,
 or for a binary or count margin the largest error of a cumulative
 probability over \verb{1 / (2 n_int)}), \code{declaration_error} (the declared
-distribution's departure from the row's reported mean and SD, in the
-same units) and \code{resolution_error} (the difference between the grid
-at \code{n_int} and the grid at \verb{2 n_int}: for a continuous or count margin
+distribution's departure from the row's reported mean and, but for a
+binary margin, SD, in the same units) and \code{resolution_error} (the
+difference between the grid at \code{n_int} and the grid at \verb{2 n_int}: for a
+continuous or count margin
 \verb{max(|m_1 - m_2| / (0.01 s), |s_1 - s_2| / (0.02 s))}, with \code{m} and \code{s}
 the grids' means and SDs and \code{s} the declared SD; for a binary margin
 \verb{|p_1 - p_2| / (3 / (4 n_int))}; for a categorical group the largest
 difference of a cumulative level probability over \verb{3 / (4 n_int)}). A
-value at or below 1 is within budget.
+value at or below 1 is within budget, judged before the tables are
+rounded for display.
 
 The printed resolution line is the largest \code{resolution_error} over the
 margins it can judge. Under the ranked construction a binary or
@@ -171,7 +173,10 @@ holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
 verdicts (\code{"close"}, \code{"review"}, \code{"unavailable"}, \code{"given as strata"}
 or \code{"not finite"}), \code{worst} (its largest error in units of the budgets,
 correlation differences over 0.02) and \code{status} (\code{"review"} when any of
-its verdicts is). The printed summary counts the rows by status and
+its verdicts is). The binary and categorical margins of the ranked
+construction enter neither the \code{resolution} verdicts nor \code{worst}, which
+measure no resolution on them: a row with no other margin reads
+\code{"unavailable"} there. The printed summary counts the rows by status and
 lists the ten with the largest errors.
 
 A row given as strata (\code{\link[=set_strata]{set_strata()}}) takes its strata as points,

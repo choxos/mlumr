@@ -1185,14 +1185,16 @@ unnest_integration <- function(data) {
 #'   its budget: the mean error over 0.01 SD and the SD error over 0.02 SD,
 #'   or for a binary or count margin the largest error of a cumulative
 #'   probability over `1 / (2 n_int)`), `declaration_error` (the declared
-#'   distribution's departure from the row's reported mean and SD, in the
-#'   same units) and `resolution_error` (the difference between the grid
-#'   at `n_int` and the grid at `2 n_int`: for a continuous or count margin
+#'   distribution's departure from the row's reported mean and, but for a
+#'   binary margin, SD, in the same units) and `resolution_error` (the
+#'   difference between the grid at `n_int` and the grid at `2 n_int`: for a
+#'   continuous or count margin
 #'   `max(|m_1 - m_2| / (0.01 s), |s_1 - s_2| / (0.02 s))`, with `m` and `s`
 #'   the grids' means and SDs and `s` the declared SD; for a binary margin
 #'   `|p_1 - p_2| / (3 / (4 n_int))`; for a categorical group the largest
 #'   difference of a cumulative level probability over `3 / (4 n_int)`). A
-#'   value at or below 1 is within budget.
+#'   value at or below 1 is within budget, judged before the tables are
+#'   rounded for display.
 #'
 #'   The printed resolution line is the largest `resolution_error` over the
 #'   margins it can judge. Under the ranked construction a binary or
@@ -1278,7 +1280,10 @@ unnest_integration <- function(data) {
 #' verdicts (`"close"`, `"review"`, `"unavailable"`, `"given as strata"`
 #' or `"not finite"`), `worst` (its largest error in units of the budgets,
 #' correlation differences over 0.02) and `status` (`"review"` when any of
-#' its verdicts is). The printed summary counts the rows by status and
+#' its verdicts is). The binary and categorical margins of the ranked
+#' construction enter neither the `resolution` verdicts nor `worst`, which
+#' measure no resolution on them: a row with no other margin reads
+#' `"unavailable"` there. The printed summary counts the rows by status and
 #' lists the ten with the largest errors.
 #'
 #' A row given as strata ([set_strata()]) takes its strata as points,
@@ -1572,8 +1577,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   lattice <- identical(construction, "ranked") &
     (binary | stats_orig$covariate %in% names(groups))
   max_diff <- max_known(res_ratio[!lattice])
-  max_grid <- max_known(result$grid_error)
-  max_declared <- max_known(result$declaration_error)
+  # Judged before rounding: the table rounds what it displays.
+  max_grid <- max_known(pick("grid_error"))
+  max_declared <- max_known(pick("declaration_error"))
 
   if (verbose) {
     cat(sprintf("Integration check: n_int = %d vs %d\n", n_int_orig, n_int_double))
@@ -1670,14 +1676,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                  counts_double = data_doubled$integration_counts,
                                  latent = latent, implied = implied)
     if (!is.null(cor_result$diff$abs_diff_target)) {
-      cor_result$diff$abs_diff_target[
-        cor_result$diff$agd_row %in% .subgroup_rows(agd)
-      ] <- NA_real_
+      conditional_pair <- cor_result$diff$agd_row %in% .subgroup_rows(agd)
+      cor_result$diff$abs_diff_target[conditional_pair] <- NA_real_
+      cor_result$exact$abs_diff_target[conditional_pair] <- NA_real_
     }
     # The maxima run over the pairs with a correlation to realize; the rest
     # are counted and named.
     pairs <- .int_cor_pair_status(cor_result$diff, stats_orig, target_sd)
-    applicable <- cor_result$diff[pairs$applicable, , drop = FALSE]
+    applicable <- cor_result$exact[pairs$applicable, , drop = FALSE]
     max_cor_diff <- .max_finite(applicable$abs_diff)
     compared_target <- !is.null(cor_target) || !is.null(implied)
     max_target_cor_diff <- if (!compared_target) NA_real_ else
@@ -1777,26 +1783,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     if (!is.null(implied)) pairs$unresolved <- unresolved
     out$correlation_pairs <- pairs
   }
-  # A nominal group is integrated as independent of the others: how far the
-  # patient-level data agree (nominal_independence()).
-  if (length(.nominal_groups(groups))) {
-    independence <- .data_independence(data)
-    .warn_nominal_association(independence)
-    out$nominal_independence <- independence
-    if (verbose && !is.null(independence)) {
-      tested <- independence[!is.na(independence$effect), , drop = FALSE]
-      if (nrow(tested)) {
-        cat("Nominal groups against the other covariates in the patient-level",
-            "data:\n", paste(sprintf("  %s ~ %s%s: %s%s\n", tested$group,
-                                     tested$covariate,
-                                     ifelse(tested$test == "table", "",
-                                            sprintf(" (%s)", tested$test)),
-                                     .independence_effect_text(tested),
-                                     .independence_strata_text(tested)),
-                             collapse = ""), sep = "")
-      }
-    }
-  }
+  out <- .with_nominal_check(out, data, groups, verbose)
   # Data with subgroup tables: each table's rows also by their positions in
   # the data as given.
   if (!is.null(agd[[".input_row"]])) {
@@ -1821,6 +1808,35 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   .warn_not_finite(out)
   invisible(out)
 }
+
+#' How far the patient-level data agree with a nominal group's independence
+#'
+#' A nominal group is integrated as independent of the other covariates:
+#' the table of [nominal_independence()] is added to the result and printed,
+#' and each clear association warned of. Used by both shapes of
+#' check_integration().
+#' @noRd
+.with_nominal_check <- function(out, data, groups, verbose) {
+  if (!length(.nominal_groups(groups))) return(out)
+  independence <- .data_independence(data)
+  .warn_nominal_association(independence)
+  out$nominal_independence <- independence
+  if (verbose && !is.null(independence)) {
+    tested <- independence[!is.na(independence$effect), , drop = FALSE]
+    if (nrow(tested)) {
+      cat("Nominal groups against the other covariates in the patient-level",
+          "data:\n", paste(sprintf("  %s ~ %s%s: %s%s\n", tested$group,
+                                   tested$covariate,
+                                   ifelse(tested$test == "table", "",
+                                          sprintf(" (%s)", tested$test)),
+                                   .independence_effect_text(tested),
+                                   .independence_strata_text(tested)),
+                           collapse = ""), sep = "")
+    }
+  }
+  out
+}
+
 
 #' The resolution error of each declared categorical group's level code
 #'
@@ -1860,6 +1876,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 
 
 #' Pairwise-correlation diagnostics for integration points
+#' @return A list of `diff`, the table of the pairs, rounded, and `exact`,
+#'   its two differences before rounding, by which they are judged.
 #' @noRd
 .int_cor_stats <- function(X_orig, X_double, cov_names, n_agd, cor_target = NULL,
                            cor_method = "pearson", counts = NULL,
@@ -1867,7 +1885,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                            implied = NULL) {
   K <- length(cov_names)
   pairs <- utils::combn(seq_len(K), 2, simplify = FALSE)
-  rows <- vector("list", length(pairs) * n_agd)
+  rows <- exact <- vector("list", length(pairs) * n_agd)
   idx <- 1L
   for (k in seq_len(n_agd)) {
     Xo <- X_orig[k, , , drop = FALSE]
@@ -1908,10 +1926,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         abs_diff_target = round(abs(rho_d - compared), 4),
         stringsAsFactors = FALSE
       )
+      exact[[idx]] <- data.frame(abs_diff = abs(rho_o - rho_d),
+                                 abs_diff_target = abs(rho_d - compared))
       idx <- idx + 1L
     }
   }
-  list(diff = do.call(rbind, rows))
+  list(diff = do.call(rbind, rows), exact = do.call(rbind, exact))
 }
 
 

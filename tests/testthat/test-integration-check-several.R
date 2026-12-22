@@ -158,3 +158,90 @@ test_that("each row reads the types of its own study's distributions", {
   # The count is judged on its cumulative probabilities.
   expect_lte(x2$grid_error[x2$study == "S4"], 1)
 })
+
+# One binary and one continuous covariate over two aggregate studies, or the
+# binary one alone; the patient-level study shares treatment A.
+.cs_lattice <- function(covs) {
+  ipd <- data.frame(trt = "A", study = "S1", y = rep(0:1, each = 20),
+                    b = rep(0:1, 20), x = seq(-1, 1, length.out = 40))
+  agd <- function(trt, study) {
+    set_agd(data.frame(trt = trt, study = study, n = 50, r = 20, b_mean = 0.4,
+                       x_mean = 0, x_sd = 1), "trt", outcome_n = "n",
+            outcome_r = "r", study = "study",
+            cov_means = paste0(covs, "_mean"),
+            cov_sds = c(b = NA, x = "x_sd")[covs],
+            cov_types = c(b = "binary", x = "continuous")[covs])
+  }
+  dat <- combine_data(set_ipd(ipd, "trt", "y", covs, study = "study"),
+                      list(agd("B", "S2"), agd("C", "S3")))
+  ds <- list(b = distr(qbern, prob = b_mean),
+             x = distr(stats::qnorm, mean = x_mean, sd = x_sd))[covs]
+  suppressWarnings(do.call(add_integration, c(
+    list(dat, n_int = 64L, verbose = FALSE), ds
+  )))
+}
+
+test_that("binary margins measure no resolution in any study", {
+  only <- .cs_lattice("b")
+  ck <- check_integration(only, verbose = FALSE)
+  expect_identical(ck$verdict$resolution, "unavailable")
+  expect_identical(ck$rows$resolution, rep("unavailable", 2L))
+  expect_identical(ck$rows$status, rep("close", 2L))
+  expect_equal(ck$rows$worst, ck$marginals$grid_error)
+  # Still reported, near two thirds of its budget at any n_int.
+  expect_equal(ck$marginals$resolution_error, rep(2 / 3, 2L), tolerance = 1e-3)
+  expect_output(check_integration(only), "left out of the resolution")
+
+  both <- .cs_lattice(c("b", "x"))
+  ck <- check_integration(both, verbose = FALSE)
+  m <- ck$marginals
+  expect_identical(ck$verdict$resolution, .moment_verdict(
+    max(m$resolution_error[m$covariate == "x"]), 1, "stable"
+  ))
+})
+
+test_that("a nominal group's association is checked in every study", {
+  net <- .cc_network(FALSE)
+  expect_equal(
+    suppressWarnings(check_integration(net, verbose = FALSE))$
+      nominal_independence,
+    suppressWarnings(nominal_independence(net))
+  )
+  # Patients whose covariate follows the group: a clear association.
+  net$ipd$data$x <- net$ipd$data$g2 * 3 + net$ipd$data$x / 100
+  messages <- character(0)
+  withCallingHandlers(check_integration(net, verbose = FALSE),
+                      warning = function(w) {
+                        messages <<- c(messages, conditionMessage(w))
+                        invokeRestart("muffleWarning")
+                      })
+  expect_true(any(grepl("draw the group independently", messages)))
+  expect_output(suppressWarnings(check_integration(net)), "Nominal groups")
+})
+
+test_that("a verdict is formed before rounding, on the declared SD", {
+  shifted <- .cs_lattice("x")
+  expect_identical(check_integration(shifted, verbose = FALSE)$
+                     verdict$declaration, "close")
+  # 0.0100002 SD away: 1.00002 budgets, which the table rounds to 1.
+  shifted$agd$data$x_mean <- 0
+  specs <- shifted$integration_specs
+  for (s in names(specs$studies)) {
+    specs$studies[[s]]$ds$x$args$mean <- 0
+  }
+  shifted$integration_specs <- specs
+  shifted$agd$data$x_mean <- 0.0100002
+  ck <- check_integration(shifted, verbose = FALSE)
+  expect_equal(ck$marginals$declaration_error, rep(1, 2L))
+  expect_identical(ck$verdict$declaration, "review")
+  expect_identical(ck$rows$declaration, rep("review", 2L))
+
+  # In units of the declared SD: 0.0202 of an SD of 1, not of 1.0202.
+  expect_equal(.declaration_error("continuous", c(0, 1), FALSE, 0, 0, 1.0202),
+               0.0202 / 0.02)
+  # A count's reported SD is compared: 2 against sqrt(2).
+  expect_equal(.declaration_error("discrete", c(2, sqrt(2)), FALSE, 0, 2, 2),
+               (2 - sqrt(2)) / (0.02 * sqrt(2)))
+  expect_equal(.declaration_error("binary", c(0.4, sqrt(0.24)), FALSE, 0, 0.4,
+                                  2), 0)
+})

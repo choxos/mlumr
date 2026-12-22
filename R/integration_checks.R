@@ -61,8 +61,8 @@
 #' over `1 / (2 n_int)`, otherwise the mean error over `0.01` SD and the SD
 #' error over `0.02` SD; and `declaration_error`, the departure of the
 #' declared distribution from the reported summaries in the same units (the
-#' mean over `0.01` SD, the SD over `0.02` SD, against the reported SD when
-#' there is one). A value at or below one is within budget; `NA` where a
+#' mean over `0.01` SD, the SD over `0.02` SD, of the declared
+#' distribution). A value at or below one is within budget; `NA` where a
 #' moment cannot be established or nothing is reported.
 #' @param X The points, `[n_agd_rows, n_int, n_cov]`.
 #' @noRd
@@ -229,22 +229,21 @@
 
 #' A declared distribution against one row's reported summaries
 #'
-#' In units of the budget: the mean over `0.01` SD, and for a continuous
-#' covariate the SD over `0.02` SD, against the reported SD when there is
-#' one. A reported SD is unreported when missing, zero when at most `tol`
-#' (`.spread_floor()` at the declared mean: a constant population), and a
-#' scale otherwise; a binary margin's SD is its
-#' prevalence's and is not compared. Zero spread on either side is judged by
-#' equality, a constant against a variable population being an error at any
-#' mean. A declared distribution without a finite mean and SD cannot have
-#' the reported summaries (`Inf`); nothing reported gives `NA`.
+#' In units of the budget: the mean over `0.01` SD, and but for a binary
+#' covariate the SD over `0.02` SD, the SD being the declared one, as for
+#' the points. A reported SD is unreported when missing and zero when at most
+#' `tol` (`.spread_floor()` at the declared mean: a constant population); a
+#' binary margin's SD is its prevalence's and is not compared. Zero spread on
+#' either side is judged by equality, a constant against a variable
+#' population being an error at any mean. A declared distribution without a
+#' finite mean and SD cannot have the reported summaries (`Inf`); nothing
+#' reported gives `NA`.
 #' @param dm The declared mean and SD; `constant` whether that SD is zero to
 #'   `tol`.
 #' @param sm,ss The row's reported mean and SD.
 #' @noRd
 .declaration_error <- function(type, dm, constant, tol, sm, ss) {
-  continuous <- type == "continuous"
-  sd_known <- continuous && is.finite(ss)
+  sd_known <- type != "binary" && is.finite(ss)
   sd_zero <- sd_known && ss <= tol
   if (!is.finite(sm)) return(NA_real_)
   if (!all(is.finite(dm))) return(Inf)
@@ -252,9 +251,10 @@
     same_spread <- constant && (!sd_known || sd_zero)
     return(if (same_spread && abs(dm[[1L]] - sm) <= tol) 0 else Inf)
   }
-  scale <- if (sd_known) ss else dm[[2L]]
-  e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * scale)
-  if (sd_known) e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * ss))
+  e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * dm[[2L]])
+  if (sd_known) {
+    e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * dm[[2L]]))
+  }
   e
 }
 
