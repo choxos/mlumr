@@ -231,6 +231,16 @@ test_that("arms whose likelihood is unimodal are told apart from the others", {
   surv$distribution <- "weibull"
   surv$stan_data$ipd_delay_time <- c(0, 1)
   expect_identical(um(surv), c(TRUE, FALSE, FALSE))
+  # Aggregate data alone: every column is a row's.
+  surv$stan_data$ipd_delay_time <- numeric(0)
+  expect_identical(.study_unit_unimodal_arms(surv, c(1L, 2L, 3L, 3L), 0L),
+                   rep(FALSE, 3L))
+  expect_identical(
+    .study_unit_unimodal_arms(obj("binomial", n_mu = 3L, link = 2L,
+                                  n_agd_rows = 4L, agd_family = 1L),
+                              c(1L, 2L, 3L, 3L), 0L),
+    c(TRUE, TRUE, FALSE)
+  )
 })
 
 test_that("an arm whose integrand is flat on one side is integrated right", {

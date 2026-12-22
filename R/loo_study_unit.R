@@ -680,7 +680,7 @@
   sd <- object$stan_data
   n_mu <- sd$n_mu
   if (.study_unit_log_concave(object)) return(rep(TRUE, n_mu))
-  rows <- tabulate(arm_of_col[-seq_len(n_ipd)], n_mu)
+  rows <- tabulate(arm_of_col[seq_along(arm_of_col) > n_ipd], n_mu)
   family <- object$family
   if (identical(family, "survival")) {
     info <- .survival_distribution_info(object$distribution)
