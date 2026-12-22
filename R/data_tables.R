@@ -224,11 +224,15 @@
   n_rows <- tabulate(id, length(keys))
   n <- if (type == "ipd" || inherits(src, "mlumr_agd_surv")) {
     as.numeric(n_rows)
-  } else if (".n" %in% names(rows)) {
-    vapply(seq_along(keys), function(i) sum(as.numeric(rows[[".n"]][id == i])),
-           numeric(1))
   } else {
-    rep(NA_real_, length(keys))
+    size <- as.numeric(rows[[".n"]] %||% rep(NA_real_, nrow(rows)))
+    # The strata of a row count its patients, also where the row does not.
+    counted <- vapply(seq_along(size), function(r) {
+      at <- src$strata$.row == r
+      if (any(at)) sum(src$strata$.count[at]) else NA_real_
+    }, numeric(1))
+    size <- ifelse(is.na(size), counted, size)
+    vapply(seq_along(keys), function(i) sum(size[id == i]), numeric(1))
   }
   list(
     keys = keys,
