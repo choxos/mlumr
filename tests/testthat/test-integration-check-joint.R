@@ -609,9 +609,8 @@ test_that("a covariate with a steep quantile function has its moments", {
   d <- .cj_data(diag(3), x3 = TRUE, x3_distr = steep)
   ck <- .cj_check(d)
   x3 <- ck$cells[ck$cells$covariate == "x3", ]
-  second <- stats::integrate(function(z) stats::plogis(20 * z)^2 *
-                               stats::dnorm(z), -0.8, 0.8,
-                             rel.tol = 1e-10)$value +
+  square <- function(z) stats::plogis(20 * z)^2 * stats::dnorm(z)
+  second <- stats::integrate(square, -0.8, 0.8, rel.tol = 1e-10)$value +
     stats::pnorm(0.8, lower.tail = FALSE)
   expect_equal(x3$mean_target, rep(0.5, 4L), tolerance = 1e-5)
   expect_equal(x3$sd_target, rep(sqrt(second - 0.25), 4L), tolerance = 1e-5)
@@ -640,16 +639,34 @@ test_that("a covariate with a steep quantile function has its moments", {
       stats::integrate(given, lo, hi, rel.tol = 1e-8)$value
     }
     p <- area(0.3, 8) / (area(-8, 0.3) + area(0.3, 8))
-    n1 <- .unit_nodes()
-    z1 <- as.vector(.joint_first_scores(n1$v, i1, i2, cor[1, 2]))
     got <- .score_moments(
       function(t) eval_distr(step, stats::pnorm(t), list()),
-      .cell_other_density(z1, n1$w, i2, cor[1, 2], cor[3, 1:2]), c(-8, 8)
+      .cell_other_density(i1, i2, cor[1, 2], cor[3, 1:2]), c(-8, 8)
     )
     expect_equal(got$mean, p, tolerance = 1e-5, info = cell)
     expect_equal(got$sd, sqrt(p * (1 - p)), tolerance = 1e-5, info = cell)
   }
   for (cell in 1:4) expect_moments(cell)
+})
+
+test_that("a score that follows a table's score has its law in the cells", {
+  # x3 at a latent correlation of 0.999999 with x1, split at zero, and none
+  # with x2: given x1 > 0 its score is a half normal but for 1e-6, a sharp
+  # edge that fixed nodes placed a hundredth of a level off.
+  r <- 0.999999
+  s <- sqrt(1 - r^2)
+  for (first in list(TRUE, FALSE)) {
+    i <- if (first) list(c(0, Inf), c(-Inf, 0.4)) else list(c(-Inf, 0.4), c(0, Inf))
+    cor3 <- if (first) c(r, 0) else c(0, r)
+    f <- .cell_other_density(i[[1L]], i[[2L]], 0, cor3)
+    edges <- .score_breaks(c(0, Inf), r, s)
+    at <- c(-0.5, 0.3, 1.1)
+    expect_equal(.score_cdf(f, c(-9, 8), edges, at),
+                 pmax(2 * stats::pnorm(at) - 1, 0), tolerance = 1e-9)
+    got <- .score_moments(identity, f, c(-9, 8), edges)
+    expect_equal(got$mean, r * sqrt(2 / pi), tolerance = 1e-9)
+    expect_equal(got$sd, sqrt(1 - r^2 * 2 / pi), tolerance = 1e-9)
+  }
 })
 
 test_that("variances in a cell keep a covariate's spread at a far location", {
