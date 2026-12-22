@@ -291,11 +291,12 @@
       const <- -log(aux) - log(tm) - log(k) / 2
     }
     sv <- per_draw(s)
-    # Q(k, exp(w)) is entire in w; the strip of 1.25 keeps its growth near
-    # that of the normal factor (measured: 2e-13 at 1.25, 7e-13 at 1.5).
-    ls <- .log_mean_log_concave(c0, sv, function(w, j) {
-      .log_gamma_variable_surv(w, k[j])
-    }, 1.25, 0)
+    ls <- .log_mean_gamma_tail(c0, sv, k)
+    # Near a survival of one the mean of the lower tail keeps the cumulative
+    # hazard, which the quadrature of the upper tail rounds away.
+    near <- which(ls > -1e-3)
+    ls[near] <- log1p(-exp(.log_mean_gamma_tail(c0[near], sv[near], k[near],
+                                                lower = TRUE)))
     if (hazard) {
       # The density's log is k w - exp(w) up to `const - lgamma(k)`; it is
       # averaged as it is, not as the cloglog probability at c + k s^2 that
@@ -392,6 +393,54 @@
   list(l = -abs(w) - 2 * log1p(exp(-abs(w))), d1 = q - p, d2 = -2 * p * q)
 }
 
+#' Log of a tail of a gamma variable averaged over a normal shift of its log
+#'
+#' `log E[Q(k, exp(c + s u))]`, `u ~ N(0, 1)`, or with `lower` that of `P = 1
+#' - Q`, by `.log_mean_log_concave()`. In `u` the tail turns over a width of
+#' about `1 / (s sqrt(k))`, which the step set from the normal factor does
+#' not resolve when `s sqrt(k)` is large. There the two variables change
+#' places: with `G` a gamma variable of shape `k`, the mean is `E[Phi((log G -
+#' c) / s)]`, taken over `v = sqrt(k) (log G - log(k))`, whose density has
+#' unit scale and in which the normal tail turns over a width `s sqrt(k) >
+#' 1`.
+#' @noRd
+.log_mean_gamma_tail <- function(c, s, k, lower = FALSE) {
+  out <- ifelse((c > 0) == lower, 0, -Inf)
+  swap <- is.finite(c) & k >= 10 & s^2 * k > 1
+  same <- is.finite(c) & !swap
+  if (any(same)) {
+    kk <- k[same]
+    # Q(k, exp(w)) is entire in w; the strip of 1.25 keeps its growth near
+    # that of the normal factor (measured: 2e-13 at 1.25, 7e-13 at 1.5).
+    out[same] <- .log_mean_log_concave(c[same], s[same], function(w, j) {
+      .log_gamma_variable_surv(w, kk[j], lower)
+    }, 1.25, 0)
+  }
+  if (any(swap)) {
+    kk <- k[swap]
+    rk <- sqrt(kk)
+    r <- s[swap] * rk
+    at <- (log(kk) - c[swap]) / s[swap]
+    side <- if (lower) -1 else 1
+    # The log density of v at zero over that of a standard normal.
+    top <- stats::dgamma(kk, kk, log = TRUE) + log(kk) / 2 + log(2 * pi) / 2
+    out[swap] <- .log_mean_log_concave(
+      numeric(length(kk)), rep(1, length(kk)), function(v, j) {
+        u <- v / rk[j]
+        z <- side * (at[j] + v / r[j])
+        lz <- stats::pnorm(z, log.p = TRUE)
+        # The normal hazard, by its expansion where the two logs cancel.
+        hz <- ifelse(z < -100, -z - 1 / z,
+                     exp(stats::dnorm(z, log = TRUE) - lz))
+        list(l = v^2 / 2 + top[j] - kk[j] * (expm1(u) - u) + lz,
+             d1 = v - rk[j] * expm1(u) + side * hz / r[j],
+             d2 = 1 - exp(u) - pmax(hz * (z + hz), 0) / r[j]^2)
+      }, 1.25 * rk, 0
+    )
+  }
+  out
+}
+
 #' Log survival of the log of a gamma variable of shape `k` at `w`, and its
 #' derivatives
 #'
@@ -403,9 +452,21 @@
 #' `exp(w)`, and `r` is taken from the asymptotic series of `Q` instead: `r
 #' = exp(w) - (k - 1)`, to a relative `k^2 exp(-2 w)`, so that `l'' = -r`;
 #' where `exp(w)` overflows both are infinite and `l` is `-Inf`.
+#'
+#' With `lower`, `l = log P(k, exp(w))` instead: `l' = r = exp(k w - exp(w) -
+#' lgamma(k) - l)` and `l'' = r (k - exp(w) - r)`, at most zero too.
 #' @noRd
-.log_gamma_variable_surv <- function(w, k) {
+.log_gamma_variable_surv <- function(w, k, lower = FALSE) {
   k <- rep_len(k, length(w))
+  if (lower) {
+    x <- exp(w)
+    l <- ifelse(w < -700, k * w - lgamma(k + 1),
+                stats::pgamma(x, shape = k, log.p = TRUE))
+    r <- exp(k * w - x - lgamma(k) - l)
+    d2 <- r * (k - x - r)
+    d2[r == 0] <- 0
+    return(list(l = l, d1 = r, d2 = pmin(d2, 0)))
+  }
   l <- .r_log_gamma_surv_from_log_x(k, w)
   x <- exp(w)
   r <- exp(k * w - x - lgamma(k) - l)

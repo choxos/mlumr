@@ -376,3 +376,60 @@ test_that("a slope that overflows at the center still finds the mode", {
   expect_equal(far$d1, -(exp(c(30, 700, 1000)) - 1))
   expect_true(all(far$d2 < 0))
 })
+
+# E[Q(k, exp(c + s u))] with the two variables exchanged: E[Phi((log G - c) /
+# s)] for a gamma variable G of shape k, by integrate() over sqrt(k) log(G /
+# k), whose density has unit scale at any large k.
+.gamma_mean_oracle <- function(c, s, k) {
+  f <- function(v) {
+    u <- v / sqrt(k)
+    exp(stats::dgamma(k, k, log = TRUE) + log(k) / 2 - k * (expm1(u) - u)) *
+      stats::pnorm((log(k) + u - c) / s)
+  }
+  stats::integrate(f, -12, 12, rel.tol = 1e-12, subdivisions = 2000L)$value
+}
+
+test_that("the averaged gamma survival resolves a large shape", {
+  # The survival turns over a width 1 / sqrt(k) of the normal shift.
+  t <- exp(-0.23)
+  for (k in c(20, 100, 1000, 1e5)) {
+    for (tau in c(0.3, 0.5, 1, 2)) {
+      info <- sprintf("shape %g tau %g", k, tau)
+      got <- mlumr:::.surv_mean_logs(
+        list(surv_info = list(dist_code = 8L)), matrix(-log(k)),
+        list(aux = k, aux2 = 1), t, NULL, FALSE, tau
+      )$log_s
+      expect_equal(exp(as.vector(got)),
+                   .gamma_mean_oracle(log(t) + log(k), tau, k),
+                   tolerance = 1e-10, info = info)
+      # The generalized gamma of the same curve: sigma = 1 / sqrt(k).
+      got <- mlumr:::.surv_mean_logs(
+        list(surv_info = list(dist_code = 9L)), matrix(0),
+        list(aux = 1 / sqrt(k), aux2 = k), t, NULL, FALSE, tau
+      )$log_s
+      expect_equal(exp(as.vector(got)),
+                   .gamma_mean_oracle(log(t) + log(k), tau, k),
+                   tolerance = 1e-10, info = info)
+    }
+  }
+})
+
+test_that("an averaged curve keeps the cumulative hazard near time zero", {
+  # To first order the failure probability of eta + tau u is that at eta
+  # times exp(p^2 tau^2 / 2), p the power of exp(-eta) in it.
+  t <- 1e-12
+  a <- 2.5
+  tau <- 0.4
+  lead <- t^a * exp(-a * 0.3 + a^2 * tau^2 / 2)
+  cases <- list(list(5L, lead), list(7L, lead),
+                list(8L, lead / gamma(a + 1)))
+  for (case in cases) {
+    got <- mlumr:::.surv_mean_logs(
+      list(surv_info = list(dist_code = case[[1L]])), matrix(0.3),
+      list(aux = a, aux2 = 1), c(0, t), NULL, FALSE, tau
+    )$log_s
+    expect_identical(as.vector(got)[[1L]], 0)
+    expect_equal(-as.vector(got)[[2L]] / case[[2L]], 1, tolerance = 1e-9,
+                 info = paste("dist", case[[1L]]))
+  }
+})
