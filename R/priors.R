@@ -669,7 +669,8 @@ validate_prior <- function(prior, param_name = "parameter") {
 #' @noRd
 is_single_prior <- function(x) {
   # Exact: a list named by covariates must not partially match `$distribution`.
-  is.list(x) && !is.null(x[["distribution"]])
+  # A list there is the prior of a covariate with that name.
+  is.list(x) && !is.null(x[["distribution"]]) && !is.list(x[["distribution"]])
 }
 
 #' Put named coefficient prior lists in the model's covariate order
