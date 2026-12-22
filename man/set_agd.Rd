@@ -326,7 +326,8 @@ published margins cannot check: where the nominal variable and the other
 covariate are associated in the arm's patients, the reported cohort's
 cells are misplaced and the uncertainty of the association is not in the
 posterior. print() and summary() of the fit say so, and
-\code{\link[=nominal_independence]{nominal_independence()}} tests the association in the patient-level data.
+\code{\link[=nominal_independence]{nominal_independence()}} tests the association in the patient-level data
+and, given the fit, measures how far one could move the marginal effects.
 A nominal group declared dependent on another covariate is refused.
 Where a covariate of the pair is binary or discrete and the other
 continuous, the standard error is a jackknife over groups of patients;

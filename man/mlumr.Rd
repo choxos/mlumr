@@ -781,9 +781,9 @@ and print() and summary() say that its uncertainty is not in the
 posterior; so does an arm with a table on a nominal group, whose cells
 are products of the two tables' margins. The sum of a table of more than
 two rows takes time that grows with the square of the cohort's size, and
-\code{mlumr()} warns when it is large, from about 10,000 patients; the number of cross
-tables summed over grows much faster, as a power of the size, but they are
-never listed. Only the default \code{agd_likelihood} reads a joint arm.
+\code{mlumr()} warns when it is large, from about 10,000 patients; the number of
+cross tables summed over grows much faster, as a power of the size, but they
+are never listed. Only the default \code{agd_likelihood} reads a joint arm.
 
 \strong{Identifying the relaxed model.} \code{beta_comparator} is informed only by
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}

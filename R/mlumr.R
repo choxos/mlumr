@@ -749,9 +749,9 @@
 #' posterior; so does an arm with a table on a nominal group, whose cells
 #' are products of the two tables' margins. The sum of a table of more than
 #' two rows takes time that grows with the square of the cohort's size, and
-#' `mlumr()` warns when it is large, from about 10,000 patients; the number of cross
-#' tables summed over grows much faster, as a power of the size, but they are
-#' never listed. Only the default `agd_likelihood` reads a joint arm.
+#' `mlumr()` warns when it is large, from about 10,000 patients; the number of
+#' cross tables summed over grows much faster, as a power of the size, but they
+#' are never listed. Only the default `agd_likelihood` reads a joint arm.
 #'
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
@@ -1682,10 +1682,14 @@ mlumr <- function(data,
   class(out) <- c("mlumr_fit", "list")
 
   .stop_on_strata_deficit(out)
-  .resolution_quietly(check_diagnostics(out))
+  # The lines said once for a whole fit follow below.
+  part <- out
+  part$resolution_part <- TRUE
+  check_diagnostics(part)
 
   mlumr_message("Fitting complete!", verbose = verbose)
   .resolution_message(out, verbose = verbose)
+  .warn_joint_association(out)
   out
 }
 

@@ -1663,9 +1663,9 @@
 #' for the events and for the rest): 8 to 15 ms per million in a gradient, on
 #' 3 to 8 rows and 1,000 to 10,000 patients, on one busy machine. A chain of
 #' 2,000 iterations takes about 16,000 gradients, so 5 million summands are
-#' some quarter of an hour per chain. Time is the only cost, so no size is refused. A table of
-#' two rows has a direct sum of its own and is not counted; the node fits of
-#' an estimated correlation do not repeat the warning.
+#' some quarter of an hour per chain. Time is the only cost, so no size is
+#' refused. A table of two rows has a direct sum of its own and is not counted;
+#' the node fits of an estimated correlation do not repeat the warning.
 #' @noRd
 .warn_joint_cost <- function(data) {
   agd <- data$agd$data
@@ -1971,6 +1971,7 @@
   }))
   out <- .joint_pool_fits(fits, nodes, data)
   .resolution_message(out, verbose = verbose)
+  .warn_joint_association(out)
   out
 }
 

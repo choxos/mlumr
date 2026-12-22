@@ -43,7 +43,9 @@ see the same verdict. It also says whether the resolution of the fit's
 integration points has been checked, as described under the status line
 in \code{\link[=check_resolution]{check_resolution()}}. With ordered aggregate rows it warns about those
 whose category counts the fit does not reproduce, as \code{\link[=check_row_fit]{check_row_fit()}}
-describes.
+describes. It names the arms of two subgroup tables held independent whose
+association could move a marginal effect by more than half a posterior SD
+(\code{\link[=nominal_independence]{nominal_independence()}}).
 }
 \seealso{
 \code{\link[=mlumr]{mlumr()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=check_row_fit]{check_row_fit()}}.

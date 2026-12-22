@@ -9,7 +9,8 @@ nominal_independence(data, seed = 2026, n_perm = 9999, asymptotic = TRUE)
 \arguments{
 \item{data}{An \code{mlumr_data} object integrated with \code{\link[=add_integration]{add_integration()}}
 with a nominal group, or multiply imputed data (the first imputation is
-read).}
+read). Or a fit of \code{\link[=mlumr]{mlumr()}}, whose data are read and whose joint arms
+are measured (\strong{A fit} below).}
 
 \item{seed}{Seed of the permutations, drawn from a stream of their own so
 that the session's random numbers are left untouched.}
@@ -35,7 +36,12 @@ prevalence when binary, or for \code{spread} its mean absolute deviation from
 the source median) and \code{left_out} (sources left out, with the reason);
 \code{NULL} without a nominal group or patient-level data. The attributes
 \code{drawn_rows} and \code{strata_rows} name the aggregate rows whose points are
-drawn and those given as strata.
+drawn and those given as strata. For a fit with a joint arm on a nominal
+group, the attribute \code{movement} is a data frame with one row per arm and
+marginal effect: \code{arm}, \code{estimand}, \code{movement} and \code{mcse} (in posterior
+SDs) and \code{flag} (\code{TRUE}, \code{FALSE}, or \code{NA} when 0.5 is within two Monte
+Carlo errors of the movement); the table itself then has no rows when
+the patient-level data hold no pair to test.
 }
 \description{
 A nominal group declared with \code{categorical(ordered = FALSE)} in
@@ -145,6 +151,33 @@ of 60, 120, 300 and 600 patients with probability about 0.06, 0.15, 0.49
 and 0.87. It checks only the pairs the data hold. \code{\link[=add_integration]{add_integration()}},
 \code{\link[=check_integration]{check_integration()}} and this function read the same table, from the
 stored specification.
+
+\strong{A fit.} An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}
+that has a table on a nominal group is fitted with every odds ratio between
+its two tables fixed at one, and its margins do not say whether that holds.
+Given a fit, this also measures how far each default marginal effect
+(\code{\link[=marginal_effects]{marginal_effects()}}; in every study population for data with more than two
+treatments or studies) could move if it does not. With \code{theta_j} the log
+odds ratio of the designated row of the table of two rows in row \code{j} of the
+other table against its last row, and \code{S_j} the derivative of the arm's log
+likelihood in \code{theta_j} at a posterior draw, the posterior mean of an effect
+\code{g} moves by \verb{sum_j theta_j Cov(g, S_j)} to first order. The movement
+reported is the largest in absolute value over the associations whose odds
+ratio between any two rows is at most 2, divided by the posterior SD of the
+effect. It is computed from about 400 evenly spaced draws (at least 50 for
+each imputation or node of a fit pooled over several), and \code{mcse} is its
+Monte Carlo standard error; being the largest of noisy values, a movement
+that is truly zero reads as one or two of these errors. An arm is flagged
+when the movement less two errors is above 0.5.
+
+An odds ratio of 2 and half a posterior SD are screening conventions, not
+estimates of the association or bounds on the bias. A stronger association
+moves the effect further, and the first order can understate even the
+movement at 2. The movement is that of the posterior through the arm's
+likelihood; the shares of the cells over which an effect in the arm's own
+population is averaged stay those of independence. For a flagged arm, refit
+with \code{subgroup_method = "primary"}, or give one of its two tables only, and
+read both fits. \code{\link[=mlumr]{mlumr()}} and \code{\link[=check_diagnostics]{check_diagnostics()}} name the flagged arms.
 }
 \seealso{
 \code{\link[=categorical]{categorical()}}, \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}}

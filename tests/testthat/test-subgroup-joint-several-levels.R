@@ -428,13 +428,26 @@ test_that("the program's law of several levels is the R law", {
                   worst, worst_grad))
 })
 
+# A fit of an arm whose second table is nominal, made once per model. The
+# relaxed model's arm has events that differ strongly by both tables.
+.js_fits <- new.env()
+.js_nominal_fit <- function(model = "spfa") {
+  if (is.null(.js_fits[[model]])) {
+    rows <- .js_rows(.js_levels, c(100, 60, 40), c(30, 16, 14))
+    if (model == "relaxed") rows$r <- c(60, 10, 50, 10, 20, 30)
+    .js_fits[[model]] <- suppressWarnings(mlumr(
+      .js_data(.js_agd(rows), ordered = FALSE), model = model, chains = 2,
+      iter = 400, warmup = 200, seed = 2026, refresh = 0, verbose = FALSE,
+      engine = "rstan"
+    ))
+  }
+  .js_fits[[model]]
+}
+
 test_that("a joint arm of three levels fits, predicts and gives one unit", {
   skip_on_cran()
-  dat <- .js_data(.js_agd(.js_rows(.js_levels, c(100, 60, 40),
-                                   c(30, 16, 14))), ordered = FALSE)
-  fit <- suppressWarnings(mlumr(dat, chains = 2, iter = 400, warmup = 200,
-                                seed = 2026, refresh = 0, verbose = FALSE,
-                                engine = "rstan"))
+  fit <- .js_nominal_fit()
+  dat <- fit$data
   expect_null(fit$joint_pool)
   expect_identical(ncol(extract_log_lik(fit)), fit$stan_data$n_ipd + 1L)
   # The cohort's marginal risk is the mean over its reported cells.
@@ -454,4 +467,254 @@ test_that("a joint arm of three levels fits, predicts and gives one unit", {
   expect_true(is.finite(dic$DIC) && dic$pD > 0)
   res <- suppressWarnings(suppressMessages(check_resolution(fit)))
   expect_false(is.null(res))
+})
+
+# The association a nominal split leaves out -----------------------------------
+
+# Cell probabilities with the margins of `pi` and the log odds ratios `theta`
+# against the last column.
+.js_associated <- function(pi, theta) {
+  col <- colSums(pi)
+  top <- function(a) col * stats::plogis(a + theta)
+  a <- stats::uniroot(function(a) sum(top(a)) - sum(pi[1, ]), c(-20, 20),
+                      tol = 1e-14)$root
+  rbind(top(a), col - top(a))
+}
+
+test_that("the linear time mean of a table's first row is the recursion's", {
+  withr::local_seed(2026)
+  for (i in 1:60) {
+    L <- sample(2:6, 1)
+    b <- sample(0:40, L, replace = TRUE)
+    if (sum(b) == 0) next
+    w <- matrix(stats::rnorm(2 * L, sd = sample(c(0.5, 4), 1)), 2)
+    if (i %% 3 == 0) w[sample(2, 1), sample(L, 1)] <- -Inf
+    for (a in unique(c(0, 1, sum(b), sample(0:sum(b), 3)))) {
+      z <- .levels_log_z(w, b, a, moment = TRUE)
+      got <- .levels_row_mean(w, b, a)
+      expect_identical(anyNA(got), z$log_z == -Inf)
+      if (z$log_z > -Inf) expect_equal(got, z$mean, tolerance = 1e-9)
+    }
+  }
+})
+
+test_that("an arm's score is the slope of its law in the log odds ratios", {
+  for (link in c("logit", "probit", "cloglog")) {
+    sd <- .js_stan(.js_data(.js_agd(.js_rows(
+      .js_levels, c(100, 60, 40), c(30, 16, 14)
+    )), ordered = FALSE))
+    sd$link <- match(link, c("logit", "probit", "cloglog"))
+    b <- withr::with_seed(2026, matrix(stats::rnorm(3 * sd$nB, sd = 0.4), 3))
+    n_mu <- sd$n_mu
+    fit <- list(stan_data = sd, link = link)
+    coef <- list(mu = b[, seq_len(n_mu), drop = FALSE],
+                 beta = list(b[, -seq_len(n_mu), drop = FALSE]))
+    arm <- .joint_arm_draws(fit, 1L, coef, 1:3)
+    score <- .joint_arm_score(arm)
+    expect_equal(rowSums(score), rep(0, 3), tolerance = 1e-10)
+    two <- function(v) matrix(v, 2L, byrow = TRUE)
+    law <- function(s, theta) {
+      .levels_log_law(two(exp(arm$log_u[s, ])),
+                      log(.js_associated(exp(arm$log_pi), theta)), arm$h,
+                      arm$r, log_u = two(arm$log_u[s, ]),
+                      log_v = two(arm$log_v[s, ]))
+    }
+    for (s in 1:3) {
+      expect_equal(law(s, c(0, 0, 0)), .js_r_law(sd, b[s, ]),
+                   tolerance = 1e-10)
+      slope <- vapply(1:2, function(j) {
+        e <- 1e-4 * (1:3 == j)
+        (law(s, e) - law(s, -e)) / 2e-4
+      }, numeric(1))
+      expect_equal(score[s, 1:2], slope, tolerance = 1e-6)
+    }
+  }
+})
+
+test_that("an arm's cells are read at its own place among several arms", {
+  nominal <- .js_rows(.js_levels, c(100, 60, 40), c(30, 16, 14))
+  nominal$study <- "S2"
+  long <- .js_rows()[c(1:6, 6), ]
+  long$sub[4:7] <- c("z < -1", "z >= -1 & z < 0", "z >= 0 & z < 1", "z >= 1")
+  long$n[4:7] <- c(30, 70, 72, 28)
+  long$r[4:7] <- c(6, 18, 22, 14)
+  dat <- .js_data(.js_agd(rbind(long, nominal)), ordered = FALSE)
+  sd <- .js_stan(dat)
+  expect_identical(as.integer(sd$n_lev), 4:3)
+  fit <- list(data = dat, stan_data = sd, link = "logit")
+  at <- .joint_independent_arms(fit)
+  expect_identical(at, c("S2 (B)" = 2L))
+  # The arm's fields put alone are read the same.
+  one <- sd
+  for (nm in c("H", "R", "cell_in", "log_pi")) {
+    one[[nm]] <- sd[[nm]][2, , drop = FALSE]
+  }
+  one$X_cell <- sd$X_cell[2, , , , drop = FALSE]
+  one$n_lev <- sd$n_lev[2]
+  one$mu_joint <- sd$mu_joint[2]
+  b <- withr::with_seed(2026, matrix(stats::rnorm(2 * sd$nB, sd = 0.4), 2))
+  coef <- list(mu = b[, seq_len(sd$n_mu), drop = FALSE],
+               beta = list(b[, -seq_len(sd$n_mu), drop = FALSE]))
+  arm <- .joint_arm_draws(fit, at[[1L]], coef, 1:2)
+  expect_identical(arm, .joint_arm_draws(list(stan_data = one, link = "logit"),
+                                         1L, coef, 1:2))
+  # The levels are sorted by the text of their conditions: g3, the
+  # reference, and g2 the rest.
+  expect_identical(unname(arm$h), c(200, 100, 40, 100, 60))
+  expect_identical(unname(arm$r), c(60, 40, 14, 30, 16))
+  expect_identical(ncol(arm$log_u), 6L)
+})
+
+test_that("the movement is the largest over the associations it allows", {
+  withr::local_seed(2026)
+  for (L in 2:6) {
+    n <- 200
+    raw <- matrix(stats::rnorm(n * L), n)
+    score <- raw - rowMeans(raw)
+    est <- score %*% matrix(stats::rnorm(2 * L), L) + stats::rnorm(n)
+    parts <- list(list(score = score, est = est, weight = 1,
+                       chain_id = rep(1:2, each = n / 2)))
+    got <- .joint_association_movement(parts, apply(est, 2, stats::sd))
+    # Every pattern of the L levels, shifted so that the last is at zero.
+    at <- as.matrix(expand.grid(rep(list(0:1), L))) * log(2)
+    at <- (at - at[, L])[, -L, drop = FALSE]
+    slope <- stats::cov(est, score[, -L, drop = FALSE]) /
+      apply(est, 2, stats::sd)
+    moved <- abs(slope %*% t(at))
+    expect_equal(got$movement, apply(moved, 1, max), tolerance = 1e-12)
+    # No association inside the set exceeds the vertices.
+    inside <- matrix(stats::runif(500 * L, 0, log(2)), 500)
+    inside <- (inside - inside[, L])[, -L, drop = FALSE]
+    expect_true(all(abs(slope %*% t(inside)) <= got$movement + 1e-12))
+  }
+  # Two parts at fixed weights: a difference between them is no movement.
+  far <- parts[[1L]]
+  far$est <- far$est + 100
+  far$score <- far$score + 5
+  both <- lapply(list(parts[[1L]], far), function(p) {
+    p$weight <- 0.5
+    p
+  })
+  sd <- apply(est, 2, stats::sd)
+  mixed <- .joint_association_movement(both, sd)
+  expect_equal(mixed$movement, got$movement, tolerance = 1e-10)
+  expect_equal(mixed$mcse, got$mcse / sqrt(2), tolerance = 1e-10)
+})
+
+test_that("draws are taken evenly and equally from the chains", {
+  at <- .even_draws(rep(1:4, each = 1000), 4000, 400)
+  expect_identical(as.integer(table(at$chain_id)), rep(100L, 4))
+  expect_identical(range(at$rows), c(1L, 4000L))
+  expect_identical(.even_draws(rep(1:2, c(30, 50)), 80, 400)$chain_id,
+                   rep(1:2, each = 30))
+  expect_length(.even_draws(NULL, 90, 400)$rows, 90)
+})
+
+test_that("a fit's movements agree with reweighting its draws", {
+  skip_on_cran()
+  fit <- .js_nominal_fit("relaxed")
+  tab <- nominal_independence(fit)
+  data_tab <- nominal_independence(fit$data)
+  move <- attr(tab, "movement")
+  expect_identical(as.data.frame(tab), as.data.frame(data_tab),
+                   ignore_attr = TRUE)
+  expect_null(attr(data_tab, "movement"))
+  expect_identical(unique(move$arm), "S1 (B)")
+  expect_identical(nrow(move), nrow(marginal_effects(fit)))
+  expect_true(all(move$movement > 0 & is.finite(move$mcse)))
+
+  # The law rebuilt at the draws is the one the program stored.
+  rows <- seq_len(nrow(fit$draws))
+  arm <- .joint_arm_draws(fit, 1L, .row_coefficient_draws(fit), rows)
+  two <- function(v) matrix(v, 2L, byrow = TRUE)
+  law <- function(pi) {
+    vapply(rows, function(s) {
+      as.numeric(.levels_log_law(
+        two(exp(arm$log_u[s, ])), log(pi), arm$h, arm$r,
+        log_u = two(arm$log_u[s, ]), log_v = two(arm$log_v[s, ])
+      ))
+    }, numeric(1))
+  }
+  base <- law(exp(arm$log_pi))
+  expect_equal(base, fit$draws[["log_lik_joint[1]"]], tolerance = 1e-8)
+
+  # Reweighted means against the first order: the gap falls as the square.
+  g <- as.matrix(marginal_effects(fit, summary = FALSE))
+  slope <- stats::cov(g, .joint_arm_score(arm)) * (1 - 1 / length(rows))
+  gap <- vapply(c(0.1, 0.05), function(size) {
+    theta <- size * c(1, 0, 0)
+    w <- exp(law(.js_associated(exp(arm$log_pi), theta)) - base)
+    exact <- drop(crossprod(g, w / sum(w))) - colMeans(g)
+    first <- drop(slope %*% theta)
+    expect_equal(exact, first, tolerance = 0.2)
+    max(abs(exact - first) / apply(g, 2, stats::sd))
+  }, numeric(1))
+  expect_lt(gap[[2L]] / gap[[1L]], 0.3)
+
+  # The arm says nothing about the index treatment's own slopes, and much
+  # about the comparator's.
+  slopes <- as.matrix(fit$draws[c("beta_index[1]", "beta_comparator[1]")])
+  each <- .joint_association_movement(
+    list(list(score = .joint_arm_score(arm), est = slopes, weight = 1,
+              chain_id = fit$chain_ids)), apply(slopes, 2, stats::sd)
+  )
+  expect_lt(each$movement[[1L]], 4 * each$mcse[[1L]])
+  expect_gt(each$movement[[2L]], 4 * each$mcse[[2L]])
+})
+
+test_that("flagged arms are named once, with what to do", {
+  skip_on_cran()
+  fit <- .js_nominal_fit()
+  said <- function(x) {
+    out <- character(0)
+    withCallingHandlers(suppressMessages(check_diagnostics(x)),
+                        warning = function(w) {
+                          if (inherits(w, "mlumr_joint_association")) {
+                            out <<- c(out, conditionMessage(w))
+                          }
+                          invokeRestart("muffleWarning")
+                        })
+    out
+  }
+  pooled <- fit
+  pooled$joint_pool <- list(
+    nodes = data.frame(rho = c(0.1, 0.2, 0.3), weight = c(1, 4, 1) / 6),
+    fits = list(fit, fit, fit)
+  )
+  imputed <- structure(list(fits = list(fit, fit), m = 2L,
+                            family = fit$family, model = fit$model,
+                            link = fit$link), class = "mlumr_mi_fit")
+  local_mocked_bindings(.joint_association_flag = -1, .package = "mlumr")
+  for (x in list(fit, pooled, imputed)) {
+    line <- said(x)
+    expect_length(line, 1L)
+    expect_match(line, "S1 (B)", fixed = TRUE)
+    expect_match(line, 'subgroup_method = "primary"', fixed = TRUE)
+    # The parts are copies of one fit, so each combination is that fit.
+    move <- attr(nominal_independence(x), "movement")
+    expect_equal(move$movement,
+                 attr(nominal_independence(fit), "movement")$movement,
+                 tolerance = 0.5)
+  }
+  # The fits mlumr() makes on the way leave the warning to the whole.
+  expect_warning(.warn_joint_association(fit), "S1 (B)", fixed = TRUE)
+  expect_no_warning(.mi_lapply(1:2, function(k) .warn_joint_association(fit)))
+  expect_no_warning(.resolution_quietly(.warn_joint_association(fit)))
+  expect_output(print(nominal_independence(fit)), "For a flagged arm, refit",
+                fixed = TRUE)
+  local_mocked_bindings(.joint_association_flag = 1e6, .package = "mlumr")
+  expect_length(said(fit), 0L)
+  expect_false(any(attr(nominal_independence(fit), "movement")$flag))
+  # Without the coefficients the check is said, not failed.
+  bare <- fit
+  bare$draws <- bare$draws[!grepl("^beta", names(bare$draws))]
+  expect_message(.warn_joint_association(bare), "was not computed",
+                 fixed = TRUE)
+  # A fit whose patients do not hold the group still gives the movements.
+  local_mocked_bindings(.data_independence = function(...) NULL,
+                        .package = "mlumr")
+  alone <- nominal_independence(fit)
+  expect_identical(nrow(alone), 0L)
+  expect_s3_class(attr(alone, "movement"), "data.frame")
+  expect_output(print(alone), "hold no pair", fixed = TRUE)
 })

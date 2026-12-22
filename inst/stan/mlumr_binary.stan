@@ -28,12 +28,12 @@
 // `allbeta = R_inv * beta_tilde` (R_inv = identity when qr = 0). See R/mlumr.R
 // (.mlumr_qr_design()) for the centering and QR design construction.
 //
-// Joint arms (`G`, set_agd(subgroup_method = "joint")): an arm that reports
-// its events overall and by two splits of one cohort, one of two levels and
-// one of two or more, is read through the joint law of its event margins
-// given its patient margins (include/joint_law_functions.stan), never as rows. Its cohort is not an
-// AgD row: it has no place in `n_agd`, `r_agd` or `X_int`. With G = 0 every
-// expression is the one the program had before joint arms.
+// Joint arms (`G`, set_agd(subgroup_method = "joint")): an arm that reports its
+// events overall and by two splits of one cohort, one of two levels and one of
+// two or more, is read through the joint law of its event margins given its
+// patient margins (include/joint_law_functions.stan), never as rows. Its cohort
+// is not an AgD row: it has no place in `n_agd`, `r_agd` or `X_int`. With G = 0
+// every expression is the one the program had before joint arms.
 
 functions {
 #include include/priors_functions.stan
