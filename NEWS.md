@@ -245,9 +245,11 @@
   `study_effect = "mean"`: each curve is averaged over the between-study
   distribution of the intercept within each draw, in closed form for the
   lognormal and by quadrature rules for the other distributions (within a
-  relative 1e-12 of numerical integration in the checks). The hazard ratio
-  between treatments of one baseline shape and the time ratio equal those
-  of the typical study; `effect = "exp_delta_eta"` is refused under
+  relative 1e-12 of numerical integration in the checks). The time ratio
+  equals that of the typical study, and so does the hazard ratio between
+  treatments of one baseline shape at the start of follow-up, where it is
+  read by default; at a later time the averaged hazards have a ratio closer
+  to 1. `effect = "exp_delta_eta"` is refused under
   `"mean"`. The averaged curves take about 25 to 30 times as long as the
   typical study's.
 
@@ -351,9 +353,11 @@
   negative binomial with the mean and the variance that sum has given its
   patients' covariates, with the moments of the row's covariate
   distribution in place of theirs; the patients of a row are taken to have
-  equal exposures. One `phi` is shared by all studies and is learned from
-  the patient-level data, so a comparator study more dispersed than the
-  index study has intervals that are too narrow. The sampled parameter is
+  equal exposures. One `phi` is shared by all studies and is learned mostly
+  from patient-level counts, so a comparator study more dispersed than the
+  index study has intervals that are too narrow; where the patient-level
+  data are Poisson, only the aggregate rows and the prior inform it. The
+  sampled parameter is
   `inv_sqrt_phi`, `1 / sqrt(phi)`, with prior `prior_aux` (default
   `default_prior_dispersion()`, a half-normal(0, 1)); a fit stores it and
   `phi`, and `summary()` reports `phi` by quantiles. The estimands, links,
@@ -815,7 +819,7 @@
   `priorsense::powerscale_sensitivity(fit)` and its companions scale the whole
   prior or, with `prior_selection`, one component of it, without a refit. The
   Stan programs store the log prior density of every draw, `lprior`, and its
-  components, `lprior_parts`.
+  components, `lprior_parts`, up to constants that are the same for all draws.
 
 * Feature: `prior_lognormal()` and `prior_log_student_t()` are priors for
   positive parameters: standard deviations, dispersions, survival shapes and
@@ -1020,8 +1024,9 @@
   with every other covariate had the opposite sign to the one supplied or
   estimated (for example -0.598 against a supplied 0.6). `add_integration()` now
   reads such a margin on its lower tail, the same distribution, and refuses a
-  quantile function that cannot be read so. Data with independent covariates are
-  unchanged by this reading. No option reproduces the 0.2.2 points of such a
+  quantile function that cannot be read so. With independent covariates the
+  points move too, but only within the error of the quadrature. No option
+  reproduces the 0.2.2 points of such a
   margin; data and fits integrated before keep their stored points.
 
 * Breaking: Under the default `rate_row_weights = "patients"` the population
@@ -1221,6 +1226,10 @@
   another process rebuilt after the model was created, as when parallel
   workers build one program at once. `mlumr()` then creates the model again
   and samples again, up to three attempts in all.
+
+* Improvement: When a model gets a new executable, those that cmdstanr compiled
+  for its earlier sources or toolchains more than 90 days before are removed
+  from mlumr's cache directory, which grew with every version until now.
 
 ## Changes to defaults and to stored objects
 
