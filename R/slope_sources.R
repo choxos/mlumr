@@ -136,7 +136,7 @@
   layout <- first$layout
   verdicts <- lapply(fits, function(f) {
     .slope_sources(f$data, f$layout, f$link, aux_by, baseline,
-                   .fit_shape_regression(f))
+                   .fit_shape_regression(f), .fit_baseline_model(f, aux_by))
   })
   out <- verdicts[[1L]]
   if (length(fits) > 1L) {
@@ -183,6 +183,7 @@
 #' @param baseline For a survival fit, `.identification_baseline()`.
 #' @param shape_regression For a survival fit with a shape regression,
 #'   `.fit_shape_regression()`.
+#' @param surv For a survival fit, `.fit_baseline_model()`.
 #' @return A list: `shape`, `model`, `intercepts`, and the tables
 #'   `parameters`, `sources` and `geometry` documented in
 #'   [check_identification()]; for survival data also `family`, `aux_by`,
@@ -190,10 +191,11 @@
 #'   (`.survival_shape_regression_identification()`, `NULL` without one).
 #' @noRd
 .slope_sources <- function(data, layout, link, aux_by = NULL,
-                           baseline = NULL, shape_regression = NULL) {
+                           baseline = NULL, shape_regression = NULL,
+                           surv = NULL) {
   design <- .identification_design(data, layout, link)
   params <- .identification_table(data, layout, link, design, aux_by,
-                                  baseline)
+                                  baseline, surv)
   sources <- .slope_source_rows(data, layout, design, link)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]

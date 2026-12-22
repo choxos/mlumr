@@ -209,3 +209,190 @@
   .so_third(dat, f[[sample.int(2L, 1L)]],
             pick(c("all", "arms", "patients"), 1L))
 }
+
+# The log likelihood contributions of every patient and pseudo-individual
+# under any distribution of mlumr(), status, delayed entry and shape
+# regression, from the distribution functions of stats and flexsurv and the
+# splines of splines2. theta is (intercepts, slope parameters, the shapes of
+# each group on the log scale or the log ratios of its spline weights, the
+# shape coefficients of the covariates `aux`). `knots` gives a flexible
+# baseline: `internal`, `boundary` and `degree`, one set for every group or
+# a list with one per group.
+.so_contributions <- function(data, layout, aux_by, dist, theta, aux = NULL,
+                              knots = NULL) {
+  covs <- data$covariates
+  shape_of <- .survival_arm_shape_group(data, layout, aux_by)
+  arm <- .layout_rows(data)
+  n_type <- .so_n_type(dist, knots)
+  n_group <- max(shape_of)
+  sizes <- c(layout$n_mu, layout$n_slope_par, n_type * n_group,
+             n_type * length(aux))
+  at <- split(theta, factor(rep(1:4, sizes), 1:4))
+  shapes <- matrix(at[["3"]], n_group, n_type)
+  coefs <- matrix(at[["4"]], length(aux), n_type)
+  one <- function(x, a, g, d) {
+    eta <- at[["1"]][[a]] +
+      drop(x %*% at[["2"]][layout$slope_map[layout$slope_of_mu[[a]], ]])
+    sh <- matrix(shapes[g, ], nrow(x), n_type, byrow = TRUE) +
+      x[, match(aux, covs), drop = FALSE] %*% coefs
+    lik <- vapply(seq_len(nrow(x)), function(m) {
+      f <- .so_functions(dist, eta[[m]], sh[m, ],
+                         if (is.null(knots$internal)) knots[[g]] else knots)
+      entry <- if (d$.delay_time > 0) f$surv(d$.delay_time) else 1
+      part <- switch(d$.status + 1, f$surv(d$.time), f$dens(d$.time),
+                     entry - f$surv(d$.time),
+                     f$surv(d$.start_time) - f$surv(d$.time))
+      part / entry
+    }, numeric(1))
+    log(mean(lik))
+  }
+  ipd <- data$ipd$data
+  x_ipd <- as.matrix(ipd[, covs, drop = FALSE])
+  pseudo <- unique(data$agd$pseudo_ipd[c(".arm", ".time", ".start_time",
+                                         ".delay_time", ".status")])
+  row <- match(pseudo$.arm, data$agd$data$.arm)
+  pts <- data$integration_points
+  c(vapply(seq_len(NROW(ipd)), function(i) {
+    one(x_ipd[i, , drop = FALSE], layout$mu_ipd[[i]],
+        shape_of[[arm$arm_ipd[[i]]]], ipd[i, ])
+  }, numeric(1)),
+  vapply(seq_along(row), function(i) {
+    r <- row[[i]]
+    one(matrix(pts[r, , ], dim(pts)[[2L]]), layout$mu_agd[[r]],
+        shape_of[[arm$arm_agd[[r]]]], pseudo[i, ])
+  }, numeric(1)))
+}
+
+.so_n_type <- function(dist, knots = NULL) {
+  if (dist %in% c("pexp", "mspline")) {
+    k <- if (is.null(knots$internal)) knots[[1L]] else knots
+    return(length(k$internal) + k$degree)
+  }
+  switch(dist, exponential = , `exponential-aft` = 0L, gengamma = 2L, 1L)
+}
+
+.so_functions <- function(dist, eta, sh, knots) {
+  a <- if (length(sh)) exp(sh[[1L]])
+  up <- function(p, ...) function(t) p(t, ..., lower.tail = FALSE)
+  de <- function(d, ...) function(t) d(t, ...)
+  both <- function(p, d, ...) list(surv = up(p, ...), dens = de(d, ...))
+  switch(
+    dist,
+    exponential = both(stats::pexp, stats::dexp, exp(eta)),
+    `exponential-aft` = both(stats::pexp, stats::dexp, exp(-eta)),
+    weibull = both(stats::pweibull, stats::dweibull, a, exp(-eta / a)),
+    `weibull-aft` = both(stats::pweibull, stats::dweibull, a, exp(eta)),
+    gompertz = both(flexsurv::pgompertz, flexsurv::dgompertz, a, exp(eta)),
+    lognormal = both(stats::plnorm, stats::dlnorm, eta, a),
+    loglogistic = both(flexsurv::pllogis, flexsurv::dllogis, a, exp(eta)),
+    gamma = both(stats::pgamma, stats::dgamma, a, exp(-eta)),
+    gengamma = both(flexsurv::pgengamma, flexsurv::dgengamma, eta, a,
+                    exp(-sh[[2L]] / 2)),
+    {
+      w <- exp(c(0, sh))
+      w <- w / sum(w)
+      basis <- function(t, integral) {
+        drop(splines2::mSpline(
+          t, knots = knots$internal, degree = knots$degree,
+          Boundary.knots = knots$boundary, intercept = TRUE,
+          integral = integral
+        ) %*% w) * exp(eta)
+      }
+      surv <- function(t) exp(-basis(t, TRUE))
+      list(surv = surv, dens = function(t) basis(t, FALSE) * surv(t))
+    }
+  )
+}
+
+# Is each slope and each shape coefficient told by the rank of the
+# derivatives of the contributions, at zero slopes and shape coefficients
+# and at `n_draws` generic draws? The words of .so_oracle().
+.so_any_oracle <- function(data, layout, aux_by, dist, aux = NULL,
+                           knots = NULL, n_draws = 2L, rel = 1e-6) {
+  n_type <- .so_n_type(dist, knots)
+  n_shape <- n_type * max(.survival_arm_shape_group(data, layout, aux_by))
+  n_coef <- n_type * length(aux)
+  sizes <- c(layout$n_mu, layout$n_slope_par, n_shape, n_coef)
+  flexible <- dist %in% c("pexp", "mspline")
+  aft <- dist %in% c("exponential-aft", "weibull-aft", "lognormal",
+                     "loglogistic", "gamma", "gengamma")
+  # A Gompertz hazard grows so fast that a shape near 1 underflows here.
+  middle <- if (flexible) 0 else if (dist == "gompertz") -1 else 0.15
+  col <- c(sizes[[1L]] + seq_len(sizes[[2L]]),
+           sum(sizes[1:3]) + seq_len(n_coef))
+  at <- function(zero) {
+    away <- function(n, size) {
+      if (zero) return(numeric(n))
+      sample(c(-1, 1), n, TRUE) * stats::runif(n, 0.5, 1) * size
+    }
+    theta <- c(stats::rnorm(sizes[[1L]], if (aft) 0.3 else -0.5, 0.15),
+               away(sizes[[2L]], 0.6),
+               stats::rnorm(n_shape, middle, 0.1),
+               away(n_coef, 0.4))
+    f <- function(j, h) {
+      theta[[j]] <- theta[[j]] + h
+      .so_contributions(data, layout, aux_by, dist, theta, aux, knots)
+    }
+    h <- 1e-3
+    a <- vapply(seq_along(theta), function(j) {
+      (8 * (f(j, h) - f(j, -h)) - f(j, 2 * h) + f(j, -2 * h)) / (12 * h)
+    }, numeric(length(f(1L, 0))))
+    size <- sqrt(colSums(a^2))
+    a <- sweep(a, 2L, ifelse(size <= 1e-9 * max(size), Inf, size), "/")
+    rank_of <- function(m) {
+      d <- svd(m, nu = 0L, nv = 0L)$d
+      sum(d > rel * max(d))
+    }
+    full <- rank_of(a)
+    vapply(col, function(k) full - rank_of(a[, -k, drop = FALSE]) == 1L,
+           logical(1))
+  }
+  zero <- at(TRUE)
+  some <- rowSums(matrix(vapply(seq_len(n_draws), function(i) at(FALSE),
+                                logical(length(col))), length(col)))
+  verdict <- ifelse(some == n_draws, ifelse(zero, "TRUE", "shape"),
+                    ifelse(some == 0L, ifelse(zero, "late", "FALSE"),
+                           "mixed"))
+  list(slope = verdict[seq_len(sizes[[2L]])],
+       coef = matrix(verdict[-seq_len(sizes[[2L]])], length(aux), n_type))
+}
+
+# `dat` with few patients a study and with every arm's reports redrawn from
+# few times, all four statuses and two entries: each arm keeps one pattern,
+# or mixes a few.
+.so_few_reports <- function(dat, seed, n_patients = 6L) {
+  withr::local_seed(seed)
+  redraw <- function(d) {
+    m <- sample(1:4, 1L)
+    pattern <- data.frame(time = sample(c(1, 1.6, 2.5), m, TRUE),
+                          status = sample(0:3, m, TRUE),
+                          entry = sample(c(0, 0, 0.5), m, TRUE))
+    # Both censorings of one time are the design that looks like two.
+    if (m > 1L && stats::runif(1) < 0.4) {
+      pattern$time <- pattern$time[[1L]]
+      pattern$entry <- pattern$entry[[1L]]
+      pattern$status <- rep_len(c(0, 2), m)
+    }
+    p <- pattern[rep_len(seq_len(m), nrow(d)), ]
+    d$.time <- p$time
+    d$.status <- p$status
+    d$.delay_time <- p$entry
+    d$.start_time <- ifelse(p$status == 3, (p$entry + p$time) / 2, 0)
+    d
+  }
+  ipd <- dat$ipd$data
+  ipd <- do.call(rbind, lapply(split(ipd, ipd$.study), function(d) {
+    d <- d[seq_len(n_patients), ]
+    for (cv in dat$covariates) {
+      d[[cv]] <- as.numeric(rep_len(sample(0:2, 3L, TRUE), n_patients))
+    }
+    # Each profile with every report of the study, or each with its own.
+    if (stats::runif(1) < 0.5) d <- d[rep(seq_len(n_patients), each = 4L), ]
+    redraw(d)
+  }))
+  dat$ipd$data <- ipd
+  pseudo <- dat$agd$pseudo_ipd
+  dat$agd$pseudo_ipd <- do.call(rbind, lapply(split(pseudo, pseudo$.arm),
+                                              redraw))
+  dat
+}

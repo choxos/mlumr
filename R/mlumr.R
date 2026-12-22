@@ -604,11 +604,14 @@
 #'   so. One set of coefficients serves every intercept. A patient's shape is
 #'   read from the patient's covariates, and an aggregate arm's
 #'   pseudo-individual averages its likelihood over the arm's integration
-#'   points, each with its own shape. A coefficient is identified when its
-#'   covariate varies within a shape group of `aux_by` over the patients or
+#'   points, each with its own shape. A coefficient is identified only when
+#'   its covariate varies within a shape group of `aux_by` over the patients or
 #'   the means of the reconstructed arms: within an arm of patients, or
-#'   between the arms of the group. Varying only over the points of
-#'   reconstructed arms, it is not established, since at zero coefficients
+#'   between the arms of the group. The rows that hold its values must also
+#'   report enough distinct times: patients all censored at one time tell
+#'   their location but not their shape, and the coefficient of a parametric
+#'   shape is then not established, with a warning. Varying only over the
+#'   points of reconstructed arms, it is not established, since at zero coefficients
 #'   an arm's shape moves only with its mean, and the fit warns; varying
 #'   nowhere, or collinear with the other covariates within the groups,
 #'   exactly on the stored values, it is refused. A design only close to
@@ -1282,7 +1285,9 @@ mlumr <- function(data,
     if (network && layout$n_slope_par > 0L) {
       layout$identification <- .identification_table(
         data, layout, NULL, aux_by = aux_by,
-        baseline = .survival_baseline_kind(surv_info)
+        baseline = .survival_baseline_kind(surv_info),
+        surv = .survival_baseline_model(data, layout, aux_by, surv_info,
+                                        aux_reg$covariates, knots, n_knots)
       )
       .stop_unidentified(layout$identification)
       layout$symmetries <- .mirror_symmetries(

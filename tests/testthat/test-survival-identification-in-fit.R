@@ -218,16 +218,17 @@ test_that("imputations whose shape verdicts differ are named", {
   )))
   expect_s3_class(fit, "mlumr_mi_fit")
   sr <- lapply(fit$fits, `[[`, "shape_identification")
-  # The slopes agree; the later spline coefficients do not.
+  # The later spline coefficients of the second are not established, and
+  # their weight moves against the slope through the simplex.
   expect_true(sr[[1L]]$identified)
   expect_true(is.na(sr[[2L]]$identified))
   got <- warnings_of(check_identification(fit, verbose = FALSE))
   expect_identical(got$value$imputations_differing, 2L)
-  expect_true(all(c("shape_regression", "stored") %in%
+  expect_true(all(c("shape_regression", "stored", "parameters") %in%
                     got$value$imputations_differ_in))
-  expect_false("parameters" %in% got$value$imputations_differ_in)
   expect_match(got$warnings, paste("imputation 2 differs from the first in",
-                                   "the shape regression verdicts"),
+                                   "the slope verdicts, the shape regression",
+                                   "verdicts"),
                all = FALSE)
   expect_output(suppressWarnings(check_identification(fit)),
                 "imputation 2 differs from the first")

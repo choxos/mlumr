@@ -440,20 +440,22 @@ An arm gives its location only through the times it reports, and the
 baseline shape is estimated from the same reports. An arm whose
 pseudo-individuals are all censored at one time reports one number,
 whatever its size, so two such arms do not determine an intercept, a slope
-and a shape. The check therefore counts the distinct reports (one covariate
-profile or arm at one time, status and entry) against the intercepts,
-shapes and slopes they inform, and a slope the count leaves out is not
-established. Slopes that alias each other at every patient and integration
-point of an intercept count there as many times as they move its linear
-predictors in separate directions. At zero slopes the slope must also be
-separated beside the shape its reports inform. It also sets aside an
-intercept that reports nothing but survival to one time, unless the other
-intercepts can settle its shape: under an accelerated failure time
+and a shape. Right and left censoring at one time are also one number, a
+survival and its complement: under an accelerated failure time
 distribution the scale of the baseline and the slopes can then grow
-together at an unchanged likelihood, however many patients there are. A
-shape group counts as one unknown, fewer than a generalized gamma or a
-flexible baseline has, so with those a slope the check calls identified can
-still rest on too few reported times.
+together at an unchanged likelihood, however many patients there are. The
+check therefore takes the distinct reports (one covariate profile or arm
+at one time, status and entry) and the derivatives of their likelihood
+contributions in the intercepts, shapes, slopes and shape coefficients.
+A slope is identified only when its derivatives are separated from the
+others both at zero slopes and at another value fixed in advance;
+otherwise it is not established. A fit is judged under its own
+distribution. For \code{"mspline"} and \code{"pexp"} that is the fitted basis over
+the times each row is at risk: when two profiles are never at risk over
+the same piece of time, the baseline absorbs the difference between them.
+Data have no distribution yet, so a slope is identified there when each of
+the distributions with one shape identifies it, and a generalized gamma or
+flexible fit to the same data can still find it not established.
 
 Away from zero slopes a curve carries more than its location: the mixture
 depends on the whole law of \eqn{x^\top \beta_g} over the arm's points,
