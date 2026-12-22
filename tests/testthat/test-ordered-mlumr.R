@@ -308,9 +308,10 @@ test_that("an ordered fit prints its categories and cut points", {
   expect_true(any(grepl("cut\\[3,3\\] +C: moderate \\| severe", out)))
   expect_true(any(grepl("do not read ordered fits yet", out, fixed = TRUE)))
   full <- capture.output(summary(fit))
-  expect_true(any(grepl("reads each aggregate row as one mean", full,
-                        fixed = TRUE)))
-  expect_false(any(grepl("check_identification", full, fixed = TRUE)))
+  expect_true(any(grepl("reads each aggregate row at the boundaries it",
+                        full, fixed = TRUE)))
+  expect_true(any(grepl("check_identification()", full, fixed = TRUE)))
+  expect_false(any(grepl("as one mean", full, fixed = TRUE)))
 })
 
 test_that("the functions that do not read ordered fits yet refuse them by name", {

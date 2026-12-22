@@ -523,11 +523,11 @@ test_that("ordered data without patients: mlumr() refuses the family, stc() read
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
-  ordered <- "does not take ordered categorical outcomes yet"
   expect_error(.agd_only_fit(dat, model = "spfa", intercepts = "treatment"),
                "does not yet fit ordered data without patient-level data")
   expect_error(check_identification(dat, model = "spfa"),
-               paste("check_identification()", ordered), fixed = TRUE)
+               paste("check_identification() does not yet check ordered data",
+                     "without patient-level data"), fixed = TRUE)
   expect_null(env$calls)
   # stc() keeps its rows: observed within S1, not available elsewhere, the
   # crude contrasts unadjusted; nothing adjusted, and the printout says why

@@ -80,7 +80,7 @@
   mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival",
             "ordered"),
   check_identification = c("binomial", "normal", "poisson", "negbinomial",
-                           "survival"),
+                           "survival", "ordered"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival",
             "ordered"),
   stc = c("binomial", "normal", "poisson", "negbinomial", "survival",

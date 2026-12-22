@@ -615,7 +615,9 @@ summary.mlumr_fit <- function(object, ...) {
         })
       }
       if (identical(family, "ordered")) {
-        cat("The table reads each aggregate row as one mean.\n\n")
+        cat("The table reads each aggregate row at the boundaries it",
+            "reports; check_identification()\nnames the studies that",
+            "inform each slope.\n\n")
       } else {
         cat("check_identification() names the studies that inform each",
             "slope.\n\n")
@@ -623,8 +625,6 @@ summary.mlumr_fit <- function(object, ...) {
     }
   } else if (is.null(layout$identification)) {
     cat("Use summary() for the slopes.\n")
-  } else if (identical(family, "ordered")) {
-    cat("Use summary() for the slopes and the identification table.\n")
   } else {
     cat("Use summary() for the slopes and the identification table, and",
         "check_identification()\nfor the studies that inform each slope.\n")

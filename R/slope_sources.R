@@ -201,7 +201,7 @@
   # Every basis that applies, in this order.
   bases <- c("patient-level", "aggregate rows", "aggregate row variances",
              "aggregate row distributions", "aggregate follow-up times",
-             "aggregate curve shapes")
+             "aggregate curve shapes", "aggregate category shapes")
   params$basis <- vapply(by_par, function(s) {
     parts <- strsplit(s$role, " and ", fixed = TRUE)
     roles <- unlist(parts)
@@ -211,8 +211,7 @@
     }, logical(1))
     agd <- s$type != "ipd"
     have <- c(any(!agd & means), any(agd & means),
-              c("row variances", "row distributions",
-                "follow-up times", "curve shapes") %in% roles)
+              .beyond_mean_roles %in% roles)
     if (any(have)) paste(bases[have], collapse = " and ") else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
@@ -237,6 +236,11 @@
   out <- list(shape = "network", model = layout$model,
               intercepts = layout$intercepts, parameters = params,
               sources = sources, geometry = geometry)
+  if (identical(data$family, "ordered")) {
+    out$family <- "ordered"
+    out$cutpoints <- layout$cutpoints
+    out$boundaries <- .ordered_boundary_table(data, layout)
+  }
   if (identical(data$family, "survival")) {
     aux_by <- aux_by %||% ".study"
     out$family <- "survival"
@@ -249,6 +253,14 @@
   }
   out
 }
+
+#' The roles of a study's rows beyond their means, by the names of
+#' `.agd_rows_beyond_means()`
+#' @noRd
+.beyond_mean_roles <- c(variances = "row variances",
+                        distributions = "row distributions",
+                        times = "follow-up times", curves = "curve shapes",
+                        shapes = "category shapes")
 
 #' One row per slope parameter and study of the slope groups that use it
 #'
@@ -281,12 +293,26 @@
   beyond <- if (identity) {
     function(p) {
       list(variances = integer(0), distributions = integer(0),
-           times = integer(0), curves = integer(0))
+           times = integer(0), curves = integer(0), shapes = integer(0))
     }
   } else {
     .agd_rows_beyond_means(data, layout)
   }
   realized <- .realized_alias_test(data, layout, design, link)
+  ord <- design$ordered
+  if (!is.null(ord)) {
+    # Ordered rows: aliased by the test at the points of the units the
+    # intercepts and cut points do not absorb, and possibly informed through
+    # the shape of the category counts of units that report two or more
+    # kept boundaries.
+    realized <- ord$aliased
+    means_beyond <- beyond
+    beyond <- function(p) {
+      out <- means_beyond(p)
+      out$shapes <- ord$shapes(p)
+      out
+    }
+  }
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]
@@ -309,6 +335,12 @@
       } else if (any(abs(design$z[r, p]) > design$tol)) {
         "between-study"
       }
+      if (!is.null(ord)) {
+        # Under cut points of a set without patients, the means as the
+        # intercepts and free cut points leave them.
+        own <- ord$mean_role(p, a)
+        if (!identical(own, NA)) main <- own
+      }
       k <- which(r & !design$is_ipd) - n_ipd
       hit <- vapply(extra, function(rows) any(k %in% rows), logical(1))
       # Rows whose means differ differ in distribution too, so that adds
@@ -317,8 +349,7 @@
       patients <- any(design$mu[r & design$is_ipd] %in% contrasted)
       hit[["distributions"]] <- is.null(main) &&
         (hit[["distributions"]] || patients)
-      roles <- c(main, c("row variances", "row distributions",
-                         "follow-up times", "curve shapes")[hit])
+      roles <- c(main, .beyond_mean_roles[names(extra)][hit])
       if (!length(roles)) return("borrows")
       paste(roles, collapse = " and ")
     }, character(1))
@@ -403,8 +434,7 @@
     m <- means[k[kept], block$covariate, drop = FALSE]
     for (a in unique(mu[kept])) {
       in_a <- mu[kept] == a
-      m[in_a, ] <- sweep(m[in_a, , drop = FALSE], 2L,
-                         colMeans(m[in_a, , drop = FALSE]))
+      m[in_a, ] <- .center_exact(m[in_a, , drop = FALSE])
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
     key <- if (is.null(x_int)) {
@@ -535,6 +565,45 @@
   out
 }
 
+#' Print the cut points of ordered data and the studies that report them
+#' @param b `.ordered_boundary_table()`.
+#' @param cutpoints `"shared"` or `"treatment"`.
+#' @noRd
+.print_ordered_boundaries <- function(b, cutpoints) {
+  tab <- b$table
+  per_trt <- identical(cutpoints, "treatment")
+  cat(if (per_trt) {
+    "Cut points: one set per treatment (cutpoints = \"treatment\")\n"
+  } else {
+    "Cut points: one set for every intercept (cutpoints = \"shared\")\n"
+  })
+  for (i in seq_len(nrow(tab))) {
+    r <- tab[i, ]
+    what <- if (r$pinned) {
+      "0 by definition"
+    } else if (r$identified) {
+      "identified"
+    } else {
+      "NOT IDENTIFIED"
+    }
+    by <- if (nzchar(r$studies)) {
+      sprintf("; reported by %s", r$studies)
+    } else {
+      "; reported by no study"
+    }
+    cat(strwrap(sprintf("%s%s: %s%s", if (per_trt) paste0(r$set, ", ") else "",
+                        r$between, what, by),
+                width = 78, indent = 2, exdent = 4), sep = "\n")
+  }
+  if (!is.null(b$message)) {
+    cat(strwrap(sprintf("NOT IDENTIFIED: %s mlumr() refuses this layout.",
+                        b$message), width = 78, indent = 2, exdent = 4),
+        sep = "\n")
+  }
+  cat("\n")
+  invisible()
+}
+
 #' Does a basis, possibly several joined by " and ", include each of `what`?
 #' @noRd
 .has_basis <- function(basis, what) {
@@ -567,6 +636,8 @@
     .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
     .print_shape_regression_identification(x$shape_regression)
   }
+  ordered <- identical(x$family, "ordered")
+  if (ordered) .print_ordered_boundaries(x$boundaries, x$cutpoints)
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
@@ -580,6 +651,8 @@
                "follow-up times" = "possibly informed by the follow-up times of",
                "curve shapes" = paste("possibly informed by the curve shapes",
                                       "of"),
+               "category shapes" = paste("possibly informed by the category",
+                                         "shapes of"),
                borrows = "borrowed by")
     has_role <- strsplit(s$role, " and ", fixed = TRUE)
     lines <- vapply(names(roles), function(r) {
@@ -602,11 +675,23 @@
         sep = "\n")
     if (isFALSE(p$identified)) {
       # A survival reason is sentences, another family's a clause.
-      cat(strwrap(sprintf(if (survival) {
-        "NOT IDENTIFIED: %s mlumr() refuses this layout."
+      cat(strwrap(if (survival) {
+        sprintf("NOT IDENTIFIED: %s mlumr() refuses this layout.", p$reason)
+      } else if (ordered && p$parameter %in% attr(params, "mirror") &&
+                   .ordered_mirror_override()) {
+        sprintf(paste("NOT IDENTIFIED: %s. mlumr() fits this layout, with",
+                      "a warning, because the option is set."), p$reason)
+      } else if (ordered) {
+        sprintf(paste(
+          "NOT IDENTIFIED: %s; mlumr() refuses this layout. Share the slope",
+          "(model = \"spfa\", or a `slope_class`), relax fewer covariates",
+          "(`relax`), pool the intercepts of a treatment (intercepts =",
+          "\"treatment\"), or add rows of other covariate means or more",
+          "reported boundaries."
+        ), p$reason)
       } else {
-        "NOT IDENTIFIED: %s; mlumr() refuses this layout."
-      }, p$reason), width = 78, indent = 2, exdent = 4), sep = "\n")
+        sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.", p$reason)
+      }, width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (is.na(p$identified)) {
       cat(strwrap(sprintf(
         "NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
@@ -621,6 +706,9 @@
                  "aggregate follow-up times" = "the follow-up times of aggregate rows",
                  "aggregate curve shapes" = paste(
                    "the curve shapes of reconstructed arms"
+                 ),
+                 "aggregate category shapes" = paste(
+                   "the category shapes of aggregate rows"
                  ))
       on <- names(alone)[.has_basis(p$basis, names(alone))]
       why <- c(if (p$n_studies == 1L) "a single study",

@@ -107,7 +107,8 @@
 #' over its points, so it may inform the slope when the covariate varies
 #' over them, whatever the other arms of its intercept (`curves`).
 #' @return A function of a parameter number giving a list of aggregate row
-#'   numbers: `variances`, `distributions`, `times` and `curves`.
+#'   numbers: `variances`, `distributions`, `times`, `curves` and `shapes`
+#'   (empty here; ordered rows fill it, `.ordered_slope_rule()`).
 #' @noRd
 .agd_rows_beyond_means <- function(data, layout,
                                    x_int = data$integration_points) {
@@ -137,7 +138,7 @@
     j <- which(apply(map == p, 2L, any))
     rows <- which(layout$slope_of_mu[mu] %in% groups)
     out <- list(variances = integer(0), distributions = integer(0),
-                times = integer(0), curves = integer(0))
+                times = integer(0), curves = integer(0), shapes = integer(0))
     if (curve) {
       out$curves <- rows[spread[rows, j]]
     } else if (variance) {
