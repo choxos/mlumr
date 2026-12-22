@@ -723,7 +723,8 @@ contrast the treatments in",
       if (!is.null(form)) paste(deparse(form), collapse = " ") else
         paste("~", paste(covs, collapse = " + ")),
       if (identical(x$surv_info$kind, "flexible")) {
-        "\n  (random-walk SD of each covariate's spline coefficients, per IPD SD)"
+        paste0("\n  (random-walk SD of each covariate's spline coefficients, per ",
+               if (is.null(x$data$ipd)) "covariate SD)" else "IPD SD)")
       } else {
         "\n  (change in the log shape per unit of each covariate)"
       }, "\n", sep = "")

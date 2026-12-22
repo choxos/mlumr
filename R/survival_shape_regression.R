@@ -75,7 +75,13 @@
          " is not one of ", paste0("`", data$covariates, "`", collapse = ", "),
          ".", call. = FALSE)
   }
-  ipd <- data$ipd$data
+  if (check_ipd && is.null(data$ipd)) {
+    stop("`aux_regression` in stc() is fitted to patient-level arms, and ",
+         "these data have none: every arm is a reconstructed curve. mlumr() ",
+         "fits a shape regression to such data where the arms identify it.",
+         call. = FALSE)
+  }
+  ipd <- .patient_rows(data)
   arm <- ipd[[".arm"]] %||% ipd[[".study"]] %||% rep(1L, nrow(ipd))
   varies <- vapply(labels, function(v) {
     any(tapply(ipd[[v]], arm, function(x) length(unique(x)) > 1L),

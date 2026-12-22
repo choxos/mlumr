@@ -175,18 +175,20 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     sd <- object$stan_data
     covs <- object$data$covariates[sd$aux_cov]
     smooth <- !is.null(priors$aux_reg_smooth)
+    # Without patients the SD is that of the arms' declared covariates.
+    unit <- if (is.null(object$data$ipd)) "covariate SD" else "IPD SD"
     cat(if (smooth) {
       paste0("Shape regression smoothing (random-walk SD of beta_aux per ",
              "covariate, ", .constrained_prior_label(reg), "),\n",
-             "  for one IPD SD of the covariate:\n")
+             "  for one ", unit, " of the covariate:\n")
     } else {
       paste0("Shape regression coefficients (beta_aux",
              if (identical(object$surv_info$dist_code, 9L)) " and beta_aux2",
-             ", log shape) for one IPD SD of the covariate:\n")
+             ", log shape) for one ", unit, " of the covariate:\n")
     }, sep = "")
     cat("  ", .format_prior(reg, digits = digits), "\n", sep = "")
     .print_default_tag(reg)
-    cat(sprintf("  %s: IPD SD %s, so per unit %s\n", covs,
+    cat(sprintf("  %s: %s %s, so per unit %s\n", covs, unit,
                 format(sd$aux_cov_sd, digits = digits),
                 if (smooth) {
                   sprintf("SD scale %s", format(reg$sd / sd$aux_cov_sd,

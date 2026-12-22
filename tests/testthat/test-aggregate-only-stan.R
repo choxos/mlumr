@@ -50,3 +50,30 @@ test_that("the resolution check and moment matching read a fit without patients"
   expect_s3_class(loo, "psis_loo")
   expect_identical(nrow(loo$pointwise), 9L)
 })
+
+test_that("a survival fit of reconstructed curves alone recovers its parameters", {
+  skip_on_cran()
+  skip_if_not_installed("rstan")
+  dat <- .agd_only_survival(n = 150L, per_trt = 3L, n_int = 16L)
+  fit <- suppressWarnings(suppressMessages(mlumr(
+    dat, model = "spfa", intercepts = "treatment", distribution = "weibull",
+    aux_by = "none", center = FALSE, chains = 2, iter = 600, warmup = 300,
+    seed = 2026, refresh = 0, verbose = FALSE
+  )))
+  expect_identical(fit$stan_data$n_ipd, 0L)
+  expect_equal(fit$diagnostics$n_divergent, 0)
+  draws <- as.data.frame(fit$draws)
+  names <- c(sprintf("mu[%d]", 1:3), "beta[1,1]", "beta[1,2]", "aux_raw[1,1]")
+  truth <- c(.agd_only_mu, .agd_only_beta, 1.2)
+  z <- (colMeans(draws[names]) - truth) / vapply(draws[names], stats::sd, 1)
+  expect_true(all(abs(z) < 3), label = paste("z =", paste(round(z, 2),
+                                                          collapse = ", ")))
+  # The posterior is narrower than the prior: the arms inform the slopes.
+  expect_true(all(vapply(draws[names[4:5]], stats::sd, 1) < 0.5))
+  expect_s3_class(suppressWarnings(suppressMessages(check_resolution(fit))),
+                  "mlumr_resolution")
+  loo <- suppressWarnings(suppressMessages(
+    calculate_loo(fit, unit = "arm", moment_match = TRUE)
+  ))
+  expect_identical(nrow(loo$pointwise), 9L)
+})

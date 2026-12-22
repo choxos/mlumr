@@ -357,7 +357,7 @@
   j <- match(covs, data$covariates)
   rows <- .layout_rows(data)
   arm_group <- .survival_arm_shape_group(data, layout, aux_by)
-  ipd <- data$ipd$data
+  ipd <- .patient_rows(data)
   x_ipd <- matrix(as.numeric(as.matrix(ipd[, covs, drop = FALSE])),
                   ncol = length(covs))
   g_ipd <- arm_group[rows$arm_ipd]
@@ -443,15 +443,14 @@
   if (identical(spec$kind, "flexible")) {
     ref <- spec$reference
     reach_of <- function(entry, exit) {
-      cbind(entry < ref[[2L]] & exit > ref[[1L]],
-            vapply(coefs, function(k) at_risk(entry, exit, k),
-                   logical(length(exit))))
+      matrix(c(entry < ref[[2L]] & exit > ref[[1L]],
+               unlist(lapply(coefs, function(k) at_risk(entry, exit, k)))),
+             nrow = length(exit), ncol = length(coefs) + 1L)
     }
-    reach_ipd <- matrix(reach_of(e_ipd, t_ipd), nrow = length(t_ipd))
+    reach_ipd <- reach_of(e_ipd, t_ipd)
     reach_agd <- t(vapply(data$agd$data[[".arm"]], function(a) {
       i <- arm_of_pseudo[[as.character(a)]]
-      colSums(matrix(reach_of(e_pseudo[i], pseudo[[".time"]][i]),
-                     nrow = length(i))) > 0
+      colSums(reach_of(e_pseudo[i], pseudo[[".time"]][i])) > 0
     }, logical(length(coefs) + 1L)))
     reach_agd <- matrix(reach_agd, nrow = n_agd)
     mu_ipd <- layout$mu_ipd
@@ -1021,7 +1020,7 @@
 #' @noRd
 .survival_point_rows <- function(data, layout, pts) {
   covs <- data$covariates
-  x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]),
+  x <- rbind(as.matrix(.patient_rows(data)[, covs, drop = FALSE]),
              do.call(rbind, c(list(matrix(0, 0L, length(covs))), pts)))
   storage.mode(x) <- "double"
   mu <- c(layout$mu_ipd,

@@ -270,6 +270,21 @@
           .and_list(studies), if (length(rows) == 1L) "has" else "have")
 }
 
+#' The patients' rows, none of them for data of reconstructed arms alone
+#'
+#' Code that reads patients and reconstructed arms together takes a data
+#' frame with the same columns and no rows when the data have no patients.
+#' @param data An `mlumr_data` object.
+#' @return `data$ipd$data`; for survival data without patients the columns
+#'   of the pseudo-individuals and the covariates, with no rows.
+#' @noRd
+.patient_rows <- function(data) {
+  if (!is.null(data$ipd)) return(data$ipd$data)
+  out <- data$agd$pseudo_ipd[0L, , drop = FALSE]
+  out[data$covariates] <- rep(list(numeric(0)), length(data$covariates))
+  out
+}
+
 #' Was this fit made without patients?
 #'
 #' Read from the Stan data the fit was sampled with, which hold no patient

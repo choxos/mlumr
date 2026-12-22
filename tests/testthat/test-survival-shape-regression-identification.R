@@ -79,6 +79,38 @@ test_that("each verdict matches the information rank for parametric shapes", {
   }
 })
 
+test_that("the verdicts match the information rank without patients", {
+  skip_on_cran()
+  agd <- rbind(arm("A", "S1", 0, 1), arm("B", "S2", 0.5, 1),
+               arm("C", "S3", -0.4, 1))
+  # The arms of one shape group differ in their means; each arm alone in its
+  # group leaves its points' spread; one value everywhere leaves nothing.
+  cases <- list(
+    list(agd = agd, aux_by = "none", verdict = TRUE,
+         basis = "aggregate arm means"),
+    list(agd = agd, aux_by = ".study", verdict = NA, basis = "none"),
+    list(agd = transform(agd, x1_mean = 0.3, x1_sd = 0), aux_by = "none",
+         verdict = FALSE, basis = "none")
+  )
+  for (d in cases) {
+    dat <- .ssi_data(NULL, d$agd)
+    for (dist in c("weibull", "lognormal")) {
+      v <- verdict_of(dat, d$aux_by, dist)$table
+      what <- paste(d$aux_by, d$verdict, dist)
+      expect_identical(v$identified, d$verdict, info = what)
+      expect_identical(v$basis, d$basis, info = what)
+      expect_rank_agrees(v, .ssi_ranks(dat, d$aux_by, dist), 1L)
+    }
+  }
+  dat <- .ssi_data(NULL, agd)
+  v <- verdict_of(dat, "none", "mspline")
+  knots <- mlumr:::.shared_knot_set(NULL, dat$agd$pseudo_ipd, NULL, 3L)
+  expect_true(v$table$identified)
+  expect_rank_agrees(v$table, .ssi_ranks(dat, "none", "mspline",
+                                         knots = knots),
+                     length(v$spec$starts))
+})
+
 test_that("the generalized gamma's second shape follows the first", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
