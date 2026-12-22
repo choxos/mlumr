@@ -5,14 +5,14 @@
 
 # The plain penalized fit, without the second estimate of the intercept.
 .pen_plain <- function(x, y, link = "logit", offset = NULL) {
-  mlumr:::.stc_penalized_fit(x, y, offset = offset,
-                             family = stats::binomial(link),
-                             refit_intercept = FALSE)
+  mlumr:::.stc_scoring_fit(x, y, offset = offset,
+                           family = stats::binomial(link),
+                           refit_intercept = FALSE)
 }
 
 .pen_full <- function(x, y, link = "logit", offset = NULL) {
-  mlumr:::.stc_penalized_fit(x, y, offset = offset,
-                             family = stats::binomial(link))
+  mlumr:::.stc_scoring_fit(x, y, offset = offset,
+                           family = stats::binomial(link))
 }
 
 # l(beta) + 0.5 log det(X' W X) from the definitions.
@@ -425,4 +425,34 @@ test_that("the default is maximum likelihood, with its result unchanged", {
   expect_equal(stats::vcov(res$glm_fit), stats::vcov(ml))
   expect_identical(res$penalty, "none")
   expect_false(any(grepl("penal", utils::capture.output(print(res)))))
+})
+
+test_that("the maximum is found where glm() reports a false one", {
+  # glm() converges with coefficients near 1e15 and a log likelihood of -144.
+  ipd <- data.frame(
+    trt = "A", y = as.integer(seq_len(20) %in% c(12, 14, 15, 18, 20)),
+    x = rep(0:1, c(18, 2)),
+    z = c(0.2, -0.4, 0.9, 1.8, 1, 1.1, -0.3, 1, 0, 1.6, 0.2, -1, -0.3, 0.5,
+          -1.2, 0.3, -0.5, -0.4, -0.6, 1.3)
+  )
+  agd <- data.frame(trt = "B", n = 100, r = 30, x_mean = 0.1, z_mean = 0,
+                    z_sd = 1)
+  dat <- add_integration(
+    combine_data(
+      set_ipd(ipd, "trt", "y", c("x", "z")),
+      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = c("x_mean", "z_mean"), cov_sds = c(NA, "z_sd"),
+              cov_types = c("binary", "continuous"))
+    ), n_int = 16L, verbose = FALSE, x = distr(qbern, prob = x_mean),
+    z = distr(qnorm, mean = z_mean, sd = z_sd)
+  )
+  fit <- suppressWarnings(stc(dat, link = "cloglog"))$glm_fit
+  loglik <- function(b) {
+    rate <- exp(b[1] + b[2] * ipd$x + b[3] * ipd$z)
+    sum(ifelse(ipd$y == 1, log(-expm1(-rate)), -rate))
+  }
+  best <- stats::optim(c(-1, 0, 0), loglik, method = "BFGS",
+                       control = list(fnscale = -1, reltol = 1e-14))
+  expect_equal(unname(coef(fit)), best$par, tolerance = 1e-5)
+  expect_equal(as.numeric(stats::logLik(fit)), best$value, tolerance = 1e-9)
 })

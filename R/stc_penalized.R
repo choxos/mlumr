@@ -1,6 +1,7 @@
-# The penalized (Firth / Jeffreys) fit of the binary outcome model of stc().
+# The penalized (Firth / Jeffreys) fit of the binary outcome model of stc(),
+# and the maximum likelihood fit where glm() misses the maximum.
 
-#' Fit a binary model by penalized likelihood, with the interface of glm.fit()
+#' Fit a binary model by Fisher scoring, with the interface of glm.fit()
 #'
 #' Passed to `glm()` as its `method`, so the result is a `glm` that
 #' `predict()`, `vcov()` and `summary()` read as any other. The slopes
@@ -19,14 +20,16 @@
 #' information.
 #' @param x,y,offset,family,intercept As [stats::glm.fit()] takes them, with
 #'   `y` 0 or 1 for each patient.
+#' @param penalized `FALSE` maximizes the likelihood itself, which is concave
+#'   for the three links.
 #' @param refit_intercept Estimate the intercept again; `FALSE` gives the
 #'   plain penalized fit.
 #' @param ... The other arguments of [stats::glm.fit()], which `glm()` passes
 #'   at their defaults: weights, starting values and `control`. Not used.
 #' @noRd
-.stc_penalized_fit <- function(x, y, offset = NULL, family = binomial(),
-                               intercept = TRUE, refit_intercept = TRUE,
-                               ...) {
+.stc_scoring_fit <- function(x, y, offset = NULL, family = binomial(),
+                             intercept = TRUE, penalized = TRUE,
+                             refit_intercept = penalized, ...) {
   x <- as.matrix(x)
   n <- nrow(x)
   p <- ncol(x)
@@ -36,12 +39,12 @@
   basis <- qr(x, tol = 1e-11)
   if (basis$rank < p) .stc_stop_aliased()
   z <- qr.Q(basis) * sqrt(n)
-  fit <- .stc_jeffreys_scoring(z, y, offset, link)
+  fit <- .stc_jeffreys_scoring(z, y, offset, link, penalized)
   # The penalized likelihood of a small data set can have several local
   # maxima, under the cloglog link above all, so scoring starts again from
   # points on either side of the maximum found, and the highest one reached
   # is kept.
-  for (move in c(-1.5, 1.5)) {
+  for (move in if (penalized) c(-1.5, 1.5)) {
     for (j in seq_len(p)) {
       start <- fit$coef
       start[[j]] <- start[[j]] + move

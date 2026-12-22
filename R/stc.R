@@ -921,7 +921,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #'   model takes the offset `log(.follow_up)`, so that under the
 #'   complementary log-log link its linear predictor is the log rate.
 #' @param penalty For the binomial family, `"firth"` for the penalized fit of
-#'   [.stc_penalized_fit()].
+#'   [.stc_scoring_fit()].
 #' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
 #'   for the negative binomial family) and `params`, the checked
 #'   coefficients, their covariance and the separation status.
@@ -977,9 +977,17 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     }
     fit <- if (penalty == "firth") {
       glm(formula, family = glm_family, data = ipd,
-          method = .stc_penalized_fit)
+          method = .stc_scoring_fit)
     } else {
       glm(formula, family = glm_family, data = ipd, start = start)
+    }
+    # glm() bounds a probability at zero and one within rounding, and with it
+    # the likelihood of a patient fitted on the wrong side, so it can report
+    # convergence far from the maximum, which has no such bound.
+    if (family == "binomial" && penalty == "none" &&
+          any(abs(fit$y - stats::fitted(fit)) >= 1 - 4 * .Machine$double.eps)) {
+      fit <- glm(formula, family = glm_family, data = ipd,
+                 method = function(...) .stc_scoring_fit(..., penalized = FALSE))
     }
   }
   list(fit = fit, inv_phi = inv_phi,
@@ -1302,19 +1310,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                      "test does not apply")
     )))
   }
-  if (!is.null(fit$offset)) {
-    # glm() bounds a probability at zero and one within rounding, and with
-    # it the likelihood of a patient fitted on the wrong side, so it can
-    # report convergence far from the maximum, which has no such bound.
-    if (any(abs(fit$y - stats::fitted(fit)) >= 1 - 4 * .Machine$double.eps)) {
-      stop("The STC outcome model did not reach its maximum: the fitted rate ",
-           "gives the outcome of a patient a probability of zero. The ",
-           "events of patients with a very short follow-up do not fit one ",
-           "rate with the patients followed for longer; check `follow_up`, ",
-           "or use mlumr().", call. = FALSE)
-    }
-    fit <- .stc_drop_offset(fit)
-  }
+  fit <- .stc_drop_offset(fit)
   mu <- stats::fitted(fit)
   mu <- mu[is.finite(mu)]
   if (!length(mu)) {
