@@ -9,7 +9,6 @@ knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
   message = FALSE,
-  warning = FALSE,
   error = FALSE
 )
 options(width = 100, rmarkdown.html_vignette.check_title = FALSE)

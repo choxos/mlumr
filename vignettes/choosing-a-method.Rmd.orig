@@ -14,7 +14,6 @@ knitr::opts_chunk$set(
   # broken chunk, so fail the build instead.
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -532,10 +531,38 @@ net_agd <- add_points(combine_data(agd = set_rows(all_rows)), cor = diag(3))
 check_identification(net_agd, model = "spfa", intercepts = "treatment")
 ```
 
-```{r choose-aggregate-fit, message = TRUE}
+The first attempt keeps the prior of the fits above, 2.5 on the log odds scale per
+SD of a covariate:
+
+```{r choose-aggregate-wide, message = TRUE}
+fit_agd_wide <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
+                      prior_beta = prior_b, chains = 4, iter = 2000,
+                      warmup = 1000, seed = 2026, refresh = 0)
+```
+
+```{r choose-aggregate-modes}
+# Mean of the slope of body surface area in each chain
+tapply(fit_agd_wide$draws[["beta[1,2]"]], fit_agd_wide$chain_ids, mean)
+```
+
+The message says what these slopes are: associations between the outcomes of
+studies and their covariate distributions. The warnings say that the chains did not
+converge, and the chain means show why. The posterior has two modes, with slopes
+of opposite sign: a few rows can be explained in either way when the prior allows
+effects as large as these, odds ratios far above 10 per SD of the covariate. The
+rows do not say which mode is right, longer chains would not help, and an average
+over the chains describes neither, so nothing is reported from this fit.
+
+Effects of that size are not credible for these covariates, and with no patients
+the prior is the place to say so. A scale of 0.5 per SD puts 95% of its mass on
+odds ratios between about 0.4 and 2.7 per SD:
+
+```{r choose-aggregate-fit}
 fit_agd <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
-                 prior_beta = prior_b, chains = 4, iter = 2000, warmup = 1000,
-                 seed = 2026, refresh = 0)
+                 prior_beta = prior_normal(0, 0.5, autoscale = TRUE),
+                 chains = 4, iter = 4000, warmup = 1000, seed = 2026,
+                 refresh = 0)
+max(fit_agd$summary$Rhat, na.rm = TRUE)
 slopes <- function(fit, label) {
   b <- fit$summary[grepl("^beta\\[", fit$summary$variable), ]
   data.frame(data = label, covariate = covs, mean = b$mean,
@@ -547,13 +574,13 @@ knitr::kable(rbind(slopes(fit_trt, "patients and aggregates"),
              caption = "Slopes with one intercept per treatment, with and without patient-level data")
 ```
 
-The message says what the second set of slopes is: an association between the
-outcomes of studies and the means of their covariates. It equals the effect of
-the covariate in a patient only if the patient-level model holds in every study
-and nothing else that affects the outcome differs between the studies along
-with the covariate, the condition whose failure is called ecological bias. Study
-means also vary far less than patients do, so the intervals are much wider, and
-the prior on the slopes matters more; check it with `prior_sensitivity()`.
+An association between studies equals the effect of the covariate in a patient
+only if the patient-level model holds in every study and nothing else that affects
+the outcome differs between the studies along with the covariate, the condition
+whose failure is called ecological bias. Study means also vary far less than
+patients do, so the intervals are much wider even under the tighter prior, and the
+prior decides more: report such a fit under more than one scale, with
+`prior_sensitivity()`, and look at the chains of each.
 
 The contrasts use the slopes only for the distance between the studies'
 populations, so they can be more stable than the slopes themselves:
