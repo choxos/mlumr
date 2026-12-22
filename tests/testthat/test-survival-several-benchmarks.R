@@ -447,3 +447,28 @@ test_that("an exponential hazard ratio per arm is the t -> 0 limit", {
     expect_identical(row$at_time, 0, info = a)
   }
 })
+
+test_that("the comparisons do not depend on the session's contrast option", {
+  two <- .sim_survival_several("two")
+  dat <- .sim_survival_several("three")
+  interval <- dat
+  p <- interval$agd$pseudo_ipd
+  p$.start_time <- pmax(p$.time - 0.1, 0)
+  p$.status[p$.status == 1L] <- 3L
+  interval$agd$pseudo_ipd <- p
+  counts <- .bench_two("negbinomial")$network
+  compare <- function() {
+    list(
+      two = naive(two)[c("estimate", "se")],
+      cox = as.data.frame(naive(dat))[c("estimate", "se")],
+      pexp = as.data.frame(naive(interval))[c("estimate", "se")],
+      counts = as.data.frame(naive(counts))[c("estimate", "se")],
+      stc = as.data.frame(stc(counts, population = "S2"))[c("estimate", "se")]
+    )
+  }
+  default <- suppressWarnings(compare())
+  withr::local_options(contrasts = c("contr.sum", "contr.poly"))
+  other <- suppressWarnings(compare())
+  # Two parameterizations of one Cox model agree to its convergence.
+  expect_equal(other, default, tolerance = 1e-8)
+})

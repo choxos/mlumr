@@ -149,14 +149,16 @@
 .naive_surv_hazard_ratios <- function(rows, labels) {
   cols <- c(".time", ".start_time", ".delay_time", ".status")
   pooled <- do.call(rbind, lapply(rows, `[`, cols))
-  arm <- factor(rep(labels, vapply(rows, nrow, integer(1))), levels = labels)
   k <- length(labels)
+  # One 0/1 column per arm but the first: a factor in a formula would be
+  # coded by the session's `contrasts` option.
+  X <- outer(rep(seq_len(k), vapply(rows, nrow, integer(1))), seq_len(k)[-1L],
+             "==") * 1
   pad <- function(coef, V) {
     list(coef = c(0, unname(coef)), vcov = rbind(0, cbind(0, unname(V))))
   }
   if (any(pooled[[".status"]] %in% c(2L, 3L))) {
     knots <- .naive_pexp_knots(pooled, 7L)
-    X <- stats::model.matrix(~arm)[, -1L, drop = FALSE]
     fit <- .surv_ml_fit(pooled, X,
                         .surv_model_spline(.build_mspline_basis(knots, 0L)))
     .validate_surv_ml_fit(fit, "pooled")
@@ -176,11 +178,11 @@
                                     knots = knots[c("internal", "boundary")])))
   }
   frame <- data.frame(entry = pooled[[".delay_time"]], time = pooled[[".time"]],
-                      event = as.integer(pooled[[".status"]] == 1L), arm = arm)
+                      event = as.integer(pooled[[".status"]] == 1L))
   formula <- if (any(frame$entry > 0)) {
-    survival::Surv(entry, time, event) ~ arm
+    survival::Surv(entry, time, event) ~ X
   } else {
-    survival::Surv(time, event) ~ arm
+    survival::Surv(time, event) ~ X
   }
   # As in the two-treatment comparison, coxph()'s warnings are what say the
   # partial likelihood has no interior maximum.

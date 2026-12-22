@@ -1048,6 +1048,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                  levels = c("comparator", "index")),
     stringsAsFactors = FALSE
   )
+  # An explicit column: a factor in the formula would be coded by the
+  # session's `contrasts` option.
+  pooled$index <- as.numeric(pooled$arm == "index")
   has_delay <- any(pooled$entry > 0)
   surv_obj <- if (has_delay) {
     survival::Surv(pooled$entry, pooled$time, pooled$event)
@@ -1073,7 +1076,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   # That warning is what is read; the arrangement of event times is not.
   cox_warnings <- character(0)
   cox <- withCallingHandlers(
-    survival::coxph(surv_obj ~ arm, data = pooled),
+    survival::coxph(surv_obj ~ index, data = pooled),
     warning = function(w) {
       cox_warnings <<- c(cox_warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
@@ -1088,7 +1091,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   for (w in cox_warnings[!monotone & !unconverged]) warning(w, call. = FALSE)
 
   estimate <- unname(stats::coef(cox)[1])
-  se <- sqrt(diag(stats::vcov(cox))[1])
+  se <- unname(sqrt(diag(stats::vcov(cox))[1]))
   if (any(monotone)) {
     stop("The naive Cox comparison has no interior maximum: the partial ",
          "likelihood is monotone in the treatment coefficient, which happens ",
