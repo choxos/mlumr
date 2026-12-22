@@ -121,8 +121,11 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
       # setup-r exports NOT_CRAN=true unless it is already set. The matrix
       # emulates CRAN, so skip_on_cran() tests are skipped here and run once
-      # in the full-test-suite job.
+      # in the full-test-suite job. CRAN runs a few quick files
+      # (tests/testthat.R), and so does a pull request; the weekly run and a
+      # dispatch run every test that does not sample, on every platform.
       NOT_CRAN: "false"
+      MLUMR_ALL_TESTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
 
     steps:
       - uses: actions/checkout@v4
