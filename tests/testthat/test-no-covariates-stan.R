@@ -143,3 +143,41 @@ test_that("ordered data without covariates give the maximum likelihood fit under
                 label = paste(shape, paste(round(ratio, 3), collapse = " ")))
   }
 })
+
+test_that("one patient and one prediction time reach the programs as arrays", {
+  skip_on_cran()
+  skip_if_not_installed("rstan")
+  # rstan refuses a bare vector of length one for a declared array.
+  run <- function(ipd, agd, ...) {
+    fit <- suppressWarnings(suppressMessages(mlumr(
+      combine_data(ipd, agd), engine = "rstan", chains = 1, iter = 40,
+      warmup = 20, seed = 2026, refresh = 0, verbose = FALSE, ...
+    )))
+    nrow(fit$draws)
+  }
+  one <- data.frame(trt = "A", y = 1, E = 2)
+  b <- data.frame(trt = "B", n = 10, r = 3, E = 20, m = 1, se = 0.5)
+  expect_identical(run(set_ipd(one, "trt", "y"),
+                       set_agd(b, "trt", outcome_n = "n", outcome_r = "r")),
+                   20L)
+  expect_identical(run(
+    set_ipd(one, "trt", "y", family = "normal"),
+    set_agd(b, "trt", family = "normal", outcome_mean = "m", outcome_se = "se")
+  ), 20L)
+  expect_identical(run(
+    set_ipd(one, "trt", "y", family = "poisson", exposure = "E"),
+    set_agd(b, "trt", family = "poisson", outcome_r = "r", outcome_E = "E")
+  ), 20L)
+  surv <- function(times, trt) {
+    d <- data.frame(trt = trt, t = times, st = 1)
+    if (trt == "A") {
+      set_ipd(d, "trt", family = "survival", time = "t", status = "st")
+    } else {
+      set_agd_surv(d, "trt", time = "t", status = "st")
+    }
+  }
+  expect_identical(run(surv(5, "A"), surv(c(4, 9, 10), "B"),
+                       distribution = "exponential"), 20L)
+  expect_identical(run(surv(c(5, 8, 12), "A"), surv(c(4, 9, 10), "B"),
+                       distribution = "weibull", pred_times = 12), 20L)
+})

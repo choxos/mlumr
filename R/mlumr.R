@@ -2166,7 +2166,7 @@ mlumr <- function(data,
                                         prior_trt, prior_het)
   }
 
-  list(stan_data = stan_data,
+  list(stan_data = .length_one_arrays(stan_data),
        beta_fields = beta_fields,
        beta_comparator_fields = beta_comparator_fields,
        sd_x = sd_x,
@@ -2192,6 +2192,22 @@ mlumr <- function(data,
   stan_data[present] <- lapply(stan_data[present], function(v) {
     as.array(if (is.integer(v)) integer(0) else as.numeric(v))
   })
+  stan_data
+}
+
+#' Fields with one patient or one prediction time as arrays of length one
+#'
+#' rstan reads a bare vector of length one as a scalar and refuses it for a
+#' declared array. The other fields that can have length one are built as
+#' arrays.
+#' @param stan_data The complete Stan data.
+#' @noRd
+.length_one_arrays <- function(stan_data) {
+  fields <- intersect(c("y_ipd", "E_ipd", "ipd_time", "ipd_start_time",
+                        "ipd_delay_time", "ipd_status", "pred_times"),
+                      names(stan_data))
+  one <- fields[lengths(stan_data[fields]) == 1L]
+  stan_data[one] <- lapply(stan_data[one], as.array)
   stan_data
 }
 
