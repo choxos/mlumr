@@ -1167,13 +1167,16 @@
   value in such a column used to drop the patient without a message.
 
 * Breaking: `mlumr()` refuses more fits whose posterior is improper, for which
-  0.2.2 returned draws. These are log-normal, generalized gamma, accelerated
-  Weibull and log-logistic fits, and proportional hazards Weibull fits with
-  every event at time 1, when the locations fit tied or few event times
-  exactly and no censored patient contradicts that fit; and normal fits under
-  the log link whose zero outcomes leave the residual SD without a lower
-  bound. A log-normal prior of the shape or of the residual SD
-  (`prior_lognormal()`) gives a proper posterior.
+  0.2.2 returned draws. In survival fits this happens when the locations fit
+  tied or few event times exactly and no censored patient contradicts that
+  fit: for the log-normal and the generalized gamma, and, under a Student t
+  prior of the shape with few degrees of freedom, for the accelerated Weibull,
+  the log-logistic and a proportional hazards Weibull with every event at time
+  1. Other proportional hazards Weibull fits, and Gompertz and gamma fits, are
+  refused if the intercept or the coefficients have such a prior as well. In
+  normal fits under the log link it happens when zero outcomes leave the
+  residual SD without a lower bound. A log-normal prior of the shape or of the
+  residual SD (`prior_lognormal()`) gives a proper posterior.
 
 * Fix: `calculate_loo()` gives no score for a unit without which the posterior
   is not shown to be proper, such as a patient without whom the coefficients
