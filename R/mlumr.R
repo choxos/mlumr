@@ -616,7 +616,11 @@
 #' distributions: it is the patient-level effect of the covariate only under
 #' the model's assumption that the patient-level model holds in every
 #' study, and differences between the studies that the covariates do not
-#' capture enter it. The fit says so in a message naming those slopes.
+#' capture enter it. The fit says so in a message naming those slopes. A few
+#' rows can often be explained by slopes of either sign when the prior allows
+#' large ones. The posterior then has several modes and the chains disagree
+#' (a high Rhat), which more iterations do not cure; a tighter `prior_beta`
+#' does. `vignette("choosing-a-method")` has an example.
 #'
 #' What patients set otherwise, the rows set here. The automatic covariate
 #' center is the mean of the rows' declared means weighted by their patients
@@ -628,10 +632,10 @@
 #' `s_k^2` the mean and variance of row `k`'s law, taken at the midpoints of
 #' 4096 equal-probability bins of its quantile function (its strata, for a
 #' row given as strata; the declared level mass, exactly, for an indicator
-#' of a group declared with [categorical()]). They do not depend on the integration points, so
-#' every refit at other points has the same priors. The outcome SD that the normal
-#' family's default priors are multiples of is the SD of the rows' patients
-#' stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
+#' of a group declared with [categorical()]). They do not depend on the
+#' integration points, so every refit at other points has the same priors.
+#' The outcome SD that the normal family's default priors are multiples of is
+#' the SD of the rows' patients stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
 #' `sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))`; a prior
 #' that needs it is refused when a row has no `outcome_n`. A normal fit
 #' without patients does not estimate the residual SD `sigma`, since the
