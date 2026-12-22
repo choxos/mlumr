@@ -700,3 +700,12 @@ test_that("an interval is read from quantile columns in scientific notation", {
   b <- ggplot2::ggplot_build(plot.mlumr_ranks(d))
   expect_equal(b$data[[1]]$xmin, -5)
 })
+
+test_that("mlumr_forest() gives every row its own position", {
+  d <- data.frame(label = c("A", "A", "B"), est = 1:3, lo = 0:2, hi = 2:4)
+  b <- ggplot2::ggplot_build(mlumr_forest(d))
+  points <- b$data[[length(b$data)]]
+  expect_identical(as.numeric(points$y[order(points$x)]), c(3, 2, 1))
+  expect_identical(as.character(b$layout$panel_params[[1]]$y$get_labels()),
+                   c("B", "A", "A"))
+})

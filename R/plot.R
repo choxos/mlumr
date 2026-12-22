@@ -1330,7 +1330,8 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
     if (length(chr)) df[[chr[1]]] else as.character(seq_len(nrow(df)))
   }
   pdat <- data.frame(
-    .label = factor(as.character(labels), levels = rev(unique(as.character(labels)))),
+    # The row, first at the top: two rows may share a label.
+    .row = factor(seq_len(nrow(df)), levels = rev(seq_len(nrow(df)))),
     .est = pick(c("est", "estimate", "mean"), "point-estimate"),
     .lo = pick(c("lo", "q2.5", "ci_lower", "conf.low", "lower"), "lower-bound"),
     .hi = pick(c("hi", "q97.5", "ci_upper", "conf.high", "upper"), "upper-bound")
@@ -1380,7 +1381,10 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
   }
 
   ar <- ggplot2::arrow(length = ggplot2::unit(6, "pt"), type = "closed")
-  p <- ggplot2::ggplot(pdat, ggplot2::aes(y = .data$.label)) +
+  p <- ggplot2::ggplot(pdat, ggplot2::aes(y = .data$.row)) +
+    ggplot2::scale_y_discrete(
+      labels = stats::setNames(as.character(labels), seq_len(nrow(df)))
+    ) +
     ggplot2::geom_vline(
       xintercept = ref_line, linetype = "dashed", color = "gray55"
     ) +
@@ -1388,14 +1392,14 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
       # A row with no interval contributes no segment.
       data = pdat[!is.na(pdat$.dlo) & !is.na(pdat$.dhi), , drop = FALSE],
       ggplot2::aes(x = .data$.dlo, xend = .data$.dhi,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6
     )
   if (any(pdat$.clo)) {
     p <- p + ggplot2::geom_segment(
       data = pdat[pdat$.clo, , drop = FALSE],
       ggplot2::aes(x = .data$.alo, xend = .data$.dlo,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6, arrow = ar
     )
   }
@@ -1403,7 +1407,7 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
     p <- p + ggplot2::geom_segment(
       data = pdat[pdat$.chi, , drop = FALSE],
       ggplot2::aes(x = .data$.ahi, xend = .data$.dhi,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6, arrow = ar
     )
   }

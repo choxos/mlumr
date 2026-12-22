@@ -777,7 +777,8 @@ test_that("results of the second shape print and plot one row per arm or contras
   expect_identical(nrow(ggplot2::ggplot_build(p)$data[[3]]), nrow(me))
   # The forest of a data frame takes one effect of the result, row by row.
   forest <- mlumr_forest(me[me$population == "S1", ])
-  expect_identical(as.character(forest$data$.label),
+  axis <- ggplot2::ggplot_build(forest)$layout$panel_params[[1L]]$y
+  expect_identical(rev(as.character(axis$get_labels())),
                    me$variable[me$population == "S1"])
   printed <- utils::capture.output(print(me))
   expect_true(any(grepl("Pooling weights, normalized within each treatment",
