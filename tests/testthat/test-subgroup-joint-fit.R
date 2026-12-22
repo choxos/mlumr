@@ -733,3 +733,10 @@ test_that("joint cohorts alone, without patients, reach the program", {
     "AgD cohorts of two tables: 2, total n = 400"
   )
 })
+
+test_that("power-scaling refuses the pooled draws and takes a node's fit", {
+  skip_if_not_installed("priorsense")
+  fit <- .jf_fit(.jf_data(), new.env())
+  expect_error(priorsense::create_priorsense_data(fit),
+               "Power-scaling is refused for a fit pooled over the three nodes")
+})
