@@ -591,12 +591,11 @@ compare_populations <- function(data,
 #'
 #' In closed form for the discrete laws that have one
 #' (`.closed_moments()`). A continuous margin by `.continuous_moments()`.
-#' Another integer-valued one (binary or count) from `P(X > k)` at every level `k` of its support, each
-#' found by bisection on the quantile function: the mean is the lower end
-#' plus their sum, so a Bernoulli margin has its prevalence `p` and variance
-#' `p (1 - p)` exactly. A margin declared with `lower.tail = FALSE` is read
-#' on the lower tail, which has the same distribution. The support is cut at
-#' the quantiles `1e-12` and `1 - 1e-12`. Stops, naming the covariate and
+#' Another margin on separate values from `P(X > k)` at every level `k` of
+#' its support (`.distr_level_tail()`): the mean is the lower end plus the
+#' sum of each step times the probability above it. A margin declared with
+#' `lower.tail = FALSE` is read on the lower tail, which has the same
+#' distribution. Stops, naming the covariate and
 #' the study, when the variance is shown to be infinite or cannot be
 #' established.
 #' @noRd
@@ -613,8 +612,10 @@ compare_populations <- function(data,
       if (!length(lv$k)) {
         c(lv$lo, 0)
       } else {
-        s <- lv$upper
-        c(lv$lo + sum(s), sum((2 * (lv$k - lv$lo) + 1) * s) - sum(s)^2)
+        # The increments of `x` and of its square over the levels.
+        above <- c(lv$k, lv$hi) - lv$lo
+        gain <- sum(diff(above) * lv$upper)
+        c(lv$lo + gain, sum(diff(above^2) * lv$upper) - gain^2)
       }
     }
   }, error = function(e) "unresolved")
@@ -672,20 +673,30 @@ compare_populations <- function(data,
   if (length(out) == 2L && all(is.finite(out)) && all(out >= 0)) out
 }
 
-#' The levels of an integer-valued declared margin
+#' The levels of a declared margin that takes separate values
 #'
 #' `P(X > k)` at every level `k` from the lower end of the support to the
 #' level below its upper end, each found by bisection on the quantile
 #' function read on its lower tail; the support is cut at the quantiles
-#' `1e-12` and `1 - 1e-12`.
-#' @return A list: `lo` (the lower end), `k` (the levels, empty for a
-#'   margin with one value) and `upper` (`P(X > k)`).
+#' `1e-12` and `1 - 1e-12`. Levels that are not all whole numbers are those
+#' of `.distr_levels()`.
+#' @return A list: `lo` and `hi` (the ends of the support), `k` (the levels
+#'   below `hi`, empty for a margin with one value) and `upper`
+#'   (`P(X > k)`).
 #' @noRd
 .distr_level_tail <- function(d, row) {
   q <- .tail_reader(d, row, TRUE) %||% function(u) eval_distr(d, u, row)
   lo <- q(1e-12)
   hi <- q(1 - 1e-12)
-  if (hi <= lo) return(list(lo = lo, k = numeric(0), upper = numeric(0)))
+  if (hi <= lo) {
+    return(list(lo = lo, hi = lo, k = numeric(0), upper = numeric(0)))
+  }
+  if (!.whole_numbers(q(.probe_points()))) {
+    lv <- .distr_levels(d, row)
+    n <- length(lv$support)
+    return(list(lo = lv$support[[1L]], hi = lv$support[[n]],
+                k = lv$support[-n], upper = rev(cumsum(rev(lv$prob)))[-1L]))
+  }
   k <- seq(lo, hi - 1)
   a <- rep(0, length(k))
   b <- rep(1, length(k))
@@ -695,7 +706,7 @@ compare_populations <- function(data,
     a[below] <- mid[below]
     b[!below] <- mid[!below]
   }
-  list(lo = lo, k = k, upper = 1 - (a + b) / 2)
+  list(lo = lo, hi = hi, k = k, upper = 1 - (a + b) / 2)
 }
 
 #' Quantile function of a declared margin read on a given tail

@@ -64,10 +64,10 @@
     if (!is.null(codes)) {
       lt <- .distr_level_tail(d, row)
       p <- diff(c(0, 1 - lt$upper, 1))
-      held <- c(lt$k, lt$k[[length(lt$k)]] + 1) %in% codes
+      held <- c(lt$k, lt$hi) %in% codes
       cdf <- cumsum(p * held)[seq_along(lt$k)] / sum(p[held])
       out[[covs[[v]]]] <- if (sum(held) == 1L) {
-        list(type = "constant", mean = codes[codes %in% c(lt$k, max(lt$k) + 1)],
+        list(type = "constant", mean = codes[codes %in% c(lt$k, lt$hi)],
              sd = 0)
       } else {
         .discrete_law(lt, cdf)
@@ -338,16 +338,16 @@
 }
 
 
-#' Moments of an integer-valued law from its cumulative probabilities
+#' Moments of a law on separate values from its cumulative probabilities
 #'
-#' @param lt The levels of the margin (`.distr_level_tail()`): `lo` and `k`,
-#'   the levels below the upper end of the support, which `k + 1` closes.
+#' @param lt The levels of the margin (`.distr_level_tail()`): `k`, those
+#'   below the upper end `hi` of the support.
 #' @param cdf `P(X <= k)` at each level of `k`.
 #' @return A list: `type` `"discrete"`, `levels` (`k`), `cdf`, `mean` and
 #'   `sd`, the latter a mean of squared deviations from the mean.
 #' @noRd
 .discrete_law <- function(lt, cdf) {
-  vals <- c(lt$k, lt$k[[length(lt$k)]] + 1)
+  vals <- c(lt$k, lt$hi)
   p <- pmax(diff(c(0, cdf, 1)), 0)
   m <- sum(p * vals)
   list(type = "discrete", levels = lt$k, cdf = cdf, mean = m,
