@@ -740,8 +740,23 @@
 #' every value of the parameters. A patient, or an arm without covariate
 #' spread, gives one linear predictor; a second report of it gives the
 #' shape, which is then counted as known. The intercepts, shapes and slopes
-#' are matched to numbers of the intercepts they enter, one each; a slope
-#' that some largest matching leaves out cannot be claimed.
+#' are assigned to numbers of the intercepts they enter, one each; a slope
+#' that some largest assignment leaves out cannot be claimed.
+#'
+#' Slopes that alias each other over the points of an intercept (its
+#' patients and every point of its arms) move its reports in fewer
+#' directions than they are many, so the intercept holds only slopes whose
+#' columns are independent there. An alias counts when
+#' `.exact_design_alias()` confirms it on the stored values, as for the
+#' verdict itself; one of the arms' means alone, which their spread breaks,
+#' is none. The size of the assignment stays an upper bound on the rank of
+#' the information: a report is a function of the linear predictors at the
+#' points of its intercept, so its derivatives are combinations of the rows
+#' of that intercept's design. Unknowns whose columns are independent over
+#' all reports have a nonzero minor, which expands by intercept into
+#' products of minors; one of these is nonzero, and it assigns to each
+#' intercept unknowns that are independent there, no more than its reports.
+#' Leaving an unconfirmed alias out only raises the bound.
 #'
 #' An intercept all of whose reports say only that the event came after (or
 #' before) one time gives the survival at that time alone. Under an
@@ -791,18 +806,49 @@
   ))
   again <- duplicated(obs[c("mu", "law")])
   n <- tabulate(obs$mu[!(obs$flat & again)], layout$n_mu)
-  # Which intercepts' numbers each unknown enters.
-  slopes <- vapply(seq_len(layout$n_slope_par), function(q) {
-    seq_len(layout$n_mu) %in% design$mu[design$z[, q] != 0]
-  }, logical(layout$n_mu))
-  slopes <- matrix(slopes, layout$n_mu)
-  for (r in seq_along(layout$mu_agd)) {
-    a <- layout$mu_agd[[r]]
-    slopes[a, layout$slope_map[layout$slope_of_mu[[a]], spread[r, ]]] <- TRUE
+  # The points of each intercept, spread into the slope parameters. Before
+  # integration an arm is its means and one step along each covariate that
+  # varies within it.
+  pts <- .survival_arm_points(data, layout)
+  if (is.null(x_int) && length(layout$mu_agd)) {
+    means <- .agd_declared_means(data)
+    pts <- lapply(seq_len(nrow(means)), function(r) {
+      steps <- diag(length(covs))[spread[r, ], , drop = FALSE]
+      sweep(rbind(0, steps), 2L, means[r, ], "+")
+    })
   }
+  at <- .survival_point_rows(data, layout, pts)
+  slope <- seq_len(layout$n_slope_par)
+  designs <- lapply(seq_len(layout$n_mu), function(a) {
+    unique(at$raw[at$g == a, , drop = FALSE])
+  })
+  varies <- function(raw) apply(raw, 2L, function(v) any(v != v[1L]))
+  slopes <- t(vapply(designs, varies, logical(length(slope))))
+  slopes <- matrix(slopes, layout$n_mu)
+  # Are these unknowns independent over the points of intercept `a`?
+  seen <- new.env()
+  independent <- function(a, set) {
+    set <- sort(intersect(set, slope))
+    if (length(set) < 2L) return(TRUE)
+    key <- paste(c(a, set), collapse = " ")
+    if (is.null(seen[[key]])) {
+      raw <- designs[[a]][, set, drop = FALSE]
+      one <- rep(1L, nrow(raw))
+      d <- c(list(raw = raw, g = one), .within_group_design(raw, one))
+      seen[[key]] <- .design_rank(d$x, d$tol) == length(set) ||
+        all(vapply(seq_along(set), function(q) {
+          .exact_design_alias(d, q) == "weak"
+        }, logical(1)))
+    }
+    seen[[key]]
+  }
+  # Which intercepts' numbers each unknown enters.
   enters <- cbind(slopes, diag(layout$n_mu) == 1)
   claims <- function(enters, n, q) {
-    .match_reports(enters, n) > .match_reports(enters[, -q, drop = FALSE], n)
+    without <- enters
+    without[, q] <- FALSE
+    .match_reports(enters, n, independent) >
+      .match_reports(without, n, independent)
   }
   if (identical(baseline, "none")) return(!claims(enters, n, p))
   of_mu <- .survival_shape_groups(data, layout, aux_by)$of_mu
@@ -845,35 +891,51 @@
   ), slope)
 }
 
-#' The size of a largest matching of unknowns to reports
+#' The size of a largest assignment of unknowns to reports
+#'
+#' Each unknown goes to one intercept it enters; an intercept holds no more
+#' unknowns than it has reports, and only `independent` ones. Unknowns are
+#' added one at a time along a shortest chain of moves, which gives a
+#' largest assignment (matroid partition).
 #' @param enters Logical, intercepts by unknowns.
 #' @param n The reports of each intercept.
+#' @param independent A function of an intercept and a set of unknowns.
 #' @noRd
-.match_reports <- function(enters, n) {
-  held <- rep(list(integer(0)), length(n))
-  place <- function(q) {
-    for (a in which(enters[, q] & !seen)) {
-      if (seen[[a]]) next
-      seen[[a]] <<- TRUE
-      if (length(held[[a]]) < n[[a]]) {
-        held[[a]] <<- c(held[[a]], q)
-        return(TRUE)
-      }
-      for (other in held[[a]]) {
-        if (place(other)) {
-          held[[a]] <<- c(setdiff(held[[a]], other), q)
-          return(TRUE)
+.match_reports <- function(enters, n, independent = function(a, set) TRUE) {
+  owner <- integer(ncol(enters))
+  fits <- function(a, set) length(set) <= n[[a]] && independent(a, set)
+  for (q in seq_along(owner)) {
+    from <- integer(length(owner))
+    queue <- q
+    done <- FALSE
+    while (length(queue) && !done) {
+      u <- queue[[1L]]
+      queue <- queue[-1L]
+      for (a in setdiff(which(enters[, u]), owner[[u]])) {
+        held <- which(owner == a)
+        if (fits(a, c(held, u))) {
+          # Move the chain that led here, one place each.
+          to <- a
+          repeat {
+            left <- owner[[u]]
+            owner[[u]] <- to
+            if (u == q) break
+            to <- left
+            u <- from[[u]]
+          }
+          done <- TRUE
+          break
+        }
+        for (o in held) {
+          if (from[[o]] == 0L && fits(a, c(setdiff(held, o), u))) {
+            from[[o]] <- u
+            queue <- c(queue, o)
+          }
         }
       }
     }
-    FALSE
   }
-  size <- 0L
-  for (q in seq_len(ncol(enters))) {
-    seen <- logical(length(n))
-    size <- size + place(q)
-  }
-  size
+  sum(owner > 0L)
 }
 
 #' Is a survival slope that the table finds aliased aliased exactly?
@@ -887,20 +949,33 @@
 #' @return `TRUE` when confirmed.
 #' @noRd
 .survival_slope_alias_exact <- function(data, layout, p) {
-  covs <- data$covariates
+  at <- .survival_point_rows(data, layout, .survival_arm_points(data, layout))
+  d <- c(at, .within_group_design(at$raw, at$g))
+  .exact_design_alias(d, p) != "weak"
+}
+
+#' The integration points of each reconstructed arm that carry weight
+#' @return A list of matrices, empty before [add_integration()].
+#' @noRd
+.survival_arm_points <- function(data, layout) {
   x_int <- data$integration_points
   n_agd <- length(layout$mu_agd)
-  pts <- if (n_agd && length(dim(x_int)) == 3L) {
-    n_int <- dim(x_int)[[2L]]
-    pw <- .point_weights(data$integration_counts) %||%
-      matrix(1 / n_int, n_agd, n_int)
-    lapply(seq_len(n_agd), function(k) {
-      m <- matrix(x_int[k, , ], n_int, length(covs))
-      m[pw[k, ] > 0, , drop = FALSE]
-    })
-  } else {
-    list()
-  }
+  if (!n_agd || length(dim(x_int)) != 3L) return(list())
+  n_int <- dim(x_int)[[2L]]
+  pw <- .point_weights(data$integration_counts) %||%
+    matrix(1 / n_int, n_agd, n_int)
+  lapply(seq_len(n_agd), function(k) {
+    m <- matrix(x_int[k, , ], n_int, length(data$covariates))
+    m[pw[k, ] > 0, , drop = FALSE]
+  })
+}
+
+#' Patients and arm points spread into the slope parameters of their group
+#' @param pts The points of each arm, or an empty list.
+#' @return A list: `raw`, one row per point, and `g`, its intercept.
+#' @noRd
+.survival_point_rows <- function(data, layout, pts) {
+  covs <- data$covariates
   x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]),
              do.call(rbind, c(list(matrix(0, 0L, length(covs))), pts)))
   storage.mode(x) <- "double"
@@ -911,8 +986,7 @@
   for (c in seq_along(covs)) {
     raw[cbind(seq_len(nrow(x)), layout$slope_map[group, c])] <- x[, c]
   }
-  d <- c(list(raw = raw, g = mu), .within_group_design(raw, mu))
-  .exact_design_alias(d, p) != "weak"
+  list(raw = raw, g = mu)
 }
 
 #' Stop when a shape regression coefficient is not identified

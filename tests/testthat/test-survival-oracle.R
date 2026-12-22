@@ -34,8 +34,9 @@
 test_that("the survival verdicts agree with the information of the reports", {
   dists <- c("exponential", "weibull", "lognormal")
   seen <- character(0)
-  for (i in 3101:3124) {
-    dat <- .so_make_data(i)
+  for (i in 3101:3136) {
+    # The last layouts have a third covariate aliased with the others.
+    dat <- .so_make_data(i, alias = i > 3124L)
     pooled <- i %% 3L > 0L
     got <- .so_both(dat, dists[[i %% 3L + 1L]],
                     aux_by = if (i %% 2L) ".trt" else "none",
@@ -108,6 +109,44 @@ test_that("an arm without covariate spread reports one linear predictor", {
   expect_true(is.na(v$identified))
 })
 
+test_that("nuisance slopes that alias each other use one report between them", {
+  # Three exponential arms of B without covariate spread, at (0, 0, 0),
+  # (1, 0, 0) and (0, 1, 1): their linear predictors give the intercept, the
+  # x1 slope and the sum of the other two.
+  arms <- function(x2_sd = 0) {
+    .ssi_data(
+      data.frame(trt = "A", study = "S1", x1_mean = 0, x1_sd = 1,
+                 x2_mean = 0, x2_sd = 1),
+      data.frame(trt = c("B", "B", "B", "C"),
+                 study = c("S2", "S3", "S4", "S5"),
+                 x1_mean = c(0, 1, 0, 0), x1_sd = 0,
+                 x2_mean = c(0, 0, 1, 0), x2_sd = x2_sd)
+    )
+  }
+  same <- function(x) x[, 2L]
+  dat <- .so_third(arms(), same, "arms")
+  b <- .so_both(dat, "exponential")$table
+  b <- b[b$label %in% "B", ]
+  expect_identical(b$oracle, c("TRUE", "FALSE", "FALSE"))
+  expect_identical(b$identified, c(TRUE, FALSE, FALSE))
+  # With one report each and a spread in x2, x3 = x2 at every point still
+  # counts once; the three reports give x1 at zero slopes and elsewhere.
+  few <- c("full", rep("censored", 4L))
+  one <- .so_reports(.so_third(arms(c(0, 1, 1, 1)), same, "arms"), few)
+  v <- .so_x1_of(.so_both(one, "exponential"), "B")
+  expect_identical(v$oracle, "TRUE")
+  expect_true(v$identified)
+  # x3 agrees with x2 in the arms' means alone: two slopes for one number.
+  own <- .so_third(arms(c(0, 1, 1, 1)), same, "patients")
+  q <- dim(own$integration_points)[[2L]]
+  own$integration_points[, , 3L] <- own$integration_points[, q:1, 3L]
+  means <- apply(own$integration_points, c(1L, 3L), mean)
+  expect_equal(means[, 3L], means[, 2L])
+  v <- .so_x1_of(.so_both(.so_reports(own, few), "exponential"), "B")
+  expect_identical(v$oracle, "late")
+  expect_true(is.na(v$identified))
+})
+
 test_that("patients all censored at one time leave the slopes a free scale", {
   dat <- .so_reports(.so_arms(), c("censored", "full", "full", "full"))
   a <- .so_x1_of(.so_both(dat, "lognormal"), "A")
@@ -145,4 +184,10 @@ test_that("a largest matching counts what each intercept's reports can hold", {
   expect_equal(.match_reports(enters, c(1L, 1L)), 2)
   expect_equal(.match_reports(enters, c(1L, 2L)), 3)
   expect_equal(.match_reports(enters, c(0L, 5L)), 2)
+  # Three unknowns, one intercept: 2 and 3 are dependent there.
+  apart <- function(a, set) a != 1L || !all(2:3 %in% set)
+  expect_equal(.match_reports(matrix(TRUE, 1L, 3L), 3L, apart), 2)
+  # A chain: 1 gives its place to 3 only by moving to the second intercept.
+  chain <- rbind(c(TRUE, FALSE, TRUE), c(TRUE, TRUE, FALSE))
+  expect_equal(.match_reports(chain, c(1L, 2L)), 3)
 })

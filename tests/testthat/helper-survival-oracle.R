@@ -141,8 +141,44 @@
   dat
 }
 
-# Random survival data of the second shape for .so_oracle().
-.so_make_data <- function(seed) {
+# `dat` with a third covariate `x3`, given by `f` from the matrix of x1 and
+# x2 at every patient (`how = "all"` or `"patients"`) and integration point
+# (`"all"` or `"arms"`), and otherwise by `x2` of the next patient or point.
+# The values are first rounded to multiples of 1/1024, so that a sum or a
+# double is exact.
+.so_third <- function(dat, f, how = "all") {
+  exact <- function(x) round(x * 1024) / 1024
+  shifted <- function(x) c(x[-1L, 2L], x[1L, 2L])
+  ipd <- dat$ipd$data
+  x <- exact(as.matrix(ipd[c("x1", "x2")]))
+  ipd[c("x1", "x2")] <- x
+  ipd$x3 <- if (how == "arms") shifted(x) else f(x)
+  pts <- exact(dat$integration_points)
+  out <- array(0, dim(pts) + c(0L, 0L, 1L))
+  out[, , 1:2] <- pts
+  for (r in seq_len(dim(pts)[[1L]])) {
+    out[r, , 3L] <- if (how == "patients") shifted(pts[r, , ]) else
+      f(pts[r, , ])
+  }
+  dimnames(out) <- list(dimnames(pts)[[1L]], dimnames(pts)[[2L]],
+                        c("x1", "x2", "x3"))
+  agd <- dat$agd$data
+  for (j in 1:3) {
+    m <- matrix(out[, , j], dim(out)[[1L]])
+    agd[[paste0("x", j, "_mean")]] <- rowMeans(m)
+    agd[[paste0("x", j, "_sd")]] <- apply(m, 1L, stats::sd)
+  }
+  dat$ipd$data <- ipd
+  dat$agd$data <- agd
+  dat$agd$cov_info[["x3"]] <- dat$agd$cov_info[["x1"]]
+  dat$integration_points <- out
+  dat$covariates <- c("x1", "x2", "x3")
+  dat
+}
+
+# Random survival data of the second shape for .so_oracle(). With `alias`, a
+# third covariate is 2 x2 or x1 + x2 at all rows, the arms or the patients.
+.so_make_data <- function(seed, alias = FALSE) {
   withr::local_seed(seed)
   pick <- function(x, n) x[sample.int(length(x), n, TRUE)]
   cell <- function(trt, study, spread) {
@@ -167,5 +203,9 @@
       dat$ipd$data[[cv]] <- as.numeric(dat$ipd$data[[cv]] > 0)
     }
   }
-  .so_reports(dat, pick(how, nrow(ipd) + nrow(agd)))
+  dat <- .so_reports(dat, pick(how, nrow(ipd) + nrow(agd)))
+  if (!alias) return(dat)
+  f <- list(function(x) 2 * x[, 2L], function(x) x[, 1L] + x[, 2L])
+  .so_third(dat, f[[sample.int(2L, 1L)]],
+            pick(c("all", "arms", "patients"), 1L))
 }

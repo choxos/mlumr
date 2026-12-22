@@ -436,17 +436,19 @@ intercept, which absorbs its location.
 An arm gives its location only through the times it reports, and the
 baseline shape is estimated from the same reports. An arm whose
 pseudo-individuals are all censored at one time reports one number,
-whatever its size, so two such arms do not determine an intercept, a
-slope and a shape. The check therefore counts the distinct reports (one
-covariate profile or arm at one time, status and entry) against the
-intercepts, shapes and slopes they inform, and a slope the count leaves
-out is not established. It also sets aside a shape group that reports
-nothing but survival to one time: under an accelerated failure time
+whatever its size, so two such arms do not determine an intercept, a slope
+and a shape. The check therefore counts the distinct reports (one covariate
+profile or arm at one time, status and entry) against the intercepts,
+shapes and slopes they inform, and a slope the count leaves out is not
+established. Slopes that alias each other at every patient and integration
+point of an intercept count there as many times as they move its linear
+predictors in separate directions. It also sets aside a shape group that
+reports nothing but survival to one time: under an accelerated failure time
 distribution the scale of the baseline and the slopes can then grow
 together at an unchanged likelihood, however many patients there are. A
 shape group counts as one unknown, fewer than a generalized gamma or a
-flexible baseline has, so with those a slope the check calls identified
-can still rest on too few reported times.
+flexible baseline has, so with those a slope the check calls identified can
+still rest on too few reported times.
 
 Away from zero slopes a curve carries more than its location: the mixture
 depends on the whole law of \eqn{x^\top \beta_g} over the arm's points,
