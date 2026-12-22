@@ -720,8 +720,9 @@
 #' capture enter it. The fit says so in a message naming those slopes. A few
 #' rows can often be explained by slopes of either sign when the prior allows
 #' large ones. The posterior then has several modes and the chains disagree
-#' (a high Rhat), which more iterations do not cure; a tighter `prior_beta`
-#' does. `vignette("choosing-a-method")` has an example.
+#' (a high Rhat). More iterations do not settle which mode is right; a
+#' tighter `prior_beta`, where it can be justified, does.
+#' `vignette("choosing-a-method")` has an example.
 #'
 #' What patients set otherwise, the rows set here. The automatic covariate
 #' center is the mean of the rows' declared means weighted by their patients

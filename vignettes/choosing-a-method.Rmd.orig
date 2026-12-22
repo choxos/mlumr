@@ -284,6 +284,12 @@ compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed)   # DIC-based (the default)
 ```
 
+The flagged Pareto k values are those of the 11 aggregate rows. Each is the only
+row that informs its own intercept, so with the row left out the intercept
+follows its prior, and importance sampling cannot reach that posterior from the
+draws of the fit. `vignette("fitting-and-diagnostics")` shows the refits that
+replace such values.
+
 LOO/WAIC are preferred over DIC where available; treat a better-fitting relaxed
 model as *suggestive* of effect modification, not proof, corroborate with
 the slopes of each group, prior sensitivity, and clinical plausibility. Treat these as
@@ -494,8 +500,11 @@ compare_models(treatment = fit_trt, hierarchical = fit_hier_thin,
                criterion = "loo", unit = "study")
 ```
 
-Nine studies held out one at a time is a small number of units, and each
-Pareto k describes a whole study, so read the comparison as a rough check.
+The warnings after the thinned fit count what was stored: 400 draws cannot hold
+more than about 400 effective ones, and the same chains with every draw kept
+passed above. Nine studies held out one at a time is a small number of units,
+each Pareto k describes a whole study, and some are above the threshold, so read
+the comparison as a rough check.
 Where the two structures give similar contrasts, the choice matters little;
 where they differ, report the study-intercept fit as the primary analysis, as
 the paper does, with the other two beside it.
@@ -549,9 +558,9 @@ The message says what these slopes are: associations between the outcomes of
 studies and their covariate distributions. The warnings say that the chains did not
 converge, and the chain means show why. The posterior has two modes, with slopes
 of opposite sign: a few rows can be explained in either way when the prior allows
-effects as large as these, odds ratios far above 10 per SD of the covariate. The
-rows do not say which mode is right, longer chains would not help, and an average
-over the chains describes neither, so nothing is reported from this fit.
+effects as large as these, odds ratios of about 7 to 70 per SD of the covariate
+(0.17). The rows do not say which mode is right, and an average over the chains
+describes neither, so nothing is reported from this fit.
 
 Effects of that size are not credible for these covariates, and with no patients
 the prior is the place to say so. A scale of 0.5 per SD puts 95% of its mass on
