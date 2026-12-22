@@ -37,10 +37,16 @@
 #' copula (`.copula_given_factor()`). The expectations are quadratures, built
 #' independently of the cell's points: `z1` at composite Gauss Legendre levels
 #' of its law, inverted exactly (`.joint_first_scores()`); `z2` at such levels
-#' of its truncated law (`.trunc_norm_q()`); a continuous other covariate by
-#' Gauss Hermite in `e_k`; an integer-valued other covariate through its
-#' cumulative probabilities, `P(X <= x | z1, z2) = pnorm((qnorm(F(x)) - m) /
-#' s)`, exactly. An integer-valued table covariate is a step function of its
+#' of its truncated law (`.trunc_norm_q()`); an integer-valued other covariate
+#' through its cumulative probabilities, `P(X <= x | z1, z2) =
+#' pnorm((qnorm(F(x)) - m) / s)`, exactly. A quantile function may be steep
+#' anywhere on the scale of its score, where no fixed nodes hold it, so a
+#' continuous covariate is integrated over its own score by adaptive
+#' quadrature (`.score_moments()`), against the density of that score in the
+#' cell: `phi(t) P(other table's score in the cell | t)` for a table
+#' covariate, and the mean over the levels of `z1` of the density of `t`
+#' given `z1` and `z2` in `i2` for another. An integer-valued table covariate
+#' is a step function of its
 #' score, which no fixed quadrature integrates to the accuracy of the
 #' budgets: its cumulative probabilities are bivariate normal probabilities
 #' (`.cell_table_levels()`). Every variance is a mean of squared deviations
@@ -71,7 +77,6 @@
                                        (i2[[2L]] - rho * Z1) / sd2)
   Z2 <- pmin(pmax(Z2, max(i2[[1L]], -37)), min(i2[[2L]], 8.2))
   given <- if (length(covs) > 2L) .copula_given_factor(st$copula_cor, j)
-  gh <- .normal_hermite(40L)
   out <- list()
   for (v in seq_along(covs)) {
     d <- st$ds[[covs[[v]]]]
@@ -85,20 +90,27 @@
         out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
         next
       }
-      if (discrete) {
-        first <- v == j[[1L]]
-        out[[covs[[v]]]] <- .cell_table_levels(
-          d, row, if (first) i1 else i2, if (first) i2 else i1, rho
-        )
+      first <- v == j[[1L]]
+      own <- if (first) i1 else i2
+      other <- if (first) i2 else i1
+      out[[covs[[v]]]] <- if (discrete) {
+        .cell_table_levels(d, row, own, other, rho)
       } else {
-        out[[covs[[v]]]] <- list(type = "continuous", mean = m,
-                                 sd = sqrt(sum(w * (x - m)^2)))
+        .score_moments(
+          function(t) eval_distr(d, stats::pnorm(t), row),
+          function(t) {
+            exp(stats::dnorm(t, log = TRUE) +
+                  .log_norm_interval((other[[1L]] - rho * t) / sd2,
+                                     (other[[2L]] - rho * t) / sd2))
+          },
+          range(if (first) Z1 else Z2)
+        )
       }
       next
     }
     k <- match(v, given$rest)
-    b <- if (given$single) given$B[[k]] else given$B[k, ]
-    mu <- if (given$single) b * Z1 else b[[1L]] * Z1 + b[[2L]] * Z2
+    b <- given$B[k, ]
+    mu <- b[[1L]] * Z1 + b[[2L]] * Z2
     s <- sqrt(sum(given$L[, k]^2))
     if (discrete) {
       lt <- .distr_level_tail(d, row)
@@ -113,27 +125,106 @@
       }, 0)
       out[[covs[[v]]]] <- .discrete_law(lt, cdf)
     } else {
-      # Scores kept within [-37, 8.2], where the quantile functions are
-      # read; the outer Hermite nodes there carry weights below 1e-20.
-      zz <- pmin(pmax(outer(mu, s * gh$x, `+`), -37), 8.2)
-      x <- matrix(eval_distr(d, stats::pnorm(as.vector(zz)), row),
-                  nrow(zz))
       # A covariate declared constant through a continuous quantile function
-      # (an SD of zero) is a constant in every cell, judged by equality as a
-      # table covariate constant in the cell is; its moments by quadrature
-      # would leave an SD of rounding. The spread is compared with the
-      # rounding at the location (`.spread_floor()`), never a multiple of the
-      # location, which a real spread at a far location falls below.
-      if (max(x) - min(x) <= .spread_floor(x[[1L]])) {
-        out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
-        next
-      }
-      m <- x[[1L]] + sum(w * drop((x - x[[1L]]) %*% gh$w))
-      out[[covs[[v]]]] <- list(type = "continuous", mean = m,
-                               sd = sqrt(sum(w * drop((x - m)^2 %*% gh$w))))
+      # (an SD of zero) is a constant in every cell (`.score_moments()`),
+      # judged by equality as a table covariate constant in the cell is.
+      out[[covs[[v]]]] <- .score_moments(
+        function(t) eval_distr(d, stats::pnorm(t), row),
+        .cell_other_density(z1, n1$w, i2, rho, st$copula_cor[v, j]),
+        pmin(pmax(range(mu) + c(-8.5, 8.5) * s, -37), 8.2)
+      )
     }
   }
   out
+}
+
+
+#' The density of another covariate's score in one cell of a joint arm
+#'
+#' The mean over the first table's score `z1`, at levels of its law in the
+#' cell with weights `w`, of the density of the score `t` given `z1` and the
+#' second table's score in `i2`: the normal density of `t` given `z1` times
+#' `P(z2 in i2 | z1, t) / P(z2 in i2 | z1)`.
+#' @param rho The latent correlation of the table scores; `r` those of the
+#'   covariate's score with each of them.
+#' @return A vectorized function of `t`.
+#' @noRd
+.cell_other_density <- function(z1, w, i2, rho, r) {
+  s2 <- sqrt((1 - rho) * (1 + rho))
+  s_t <- sqrt((1 - r[[1L]]) * (1 + r[[1L]]))
+  b <- (r[[2L]] - rho * r[[1L]]) / s_t^2
+  s2t <- sqrt(s2^2 - (b * s_t)^2)
+  given_z1 <- .log_norm_interval((i2[[1L]] - rho * z1) / s2,
+                                 (i2[[2L]] - rho * z1) / s2)
+  function(t) {
+    at <- rep(t, each = length(z1))
+    m2 <- rho * z1 + b * (at - r[[1L]] * z1)
+    f <- stats::dnorm(at, r[[1L]] * z1, s_t, log = TRUE) - given_z1 +
+      .log_norm_interval((i2[[1L]] - m2) / s2t, (i2[[2L]] - m2) / s2t)
+    colSums(matrix(w * exp(f), length(z1)))
+  }
+}
+
+
+#' Mean and SD of a covariate from the density of its score
+#'
+#' Composite Gauss Legendre quadrature over the score. A panel is halved
+#' until its share of the probability, of the mean and of the variance moves
+#' by less than `1e-6` of the total (the mean's in SDs), so a quantile
+#' function steep at any place is resolved there. The variance is a mean of
+#' squared deviations from a value inside the law, never a raw second moment
+#' less the squared mean.
+#' @param x The covariate as a vectorized function of its score; `density`
+#'   the density of the score, up to a constant factor; `ends` the range that
+#'   holds the score but for a negligible probability.
+#' @return As an entry of `.cell_law()`: `type` (`"continuous"`, or
+#'   `"constant"` when the covariate spans no more than the rounding at its
+#'   value), `mean` and `sd`.
+#' @noRd
+.score_moments <- function(x, density, ends) {
+  gl <- .gauss_legendre(10L)
+  nodes <- function(a, b) {
+    rep((a + b) / 2, each = 10L) + as.vector(outer(gl$x, (b - a) / 2))
+  }
+  cuts <- seq(ends[[1L]], ends[[2L]],
+              length.out = 1L + ceiling(ends[[2L]] - ends[[1L]]))
+  a <- cuts[-length(cuts)]
+  b <- cuts[-1L]
+  at <- x(nodes(a, b))
+  if (max(at) - min(at) <= .spread_floor(at[[1L]])) {
+    return(list(type = "constant", mean = at[[1L]], sd = 0))
+  }
+  center <- at[[which.max(density(nodes(a, b)))]]
+  # Probability, mean and second moment about `center` of each panel.
+  parts <- function(a, b) {
+    t <- nodes(a, b)
+    f <- density(t) * as.vector(outer(gl$w, (b - a) / 2))
+    dev <- x(t) - center
+    vapply(list(f, f * dev, f * dev^2),
+           function(v) colSums(matrix(v, 10L)), numeric(length(a)))
+  }
+  whole <- matrix(parts(a, b), ncol = 3L)
+  done <- numeric(3L)
+  for (halving in 1:60) {
+    mid <- (a + b) / 2
+    left <- matrix(parts(a, mid), ncol = 3L)
+    right <- matrix(parts(mid, b), ncol = 3L)
+    total <- done + colSums(left + right)
+    m <- total[[2L]] / total[[1L]]
+    v <- total[[3L]] / total[[1L]] - m^2
+    off <- abs(left + right - whole) >
+      rep(1e-6 * total[[1L]] * c(1, sqrt(max(v, 0)), max(v, 0)),
+          each = length(a))
+    split <- rowSums(off) > 0
+    done <- done + colSums((left + right)[!split, , drop = FALSE])
+    if (!any(split)) break
+    whole <- rbind(left[split, , drop = FALSE], right[split, , drop = FALSE])
+    left_end <- a[split]
+    right_end <- b[split]
+    a <- c(left_end, mid[split])
+    b <- c(mid[split], right_end)
+  }
+  list(type = "continuous", mean = center + m, sd = sqrt(v))
 }
 
 
@@ -212,18 +303,6 @@
   lv <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))[[cell]]
   bounds <- c(cl$z[[1L]][[lv[[1L]]]], cl$z[[2L]][[lv[[2L]]]])
   is.finite(cl$rho) && !anyNA(bounds)
-}
-
-
-#' Gauss Hermite nodes and weights for a standard normal expectation
-#' @noRd
-.normal_hermite <- function(n) {
-  k <- seq_len(n - 1L)
-  J <- matrix(0, n, n)
-  J[cbind(k, k + 1L)] <- sqrt(k)
-  J[cbind(k + 1L, k)] <- sqrt(k)
-  e <- eigen(J, symmetric = TRUE)
-  list(x = e$values, w = e$vectors[1L, ]^2)
 }
 
 

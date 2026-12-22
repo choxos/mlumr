@@ -372,7 +372,8 @@ test_that("the table covariates are found by name in every order", {
   # The laws of the cells do not depend on the order; the points may, as
   # the construction gives the dimensions their Sobol columns in order, and
   # the cells' labels follow the order of the tables, so the cells are
-  # matched by their probabilities, which differ.
+  # matched by their probabilities, which differ. The table's six digits may
+  # round either way.
   key <- function(cells) {
     cells <- cells[order(cells$probability, cells$covariate),
                    c("covariate", "rho", "mean_target", "sd_target",
@@ -391,7 +392,7 @@ test_that("the table covariates are found by name in every order", {
     expect_identical(ck$verdict$cell_moments, "close", info = info)
     expect_identical(ck$verdict$cell_resolution, "stable", info = info)
     if (is.null(ref)) ref <- key(ck$cells) else
-      expect_equal(key(ck$cells), ref, tolerance = 1e-12, info = info)
+      expect_equal(key(ck$cells), ref, tolerance = 1e-5, info = info)
   }
 })
 
@@ -571,6 +572,56 @@ test_that("a count table covariate has exact cumulative probabilities", {
     }, 0)
     expect_equal(law$x2$cdf, want, tolerance = 1e-8, info = cell)
   }
+})
+
+test_that("a covariate with a steep quantile function has its moments", {
+  # x3 = plogis(20 z): fixed nodes placed the target SD some 4 percent off,
+  # so an accurate grid was named. Independent tables: its margin's moments.
+  steep <- distr(qlogitnorm, mu = 0, sigma = 20)
+  d <- .cj_data(diag(3), x3 = TRUE, x3_distr = steep)
+  ck <- .cj_check(d)
+  x3 <- ck$cells[ck$cells$covariate == "x3", ]
+  second <- stats::integrate(function(z) stats::plogis(20 * z)^2 *
+                               stats::dnorm(z), -0.8, 0.8,
+                             rel.tol = 1e-10)$value +
+    stats::pnorm(0.8, lower.tail = FALSE)
+  expect_equal(x3$mean_target, rep(0.5, 4L), tolerance = 1e-5)
+  expect_equal(x3$sd_target, rep(sqrt(second - 0.25), 4L), tolerance = 1e-5)
+  expect_identical(ck$verdict$cell_moments, "close")
+  # Correlated scores and a step at z = 0.3: the mean is the probability of
+  # the step's upper side in the cell, from the bivariate normal
+  # probabilities of the cell given the score.
+  cor <- matrix(c(1, 0.5, 0.6, 0.5, 1, -0.3, 0.6, -0.3, 1), 3L)
+  step <- distr(function(p, at) as.numeric(stats::qnorm(p) > at) + 0 * p,
+                at = 0.3)
+  expect_moments <- function(cell) {
+    z <- list(c(-Inf, 0), c(0, Inf))
+    i1 <- z[[2L - (cell > 2L)]]
+    i2 <- z[[2L - (cell %% 2L == 0L)]]
+    given <- function(t) {
+      vapply(t, function(t) {
+        s <- sqrt(1 - cor[3, 1:2]^2)
+        m <- cor[3, 1:2] * t
+        r <- (cor[1, 2] - cor[3, 1] * cor[3, 2]) / prod(s)
+        side <- .joint_side((i1 - m[[1L]]) / s[[1L]])
+        exp(.levels_log_rect(side[["at"]], (i2 - m[[2L]]) / s[[2L]],
+                             side[["sign"]] * r)[["a"]])
+      }, 0) * stats::dnorm(t)
+    }
+    area <- function(lo, hi) {
+      stats::integrate(given, lo, hi, rel.tol = 1e-8)$value
+    }
+    p <- area(0.3, 8) / (area(-8, 0.3) + area(0.3, 8))
+    n1 <- .unit_nodes()
+    z1 <- as.vector(.joint_first_scores(n1$v, i1, i2, cor[1, 2]))
+    got <- .score_moments(
+      function(t) eval_distr(step, stats::pnorm(t), list()),
+      .cell_other_density(z1, n1$w, i2, cor[1, 2], cor[3, 1:2]), c(-8, 8)
+    )
+    expect_equal(got$mean, p, tolerance = 1e-5, info = cell)
+    expect_equal(got$sd, sqrt(p * (1 - p)), tolerance = 1e-5, info = cell)
+  }
+  for (cell in 1:4) expect_moments(cell)
 })
 
 test_that("variances in a cell keep a covariate's spread at a far location", {
