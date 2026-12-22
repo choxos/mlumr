@@ -39,7 +39,10 @@ normal, while the study intercepts \code{mu[a] = mu_0 + d_trt + tau * z_mu[a]}
 have no prior of their own and are refused: their prior is the one
 induced by those of \code{mu_0}, \code{d_trt}, \code{tau} and \code{z_mu}; each slope \code{beta[g, c]}, of
 slope group \code{g} and covariate \code{c}, against the \code{prior_beta} of covariate
-\code{c}; \code{sigma} and the negative binomial \code{inv_sqrt_phi} against theirs.
+\code{c}; \code{sigma} and the negative binomial \code{inv_sqrt_phi} against theirs; and
+the gaps \code{cut_gap[t, g]} between the cut points of an ordered fit against
+an independent \code{prior_aux}. The default gap prior of an ordered fit is a
+joint prior with no density for one gap to draw, and is refused.
 }
 \examples{
 \dontrun{

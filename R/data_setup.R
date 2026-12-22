@@ -859,9 +859,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' the last that no source has a patient in is named in a message. These
 #' categories are those of the outcome; a categorical covariate, entered as
 #' indicator covariates, is declared as a group with [categorical()] in
-#' [add_integration()], which ordered rows take like any other. Subgroup
-#' tables (a table by the levels of a categorical group included) and
-#' [set_strata()] do not take ordered rows yet.
+#' [add_integration()], which ordered rows take like any other. Rows of
+#' subgroup tables (a table by the levels of a categorical group included,
+#' `subgroup_method = "primary"` only) and rows given to [set_strata()] may be
+#' ordered. The tables and the overall row of an arm are compared on the
+#' patients of each group of categories that all of its rows report.
 #'
 #' **Strata.** A row whose patients are known in whole counts per covariate
 #' profile can be given as those profiles with [set_strata()], in every
@@ -949,10 +951,6 @@ set_agd <- function(data, treatment,
   family <- match.arg(family)
   .ordered_args_family(family, categories, !missing(ordered_counts))
   ordered_counts <- match.arg(ordered_counts)
-  if (family == "ordered" && !is.null(subgroup)) {
-    stop("Subgroup tables (`subgroup`) do not take ordered rows yet.",
-         call. = FALSE)
-  }
   if (is.null(subgroup) &&
         (!is.null(subgroup_table) || !is.null(subgroup_primary))) {
     stop("`subgroup_table` and `subgroup_primary` describe the tables that ",
@@ -1025,7 +1023,8 @@ set_agd <- function(data, treatment,
                       subgroup_tolerance, family, treatment, study,
                       outcome_n, outcome_r, outcome_mean, outcome_se,
                       outcome_E, cov_means, cov_sds, cov_names, cov_types,
-                      follow_up, subgroup_method, subgroup_categorical)
+                      follow_up, subgroup_method, subgroup_categorical,
+                      counts, categories)
   }
   if (is.null(subgroup) && !is.null(subgroup_categorical)) {
     stop("`subgroup_categorical` names the groups whose levels the tables ",
@@ -1067,7 +1066,8 @@ set_agd <- function(data, treatment,
   if (!is.null(sg)) {
     # The rows of each arm's fitted table stay as aggregate rows; the others
     # move to `subgroups`.
-    outcomes <- intersect(c(".n", ".r", ".y", ".se", ".E", ".follow_up"),
+    outcomes <- intersect(c(".n", ".r", ".y", ".se", ".E", ".follow_up",
+                            if (family == "ordered") cat_cols),
                           names(agd_data))
     subgroups <- cbind(sg$rows, agd_data[sg$rows[[".input_row"]], outcomes,
                                          drop = FALSE])

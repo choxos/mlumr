@@ -276,8 +276,8 @@
 #'   its group under `aux_by` (see the section on survival data of several
 #'   treatments in [mlumr()]).
 #' @param subgroup Not supported: subgroup tables ([set_agd()]) are declared
-#'   for binomial, normal, Poisson and negative binomial rows, and survival
-#'   aggregate data are refused by name. Must be `NULL`.
+#'   for binomial, normal, Poisson, negative binomial and ordered rows, and
+#'   survival aggregate data are refused by name. Must be `NULL`.
 #'
 #' @details
 #' Under delayed entry the comparator likelihood conditions each integration
@@ -315,8 +315,8 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                          cov_means, cov_sds = NULL, cov_types = NULL,
                          study = NULL, arm = NULL, subgroup = NULL) {
   if (!is.null(subgroup)) {
-    stop("Subgroup tables are declared for binomial, normal, Poisson and ",
-         "negative binomial aggregate rows; survival aggregate data are ",
+    stop("Subgroup tables are declared for binomial, normal, Poisson, ",
+         "negative binomial and ordered aggregate rows; survival aggregate data are ",
          "reconstructed patients of one arm, and tables of them are not ",
          "supported.", call. = FALSE)
   }

@@ -4,6 +4,12 @@
 #' [mlumr()] model, including the effective per-coefficient scales after
 #' autoscaling. Mirrors the spirit of `rstanarm::prior_summary()`.
 #'
+#' A fit of ordered categorical outcomes with three or more categories adds
+#' the prior of the gaps between its cut points (`prior_aux` of [mlumr()]):
+#' the default anchored conditional Dirichlet, with the linear predictor it is
+#' anchored at, or the independent priors given. It also says where the
+#' default intercept prior is centered.
+#'
 #' @param object An `mlumr_fit` object.
 #' @param digits Number of significant digits for numeric values (default 3).
 #' @param ... Unused.
@@ -36,8 +42,6 @@ prior_summary.default <- function(object, ...) {
 #' @method prior_summary mlumr_fit
 #' @export
 prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
-  .refuse_ordered_fit(object, "prior_summary")
-
   .validate_mlumr_fit_object(object)
   digits <- .validate_prior_summary_digits(digits)
 
@@ -79,6 +83,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   .print_default_tag(priors$intercept)
   .print_outcome_scaled(priors$intercept, priors$intercept_resolved,
                         priors$outcome_sd, digits, outcome_sd_source)
+  .print_ordered_anchor(object)
   cat("\n")
 
   # The priors of hierarchical intercepts.
@@ -129,10 +134,11 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("\n")
   }
 
+  .print_ordered_gap_prior(object, digits)
   # `aux` is the dispersion of a negative binomial fit. For a survival
   # baseline it is the parametric shape or scale, and `smooth` the
   # random-walk SD of a flexible baseline.
-  if (!is.null(priors$aux)) {
+  if (!is.null(priors$aux) && !identical(object$family, "ordered")) {
     aux_label <- .constrained_prior_label(priors$aux)
     label <- if (identical(object$family, "negbinomial")) {
       paste0("Dispersion (inv_sqrt_phi = 1 / sqrt(phi), ", aux_label, "):")

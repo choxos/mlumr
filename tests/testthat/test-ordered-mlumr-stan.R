@@ -115,3 +115,47 @@ test_that("a sampled ordered fit scores each patient and row as R/ordered.R", {
     }
   }
 })
+
+test_that("a sampled ordered fit runs matching, refits, studies and the sweep", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  fit <- suppressMessages(suppressWarnings(mlumr(
+    .om_data(), model = "spfa", intercepts = "hierarchical",
+    prior_het = prior_normal(0, 0.5), chains = 2, iter = 1000, warmup = 500,
+    seed = 2026, refresh = 0, verbose = FALSE
+  )))
+  # Matching anchors on the stored log density, then refits one unit, at a
+  # step size small enough for a between-study SD: a divergent transition
+  # would leave the unit as matched.
+  mm <- suppressMessages(suppressWarnings(calculate_loo(
+    fit, unit = "observation",
+    moment_match = list(refit = 1L, refit_adapt_delta = 0.999)
+  )))
+  expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
+  expect_identical(nrow(mm$refit), 1L)
+  expect_identical(mm$refit$result, "refitted")
+  study <- suppressMessages(suppressWarnings(
+    calculate_loo(fit, unit = "study")
+  ))
+  expect_true(all(is.finite(study$pointwise[, "elpd_loo"])))
+  dic <- suppressMessages(suppressWarnings(calculate_dic(fit)))
+  expect_true(is.finite(dic$DIC))
+  check <- check_row_fit(fit)
+  expect_identical(check$status, "checked")
+  # The check reads all 1000 draws: its counts are the program's.
+  a <- match("S2", fit$layout$mu$study)
+  p <- fit$layout$pop_agd[[1L]]
+  mass <- vapply(1:4, function(j) {
+    mean(exp(fit$draws[[sprintf("log_mass_pop[%d,%d,%d]", a, p, j)]]))
+  }, 0)
+  expect_equal(check$groups$fitted[1:4], fit$stan_data$n_agd[[1L]] * mass,
+               tolerance = 1e-8)
+  expect_output(prior_summary(fit), "anchored Dirichlet")
+  sweep <- suppressMessages(suppressWarnings(prior_sensitivity(
+    fit, prior_beta_scales = NULL, prior_aux_scales = 1,
+    estimand = list(population = "S1"),
+    verbose = FALSE
+  )))
+  expect_identical(unique(sweep$prior), "aux")
+  expect_true(all(is.finite(sweep$mean)))
+})

@@ -1,7 +1,6 @@
 # Fits of ordered categorical outcomes: the family's default priors, the cut
-# point argument, the gap prior, the check of which intercepts and cut points
-# the reported boundaries determine, and the functions that do not read
-# ordered fits yet.
+# point argument, the gap prior, and the check of which intercepts and cut points
+# the reported boundaries determine.
 
 #' The default intercept prior of ordered fits
 #'
@@ -186,39 +185,4 @@
            "cutpoints = \"shared\".")
   }
   list(id = id, message = message)
-}
-
-#' Refuse a fit of ordered outcomes in a function that does not read it yet
-#' @param object An `mlumr_fit` or `mlumr_mi_fit`, or anything else, which
-#'   passes.
-#' @param what The function's name, for the message.
-#' @noRd
-.refuse_ordered_fit <- function(object, what) {
-  if (is.list(object) && identical(object[["family"]], "ordered") &&
-        inherits(object, c("mlumr_fit", "mlumr_mi_fit"))) {
-    stop(sprintf("%s() does not read fits of ordered categorical outcomes yet.",
-                 what), call. = FALSE)
-  }
-  invisible(TRUE)
-}
-
-#' Refuse the scores of an ordered fit that are not built yet
-#'
-#' The pointwise log likelihood of a patient and of an aggregate row is the
-#' program's, and the observation, arm and aggregate units sum it. The study
-#' unit and moment matching need code of their own for the gaps.
-#' @noRd
-.refuse_ordered_scores <- function(object, unit, moment_match, what) {
-  if (!identical(object[["family"]], "ordered")) return(invisible(TRUE))
-  if (identical(unit, "study")) {
-    stop(sprintf(paste0("%s() does not read fits of ordered categorical ",
-                        "outcomes by study yet: use unit = \"observation\", ",
-                        "\"arm\" or \"aggregate\"."), what), call. = FALSE)
-  }
-  if (!is.null(moment_match)) {
-    stop(sprintf(paste0("%s() does not moment match fits of ordered ",
-                        "categorical outcomes yet: use moment_match = FALSE."),
-                 what), call. = FALSE)
-  }
-  invisible(TRUE)
 }

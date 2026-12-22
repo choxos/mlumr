@@ -156,6 +156,7 @@ reference:
   - check_diagnostics
   - check_resolution
   - check_binomial2
+  - check_row_fit
   - compare_models
   - calculate_dic
   - calculate_loo

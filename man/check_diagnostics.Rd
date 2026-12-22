@@ -41,8 +41,10 @@ quantities without a diagnostic are counted in a message.
 \code{\link[=mlumr]{mlumr()}} runs this check after sampling; call it again on a stored fit to
 see the same verdict. It also says whether the resolution of the fit's
 integration points has been checked, as described under the status line
-in \code{\link[=check_resolution]{check_resolution()}}.
+in \code{\link[=check_resolution]{check_resolution()}}. With ordered aggregate rows it warns about those
+whose category counts the fit does not reproduce, as \code{\link[=check_row_fit]{check_row_fit()}}
+describes.
 }
 \seealso{
-\code{\link[=mlumr]{mlumr()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}.
+\code{\link[=mlumr]{mlumr()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=check_row_fit]{check_row_fit()}}.
 }

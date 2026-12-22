@@ -959,6 +959,11 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   if (base %in% c("aux_val", "aux_val_cmp", "inv_sqrt_phi")) {
     return(list(prior = priors$aux, lower = 0))
   }
+  # The gaps between the cut points of an ordered fit, when independent; the
+  # anchored conditional Dirichlet is a joint prior of a set's gaps.
+  if (base == "cut_gap") {
+    return(list(prior = priors$gap_resolved$prior, lower = 0))
+  }
   # The second generalized-gamma shape has its own prior.
   if (base %in% c("aux2_val", "aux2_val_cmp")) {
     return(list(prior = priors$aux2, lower = 0))
@@ -1093,7 +1098,10 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' have no prior of their own and are refused: their prior is the one
 #' induced by those of `mu_0`, `d_trt`, `tau` and `z_mu`; each slope `beta[g, c]`, of
 #' slope group `g` and covariate `c`, against the `prior_beta` of covariate
-#' `c`; `sigma` and the negative binomial `inv_sqrt_phi` against theirs.
+#' `c`; `sigma` and the negative binomial `inv_sqrt_phi` against theirs; and
+#' the gaps `cut_gap[t, g]` between the cut points of an ordered fit against
+#' an independent `prior_aux`. The default gap prior of an ordered fit is a
+#' joint prior with no density for one gap to draw, and is refused.
 #'
 #' @param object An `mlumr_fit`. A fit to multiply imputed data is refused;
 #'   call this function on one imputation's fit, `fit$fits[[k]]`.
@@ -1112,7 +1120,6 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' }
 plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                                  ...) {
-  .refuse_ordered_fit(object, "plot_prior_posterior")
   .validate_mlumr_fit_object(object)
   if (missing(pars)) pars <- .default_prior_pars(object)
   draws <- object$draws
@@ -1145,6 +1152,12 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                   "mu[a] = mu_0 + d_trt + tau * z_mu[a], whose prior is ",
                   "induced by those of mu_0, d_trt, tau and z_mu; plot ",
                   "those.")
+         },
+         if (any(startsWith(unknown, "cut"))) {
+           paste0(" The gaps between cut points (`cut_gap`) have a prior of ",
+                  "their own only under an independent `prior_aux`; the ",
+                  "default is joint over a set's gaps, and the cut points ",
+                  "`cut` are sums of gaps.")
          }, call. = FALSE)
   }
 

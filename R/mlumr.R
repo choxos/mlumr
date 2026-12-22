@@ -761,9 +761,10 @@
 #' [marginal_effects()], [conditional_effects()], [conditional_predict()],
 #' [posterior_ranks()] and [posterior_rank_probs()] read the estimands at
 #' each cut and category (see "Ordered categorical outcomes" in
-#' [predict.mlumr_fit()]). The study unit, moment matching,
-#' [calculate_dic()] and the other diagnostics do not read ordered fits yet,
-#' and say so by name. Before sampling, the identification table reads
+#' [predict.mlumr_fit()]). [check_row_fit()] compares the counts of each
+#' aggregate row with the fit's, and [prior_sensitivity()] sweeps the prior
+#' of the gaps. [bayes_R2()], [loo_R2()] and [fitted_rate()] have no meaning
+#' for categories without numeric values and refuse ordered fits. Before sampling, the identification table reads
 #' each aggregate row as one mean when it judges the slopes.
 #'
 #' **Binary and count data together.** Patient-level and aggregate data of
@@ -1967,7 +1968,7 @@ mlumr <- function(data,
 
   if (no_patients) stan_data <- .aggregate_only_stan_fields(stan_data)
 
-  # The binary, normal and count programs read the strata of aggregate rows.
+  # Every program but the survival ones reads the strata of aggregate rows.
   if (family != "survival") {
     stan_data <- c(stan_data, .strata_stan_fields(data))
     .check_exact_stan_data(data, stan_data)
@@ -3595,7 +3596,7 @@ mlumr <- function(data,
   mlumr_message(sprintf("  IPD: n = %d", stan_data$n_ipd),
                 verbose = verbose)
 
-  if (family == "binomial") {
+  if (family %in% c("binomial", "ordered")) {
     mlumr_message(sprintf("  AgD: %d rows, total n = %d",
                           stan_data$n_agd_rows, sum(stan_data$n_agd)),
                   verbose = verbose)

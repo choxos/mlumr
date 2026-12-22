@@ -346,7 +346,9 @@ a survival fit (its shapes or its spline coefficients, as \code{aux_by} groups
 the arms), of a study effect under hierarchical intercepts, of a
 treatment's mean intercept or the between-study SD there, or every
 patient of a normal fit's residual SD or of a negative binomial
-dispersion. This is read from the layout the program reads, for every
+dispersion, or, in an ordered fit, every patient and aggregate row with
+patients in a reported group next to a cut point of a set (\code{cutpoints}).
+This is read from the layout the program reads, for every
 \code{unit}; under \code{unit = "study"} with hierarchical intercepts a study's
 intercepts are integrated, so its study effects are not counted. The
 Pareto k cannot see it: the importance weights are judged on draws that,

@@ -1288,7 +1288,7 @@ print.mlumr_psis_loo <- function(x, ...) {
 #' effect `z_mu` of one arm), a slope parameter, a baseline shape group of a
 #' survival fit (its shapes, or its spline innovations and smoothing SD),
 #' the residual SD of a normal fit, the dispersion of a negative binomial
-#' likelihood, and under hierarchical intercepts each treatment's mean
+#' likelihood, a free cut point of an ordered fit, and under hierarchical intercepts each treatment's mean
 #' intercept and the between-study SD. Each block lists the columns of the
 #' pointwise log likelihood, in the order of `.log_lik_units()` (patients,
 #' then aggregate terms, one per pseudo-individual), whose terms depend on
@@ -1394,6 +1394,9 @@ print.mlumr_psis_loo <- function(x, ...) {
   }
   if (identical(object$family, "normal") && n_ipd > 0L) {
     add("the residual SD", seq_len(n_ipd), "sigma")
+  }
+  if (identical(object$family, "ordered")) {
+    for (b in .ordered_cut_blocks(object, sd)) add(b$label, b$cols, b$pars)
   }
   if (isTRUE(as.logical(sd$overdispersed))) {
     cols <- c(if (isTRUE(as.logical(sd$ipd_overdispersed))) seq_len(n_ipd),

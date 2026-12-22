@@ -39,7 +39,6 @@
 #' @seealso [check_diagnostics()], which calls it.
 #' @export
 check_binomial2 <- function(fit, reference = NULL) {
-  .refuse_ordered_fit(fit, "check_binomial2")
   if (inherits(fit, "mlumr_mi_fit")) return(.mi_check_binomial2(fit, reference))
   .validate_mlumr_fit_object(fit)
   lik <- fit$likelihood[["agd"]] %||% ""

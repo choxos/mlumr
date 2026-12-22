@@ -57,8 +57,8 @@ its group under \code{aux_by} (see the section on survival data of several
 treatments in \code{\link[=mlumr]{mlumr()}}).}
 
 \item{subgroup}{Not supported: subgroup tables (\code{\link[=set_agd]{set_agd()}}) are declared
-for binomial, normal, Poisson and negative binomial rows, and survival
-aggregate data are refused by name. Must be \code{NULL}.}
+for binomial, normal, Poisson, negative binomial and ordered rows, and
+survival aggregate data are refused by name. Must be \code{NULL}.}
 }
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).

@@ -39,7 +39,7 @@
 #'
 #' Every likelihood of binary rows reads the weights, as do the Poisson and
 #' negative binomial totals of count rows, the means of normal rows, the
-#' predictions, marginal effects and populations of the fit,
+#' category counts of ordered rows, the predictions, marginal effects and populations of the fit,
 #' [compare_populations()] and [stc()]. A table of the margins of several
 #' covariates is not a joint table, and a table from another sample is not
 #' the row's patients: give such rows by their summaries.
@@ -61,6 +61,18 @@
 #' strata would allow. The fit takes `se` as reported, with strata as
 #' without, and does not subtract `V / (n - 1)` from it: that would make
 #' the variance depend on the parameters and could leave it negative.
+#'
+#' **Ordered rows.** A row's category probabilities are the averages of its
+#' strata's, weighted by their counts, and the fit reads the row's category
+#' counts as one multinomial with those probabilities. Given the strata, the
+#' counts are a sum of independent multinomials, one per stratum, which
+#' varies less: at each cut point its variance is
+#' `sum_j (c_j / n) Q_j (1 - Q_j) / (Q (1 - Q))` times the multinomial's,
+#' with `Q_j` the probability of a category above the cut in stratum `j` and
+#' `Q` the row's. The multinomial is therefore a working likelihood: exact
+#' when the strata have equal category probabilities, and otherwise giving
+#' the row somewhat less weight than its strata would allow.
+#' [check_row_fit()] reports the ratio at every cut point.
 #'
 #' **Checks.** Every stratum gives every covariate of the model; binary
 #' covariates are 0 or 1, and a factor is given as the indicator columns of
@@ -91,8 +103,8 @@
 #' A target population given as strata for `newdata` is passed as patient
 #' rows, one row per patient.
 #'
-#' @param agd An object from [set_agd()]: binomial, normal, Poisson or
-#'   negative binomial rows. Survival aggregate data are refused: their rows
+#' @param agd An object from [set_agd()]: binomial, normal, Poisson,
+#'   negative binomial or ordered rows. Survival aggregate data are refused: their rows
 #'   are reconstructed patients, not counts of a profile.
 #' @param strata A data frame with one row per stratum: the column `row`, a
 #'   column per covariate of the model named as in `agd`, and the column
@@ -129,9 +141,10 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   if (!inherits(agd, "mlumr_agd")) {
     stop("`agd` must be created with set_agd().", call. = FALSE)
   }
-  if (!agd$family %in% c("binomial", "normal", "poisson", "negbinomial")) {
-    stop("Strata are read by binomial, normal, Poisson and negative ",
-         "binomial aggregate rows; these rows are ", agd$family, ".",
+  if (!agd$family %in% c("binomial", "normal", "poisson", "negbinomial",
+                         "ordered")) {
+    stop("Strata are read by binomial, normal, Poisson, negative binomial ",
+         "and ordered aggregate rows; these rows are ", agd$family, ".",
          call. = FALSE)
   }
   if (!is.data.frame(strata)) {

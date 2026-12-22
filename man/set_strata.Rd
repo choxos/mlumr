@@ -7,8 +7,8 @@
 set_strata(agd, strata, row = "row", count = "count", tolerance = NULL)
 }
 \arguments{
-\item{agd}{An object from \code{\link[=set_agd]{set_agd()}}: binomial, normal, Poisson or
-negative binomial rows. Survival aggregate data are refused: their rows
+\item{agd}{An object from \code{\link[=set_agd]{set_agd()}}: binomial, normal, Poisson,
+negative binomial or ordered rows. Survival aggregate data are refused: their rows
 are reconstructed patients, not counts of a profile.}
 
 \item{strata}{A data frame with one row per stratum: the column \code{row}, a
@@ -48,7 +48,7 @@ as no point is drawn at any correlation.
 \details{
 Every likelihood of binary rows reads the weights, as do the Poisson and
 negative binomial totals of count rows, the means of normal rows, the
-predictions, marginal effects and populations of the fit,
+category counts of ordered rows, the predictions, marginal effects and populations of the fit,
 \code{\link[=compare_populations]{compare_populations()}} and \code{\link[=stc]{stc()}}. A table of the margins of several
 covariates is not a joint table, and a table from another sample is not
 the row's patients: give such rows by their summaries.
@@ -70,6 +70,18 @@ small against \code{sigma^2}, the row is read with less precision than its
 strata would allow. The fit takes \code{se} as reported, with strata as
 without, and does not subtract \code{V / (n - 1)} from it: that would make
 the variance depend on the parameters and could leave it negative.
+
+\strong{Ordered rows.} A row's category probabilities are the averages of its
+strata's, weighted by their counts, and the fit reads the row's category
+counts as one multinomial with those probabilities. Given the strata, the
+counts are a sum of independent multinomials, one per stratum, which
+varies less: at each cut point its variance is
+\verb{sum_j (c_j / n) Q_j (1 - Q_j) / (Q (1 - Q))} times the multinomial's,
+with \code{Q_j} the probability of a category above the cut in stratum \code{j} and
+\code{Q} the row's. The multinomial is therefore a working likelihood: exact
+when the strata have equal category probabilities, and otherwise giving
+the row somewhat less weight than its strata would allow.
+\code{\link[=check_row_fit]{check_row_fit()}} reports the ratio at every cut point.
 
 \strong{Checks.} Every stratum gives every covariate of the model; binary
 covariates are 0 or 1, and a factor is given as the indicator columns of

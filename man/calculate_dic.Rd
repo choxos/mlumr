@@ -47,7 +47,8 @@ hierarchical intercepts that is the realized intercept
 the criterion is the study intercepts, and \code{pD} counts them as far as the
 between-study distribution leaves them free. \code{pD = 0.5 * Var(D)} reads the
 draws of \code{D} only, so it needs no plug-in estimate and does not depend on
-how the parameters are written; this is why fits with study, treatment and
+how the parameters are written (for an ordered fit, by its cut points or by
+the gaps between them); this is why fits with study, treatment and
 hierarchical intercepts, or with different slope groups, are on one
 footing when they score the same data. Under hierarchical intercepts this
 is conditional DIC, on the realized intercepts: it describes how well a

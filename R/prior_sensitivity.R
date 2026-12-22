@@ -30,7 +30,7 @@
 #'   units of the IPD outcome SD, as the fit's own prior is (see
 #'   [prior_normal()]). The intercept and `sigma` priors are held at the
 #'   fit's own. `NULL` sweeps no coefficient prior, which is allowed when
-#'   `prior_trt_scales` or `prior_het_scales` is given.
+#'   `prior_trt_scales`, `prior_het_scales` or `prior_aux_scales` is given.
 #' @param prior_beta_comparator_scales (Relaxed fits only.) Numeric vector of
 #'   scales for `prior_beta_comparator`, paired elementwise with
 #'   `prior_beta_scales`. `NULL` (default) sweeps the comparator prior in
@@ -64,6 +64,11 @@
 #'   baseline shapes stops at once. Refused for a two-treatment fit of
 #'   another family, which is summarized by its effects in both
 #'   populations.
+#' @param prior_aux_scales For a fit of ordered categorical outcomes with
+#'   three or more categories only: numeric vector of scales for the prior of
+#'   the gaps between its cut points (`prior_aux` of [mlumr()]), which acts
+#'   most where a category holds few patients. `NULL` (default) holds the
+#'   prior at the fit's own. Refused for any other fit.
 #'
 #' @details
 #' Only the scale of `prior_beta` is varied; its family and mean, and every
@@ -80,7 +85,8 @@
 #' `relax`, `slope_class`) and every prior are replayed. Each prior swept is
 #' swept on its own, with the others at the fit's own: one refit per scale in
 #' `prior_beta_scales` (`prior_beta` for the slopes of every group), then one
-#' per scale in `prior_trt_scales`, then one per scale in `prior_het_scales`.
+#' per scale in `prior_trt_scales`, then one per scale in `prior_het_scales`,
+#' then one per scale in `prior_aux_scales`.
 #' The scale of a normal, Student t or Cauchy `prior_beta` or `prior_trt` is
 #' its `sd`, its location and degrees of freedom kept; for a Student t or
 #' Cauchy prior that is its scale parameter, not its standard deviation; a default
@@ -94,6 +100,16 @@
 #' location other than zero its `sd` is not the SD of the prior used. Each
 #' refit is summarized by the rows [marginal_effects()] gives for it with the
 #' arguments in `estimand`.
+#'
+#' **Ordered categorical outcomes.** `prior_aux_scales` sweeps the prior of
+#' the gaps between the cut points, on the linear predictor scale. A fit with
+#' an independent `prior_aux` keeps its family, as `prior_het` does. The
+#' default, the anchored conditional Dirichlet, has no scale to vary, so its
+#' sweep replaces it by independent half normal priors on the gaps at each
+#' scale, `prior_aux = prior_normal(0, scale)`. No row of that sweep repeats
+#' the fit's own prior: compare its blocks with [marginal_effects()] of the
+#' fit too. A small scale pulls neighboring cut points together, which makes
+#' the categories between them rare; a large one favors wide categories.
 #'
 #' @return A data frame with one row per (prior scale, summarized parameter)
 #'   pair, and columns `scale`, `scale_comparator` (dropped when the model has
@@ -110,7 +126,7 @@
 #'   hazard ratio, on the natural scale), one block per refit.
 #'   For a fit to data with more than two treatments or studies the data
 #'   frame has one block of rows per refit, in the order described in
-#'   Details, and columns `prior` (`"beta"`, `"trt"` or `"het"`, the prior
+#'   Details, and columns `prior` (`"beta"`, `"trt"`, `"het"` or `"aux"`, the prior
 #'   swept), `scale`, and then the columns of the summary
 #'   [marginal_effects()] returns with the arguments in `estimand`
 #'   (`variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`,
@@ -145,8 +161,8 @@ prior_sensitivity <- function(fit,
                               ...,
                               prior_trt_scales = NULL,
                               prior_het_scales = NULL,
-                              estimand = list()) {
-  .refuse_ordered_fit(fit, "prior_sensitivity")
+                              estimand = list(),
+                              prior_aux_scales = NULL) {
   .refit_full_names(sys.call(), sys.function(), names(list(...)),
                     "prior_sensitivity", parent.frame())
   .refuse_imputed(fit, "prior_sensitivity")
@@ -159,8 +175,9 @@ prior_sensitivity <- function(fit,
   hier <- list(trt = .validate_hierarchical_scales(prior_trt_scales,
                                                    "prior_trt_scales", fit),
                het = .validate_hierarchical_scales(prior_het_scales,
-                                                   "prior_het_scales", fit))
-  # The coefficient prior need not be swept when a hierarchical one is.
+                                                   "prior_het_scales", fit),
+               aux = .validate_gap_scales(prior_aux_scales, fit))
+  # The coefficient prior need not be swept when another one is.
   sweep_beta <- !is.null(prior_beta_scales) ||
     !length(unlist(hier, use.names = FALSE))
   # `any()` of an empty vector is FALSE, so the length check is needed.
@@ -239,7 +256,8 @@ prior_sensitivity <- function(fit,
     lapply(scales, function(s) list(prior = prior, scale = s))
   }
   sweeps <- c(if (sweep_beta) sweep_of("beta", prior_beta_scales),
-              sweep_of("trt", hier$trt), sweep_of("het", hier$het))
+              sweep_of("trt", hier$trt), sweep_of("het", hier$het),
+              sweep_of("aux", hier$aux))
   results <- vector("list", length(sweeps))
   once <- new.env()
 
@@ -274,6 +292,7 @@ prior_sensitivity <- function(fit,
                                     prior_beta_cmp_i)
     if (what == "trt") args$prior_trt <- .rescale_prior_beta(fit$priors$trt, s)
     if (what == "het") args$prior_het <- .rescale_prior_het(fit$priors$het, s)
+    if (what == "aux") args$prior_aux <- .rescale_gap_prior(fit$priors$aux, s)
 
     fit_i <- .refit(args, dots, once)
 
@@ -310,6 +329,13 @@ prior_sensitivity <- function(fit,
           "within a prior's blocks show that these effects depend little on its",
           "scale; its family and location, and the model structure, are not",
           "varied here.", sep = "\n")
+      if (length(hier$aux) && is.null(fit$priors$aux)) {
+        cat("",
+            "The fit's own prior of the gaps between cut points, the anchored",
+            "Dirichlet, has no scale: the `aux` blocks replace it by",
+            "independent half normal priors, so compare them with the fit's",
+            "own marginal_effects() as well as with one another.", sep = "\n")
+      }
     } else {
       cat(.prior_sensitivity_interpretation(), sep = "\n")
     }
@@ -393,6 +419,12 @@ prior_sensitivity <- function(fit,
                         "intercepts = \"hierarchical\"."), name),
          call. = FALSE)
   }
+  .validate_scales(scales, name)
+}
+
+#' Check that the scales of a sweep are positive finite numbers
+#' @noRd
+.validate_scales <- function(scales, name) {
   if (!is.numeric(scales) || !length(scales) || any(!is.finite(scales)) ||
         any(scales <= 0)) {
     stop(sprintf("`%s` must be one or more positive finite numbers.", name),

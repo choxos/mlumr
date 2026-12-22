@@ -159,8 +159,6 @@ test_that("set_agd() refuses ordered rows it cannot read, by message", {
   expect_error(.ord_set_agd(.ord_agd_frame(c(30, NA, 31, 8)),
                             ordered_counts = "inclusive"),
                "cannot increase.*row\\(s\\) 1 do")
-  expect_error(.ord_set_agd(ok, subgroup = "c1"),
-               "do not take ordered rows yet")
   binary <- data.frame(trt = "B", n = 30, r = 10, k = 5, x_mean = 0.1,
                        x_sd = 1)
   expect_error(set_agd(binary, "trt", outcome_n = "n", outcome_r = "r",

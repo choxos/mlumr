@@ -104,7 +104,6 @@
 #' @export
 fitted_rate <- function(object, summary = TRUE,
                         probs = c(0.025, 0.5, 0.975), ...) {
-  .refuse_ordered_fit(object, "fitted_rate")
   .refuse_dots("fitted_rate", ...)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
@@ -137,6 +136,8 @@ fitted_rate <- function(object, summary = TRUE,
     binomial = paste0("binary outcomes without follow-up times have ",
                       "probabilities, not rates; binary data are fitted as ",
                       "rates only with `follow_up` beside counts"),
+    ordered = paste0("ordered categories have probabilities, not events over ",
+                     "person-time; predict() reports them"),
     "its outcomes are not counts over person-time"
   )
   stop(sprintf(paste0(

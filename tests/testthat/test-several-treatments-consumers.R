@@ -33,6 +33,9 @@
   prior_summary = function(fit) prior_summary(fit),
   prior_summary.mlumr_fit = function(fit) prior_summary(fit),
   prior_summary.mlumr_mi_fit = function(fit) prior_summary(fit),
+  # "not applicable" for the families of this file; ordered fits are read in
+  # test-ordered-diagnostics.R.
+  check_row_fit = function(fit) check_row_fit(fit),
   check_diagnostics = function(fit) check_diagnostics(fit),
   check_binomial2 = function(fit) check_binomial2(fit),
   check_identification = function(fit) check_identification(fit),
@@ -149,7 +152,7 @@
   "print.mlumr_agd_surv", "print.mlumr_binomial2_check",
   "print.mlumr_categorical", "print.mlumr_data",
   "print.mlumr_dic", "print.mlumr_fitted_rate", "print.mlumr_psis_loo",
-  "print.mlumr_resolution",
+  "print.mlumr_resolution", "print.mlumr_row_fit",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",
   "print.mlumr_nominal_independence",

@@ -1558,7 +1558,7 @@ print.mlumr_categorical <- function(x, ...) {
 #' row of the coarser table) the finer one carries all the information of
 #' the coarser, and a message says which one the likelihood fits: one table
 #' per arm, so no patient is counted twice.
-#' @param v The outcome columns: `n`, `r`, `E`, `ybar`, `se`.
+#' @param v The outcome columns (`.check_subgroup_totals()`).
 #' @param primary The table the likelihood fits, `NULL` for a joint arm.
 #' @noRd
 .check_categorical_table_pairs <- function(v, in_table, tab, iv, tol, family,
@@ -1587,19 +1587,19 @@ print.mlumr_categorical <- function(x, ...) {
             "In arm %s, tables `%s` and `%s` of the categorical group `%s` ",
             "disagree on the levels %s: `%s` counts %s %s and `%s` counts %s. ",
             "Both split the arm's patients by the same levels, so every set ",
-            "of levels both determine has the same patients and events ",
+            "of levels both determine has the same patients and %s ",
             "(`subgroup_tolerance` = %s). When one table refines the other, ",
             "the finer table carries all the information of the coarser."
           ), label, pair[[1L]], pair[[2L]], cv, set_text, pair[[1L]],
-          .fmt_cut(x), what, pair[[2L]], .fmt_cut(y), .fmt_cut(tol)),
+          .fmt_cut(x), what, pair[[2L]], .fmt_cut(y),
+          if (family == "ordered") "categories" else "events", .fmt_cut(tol)),
           call. = FALSE)
         }
         sums <- function(x) c(sum(x[part$a]), sum(x[part$b]))
-        tot <- sums(v$n)
-        if (abs(diff(tot)) > tol) refuse("patients", tot[[1L]], tot[[2L]])
-        if (!is.null(v$r) && family != "normal") {
-          tot <- sums(v$r)
-          if (abs(diff(tot)) > tol) refuse("events", tot[[1L]], tot[[2L]])
+        counted <- .subgroup_counts(v, family)
+        for (what in names(counted)) {
+          tot <- sums(counted[[what]])
+          if (abs(diff(tot)) > tol) refuse(what, tot[[1L]], tot[[2L]])
         }
         if (!is.null(v$E)) {
           tot <- sums(v$E)
