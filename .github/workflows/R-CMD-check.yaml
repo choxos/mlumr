@@ -121,8 +121,11 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
       # setup-r exports NOT_CRAN=true unless it is already set. The matrix
       # emulates CRAN, so skip_on_cran() tests are skipped here and run once
-      # in the full-test-suite job.
+      # in the full-test-suite job. CRAN runs a few quick files
+      # (tests/testthat.R), and so does a pull request; the weekly run and a
+      # dispatch run every test that does not sample, on every platform.
       NOT_CRAN: "false"
+      MLUMR_ALL_TESTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -322,12 +325,17 @@ jobs:
         shell: Rscript {0}
 
   parity-gates:
-    # Every comparison of both parity gates, without the mutation controls,
-    # which run in the jobs further down. The fixture builders load mlumr,
-    # which compiles the package (about 6 minutes) in this fresh job.
-    name: Parity gates (survival and layout)
+    # Every comparison of the three parity gates, one job each, without the
+    # mutation controls, which run in the jobs further down. The fixture
+    # builders load mlumr, which compiles the package (about 6 minutes) in
+    # each fresh job.
+    name: Parity gates (${{ matrix.gate }})
     runs-on: ubuntu-latest
     if: github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [survival, layout, ordered]
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       NOT_CRAN: true
@@ -362,9 +370,11 @@ jobs:
       # that never loads mlumr, because cmdstanr's model methods cannot share
       # a process with the package's TBB.
       - name: Build the survival parity fixtures
+        if: matrix.gate == 'survival'
         run: Rscript tests/parity/build-consolidation-cases.R "${{ runner.temp }}/survival/cases.rds"
 
       - name: Survival parity gate against the frozen programs
+        if: matrix.gate == 'survival'
         run: >-
           Rscript tests/parity/survival-consolidation-gate.R
           "${{ runner.temp }}/survival/cases.rds" "${{ runner.temp }}/survival/out"
@@ -376,9 +386,11 @@ jobs:
       # treatments and study intercepts and under the negative binomial
       # likelihood, which 0.2.2 did not have. Two processes, as above.
       - name: Build the layout parity fixtures
+        if: matrix.gate == 'layout'
         run: Rscript tests/parity/build-layout-cases.R "${{ runner.temp }}/layout/cases.rds"
 
       - name: Layout parity gate
+        if: matrix.gate == 'layout'
         run: >-
           Rscript tests/parity/layout-parity-gate.R
           "${{ runner.temp }}/layout/cases.rds" "${{ runner.temp }}/layout/out"
@@ -388,6 +400,7 @@ jobs:
       # for rstan, the default engine, which the CmdStan gate above never
       # loads.
       - name: Layout programs through rstan
+        if: matrix.gate == 'layout'
         run: Rscript tests/parity/layout-rstan-check.R "${{ runner.temp }}/layout/cases.rds"
 
       # The ordered categorical program against the model written in R from
@@ -396,15 +409,18 @@ jobs:
       # Two processes, as above; the rstan check reads the CmdStan values
       # the gate writes.
       - name: Build the ordered parity fixtures
+        if: matrix.gate == 'ordered'
         run: Rscript tests/parity/build-ordered-cases.R "${{ runner.temp }}/ordered/cases.rds"
 
       - name: Ordered parity gate
+        if: matrix.gate == 'ordered'
         run: >-
           Rscript tests/parity/ordered-parity-gate.R
           "${{ runner.temp }}/ordered/cases.rds" "${{ runner.temp }}/ordered/out"
           --exe-dir "${{ runner.temp }}/ordered/exe"
 
       - name: Ordered program through rstan
+        if: matrix.gate == 'ordered'
         run: >-
           Rscript tests/parity/ordered-rstan-check.R
           "${{ runner.temp }}/ordered/cases.rds" "${{ runner.temp }}/ordered/out/cmdstan_values.rds"

@@ -31,6 +31,25 @@ test_that("the full test suite keeps its name", {
                         .workflow)))
 })
 
+test_that("each step of the parity job runs for a gate the matrix has", {
+  job <- .job("parity-gates")
+  gates <- grep("^        gate: \\[", job, value = TRUE)
+  expect_length(gates, 1L)
+  gates <- strsplit(gsub(".*\\[|\\].*", "", gates), ", ")[[1L]]
+  scripts <- grep("tests/parity/[a-z-]+[.]R", job)
+  steps <- grep("^      - ", job)
+  for (i in scripts) {
+    step <- job[max(steps[steps < i]):i]
+    gate <- sub(".*matrix[.]gate == '([a-z]+)'.*", "\\1",
+                grep("^        if: matrix[.]gate == ", step, value = TRUE))
+    expect_length(gate, 1L)
+    expect_true(gate %in% gates)
+    gates <- c(gates, gate)
+  }
+  # Every gate of the matrix has a step.
+  expect_true(all(table(gates) > 1L))
+})
+
 test_that("every pull request runs the survival gate on every case", {
   job <- .job("parity-gates")
   expect_false(any(grepl("^    if: .*mutation-scope", job)))
