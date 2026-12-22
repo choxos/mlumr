@@ -871,9 +871,8 @@ net_ord <- add_points(combine_data(ipd = unname(ord_sources),
                                    agd = set_ordered(agd)))
 ```
 
-`check_integration()` does not take ordered outcomes yet, and need not here: the
-points depend on the covariates and not on the outcome, so these are the points
-checked in the initial analysis.
+The integration points depend on the covariates and not on the outcome, so these
+are the points that `check_integration()` judged in the initial analysis.
 
 ```{r ord-check}
 identical(net_ord$integration_points, net$integration_points)
