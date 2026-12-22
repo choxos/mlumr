@@ -771,7 +771,7 @@
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   agd <- data$agd$data
-  arm <- match(pseudo$.arm, agd$.arm)
+  arm <- match(pseudo[[".arm"]], agd[[".arm"]])
   spread <- .agd_row_spread(data)
   x_int <- data$integration_points
   # One key per covariate law: a patient's and a constant arm's its value.
@@ -811,8 +811,8 @@
   enters <- cbind(enters, outer(of_mu, free, "=="))
   one_time <- vapply(seq_len(layout$n_mu), function(a) {
     d <- obs[obs$mu == a, ]
-    all(d$.status %in% c(0, 2)) && all(d$.delay_time == 0) &&
-      length(unique(d$.time)) == 1L
+    all(d[[".status"]] %in% c(0, 2)) && all(d[[".delay_time"]] == 0) &&
+      length(unique(d[[".time"]])) == 1L
   }, logical(1))
   loose <- of_mu %in% free & one_time
   if (any(loose)) {
