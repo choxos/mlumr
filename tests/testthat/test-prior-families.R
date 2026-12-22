@@ -153,3 +153,28 @@ test_that("a prior on the log is swept by its scale", {
   expect_identical(p[c("distribution", "mean", "sd")],
                    list(distribution = "lognormal", mean = -1, sd = 2))
 })
+
+test_that("a flat slope prior reads the means of rows given as strata", {
+  # Treatment B has two rows with the same profiles in other numbers: means
+  # -0.5 and 0.5, both 0 unweighted, which tell the intercept and slope of B.
+  ipd <- set_ipd(data.frame(study = rep(c("S1", "S4"), each = 6L),
+                            trt = rep(c("A", "C"), each = 6L),
+                            y = c(1, 3, 2, 5, 4, 6, 2, 2, 5, 1, 3, 4),
+                            x = c(-1, 0, 1, 2, -2, 0.5)),
+                 treatment = "trt", study = "study", outcome = "y",
+                 covariates = "x", family = "normal")
+  agd <- set_agd(data.frame(study = c("S2", "S3"), trt = "B", n = 4,
+                            y = c(1, 2), se = 0.3, x_mean = c(-0.5, 0.5),
+                            x_sd = 1),
+                 treatment = "trt", study = "study", family = "normal",
+                 outcome_n = "n", outcome_mean = "y", outcome_se = "se",
+                 cov_means = "x_mean", cov_sds = "x_sd",
+                 cov_types = "continuous")
+  agd <- set_strata(agd, data.frame(row = c(1, 1, 2, 2), x = c(-1, 1, -1, 1),
+                                    count = c(3, 1, 1, 3)))
+  dat <- suppressMessages(add_integration(combine_data(ipd, agd), n_int = 8L,
+                                          verbose = FALSE))
+  r <- .pf_fit(dat, model = "relaxed", intercepts = "treatment",
+               prior_intercept = prior_flat(), prior_beta = prior_flat())
+  expect_true(all(r$sent$prior_slope_dist == 5L))
+})

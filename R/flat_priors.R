@@ -260,9 +260,12 @@
                 survival = .flat_survival_events(d, "ipd"),
                 normal = rep(TRUE, length(mu)))
   if (kind == "normal") {
-    # A normal row reads the mean of its points, one linear predictor.
+    # A normal row reads the mean of its points, one linear predictor; of a
+    # row given as strata, weighted by their patients.
     rows <- as.vector(d$mu_agd)
-    means <- matrix(apply(d$X_int, c(1L, 3L), mean), length(rows), d$n_cov)
+    pw <- .fit_point_weights(d)
+    X <- if (is.null(pw)) d$X_int else d$X_int * as.vector(pw) * d$n_int
+    means <- matrix(apply(X, c(1L, 3L), mean), length(rows), d$n_cov)
     S <- rbind(S, design(means, rows))
     L <- rbind(L, location[rows, , drop = FALSE])
     use <- rep(TRUE, nrow(S))
