@@ -659,8 +659,9 @@
 #'   The gamma's location moves with the log of its shape, which a normal
 #'   prior bounds as well; the Gompertz with its shape at every time.
 #' * A reconstructed patient's density is the average over the integration
-#'   points of its arm, so one point fits it: an arm of `K` distinct points
-#'   fits as many distinct times as it has affinely independent points.
+#'   points of its arm, so one point fits it: an arm fits as many distinct
+#'   times as it has affinely independent points, and more where the times
+#'   follow its points (`.match_times_to_points()`).
 #' * A censored patient whose fitted location contradicts it, such as a time
 #'   censored after the events of an arm without covariates, has a likelihood
 #'   that vanishes faster than any power, and the posterior is proper.
@@ -780,39 +781,49 @@
   X <- matrix(0, 0L, ncol(map))
   y <- numeric()
   n <- 0
-  chosen <- FALSE
+  arms <- list()
   for (r in rows) {
     event <- r$status == 1L
     if (!any(event)) next
     n <- n + sum(r$count[event])
     P <- r$X %*% map
-    if (!r$points) {
+    if (r$points) {
+      times <- unique(r$time[event])
+      # A location gives each point one value.
+      if (length(times) > nrow(P)) return(FALSE)
+      arms <- c(arms, lapply(times, function(t) list(P = P, time = t)))
+    } else {
       X <- rbind(X, P[event, , drop = FALSE])
       y <- c(y, r$time[event])
-      next
     }
-    times <- unique(r$time[event])
-    q <- qr(t(P))
-    if (length(times) > q$rank) return(FALSE)
-    chosen <- chosen || nrow(P) > 1L
-    X <- rbind(X, P[q$pivot[seq_along(times)], , drop = FALSE])
-    y <- c(y, times)
   }
   if (!n) return(FALSE)
+  # The locations that fit the events are `beta + N w`.
+  beta <- numeric(ncol(map))
+  N <- diag(1, ncol(map))
   if (unit_time) {
-    if (any(y != 0)) return(FALSE)
-    X[] <- 0
+    times <- c(y, vapply(arms, `[[`, numeric(1), "time"))
+    if (any(times != 0) || n < excess) return(FALSE)
     map[] <- 0
+  } else {
+    fit <- .exact_fit(X, y)
+    if (!fit$exact || n - fit$rank < excess) return(FALSE)
+    if (length(y)) {
+      beta <- stats::lm.fit(X, y)$coefficients
+      beta[is.na(beta)] <- 0
+      N <- .null_space(X)
+    }
+    found <- .match_times_to_points(arms, beta, N,
+                                    keep = ncol(map) - (n - excess))
+    if (is.null(found)) return(FALSE)
+    beta <- found$beta
+    N <- found$N
   }
-  fit <- .exact_fit(X, y)
-  if (!fit$exact || n - fit$rank < excess) return(FALSE)
+  chosen <- any(vapply(arms, function(a) nrow(a$P) > 1L, logical(1)))
 
   # Locations of the exact fit that no censored patient contradicts: those
   # are `beta + N w`, N the null space of the events' design, and each patient
   # whose location is not determined gives a linear inequality in w.
-  beta <- stats::lm.fit(X, y)$coefficients
-  beta[is.na(beta)] <- 0
-  N <- .null_space(X)
   A <- matrix(0, 0L, ncol(N))
   above <- numeric()
   for (r in rows) {
@@ -844,4 +855,40 @@
   # A w > above has a solution exactly when A w - above t > 0, t > 0 has.
   allowed <- .strictly_solvable(rbind(cbind(A, -above), c(0 * N[1L, ], 1)))
   if (isFALSE(allowed) && chosen) NA else allowed
+}
+
+# An integration point for every distinct event time of the reconstructed
+# arms (`arms`, one element per arm and time) such that one location fits them
+# all. The locations still open are `beta + N w`. A point they determine fits
+# its own time at no cost; any other fits every time and takes one column of
+# `N`, of which `keep` must remain. More times than the rank can be fitted, as
+# those that are equally spaced on the log scale at equally spaced points, and
+# points on a line fit theirs at a lower rank. The search gives up after
+# `nodes` trials: it is complete for an arm with few distinct points, as with
+# binary covariates, and points of continuous covariates fit more times than
+# the rank only by a coincidence.
+# @return `list(beta, N)`, or `NULL` where none is found.
+.match_times_to_points <- function(arms, beta, N, keep, nodes = 5000L) {
+  search <- function(left, beta, N) {
+    if (!length(left)) return(list(beta = beta, N = N))
+    nodes <<- nodes - 1L
+    if (nodes < 0L) return(NULL)
+    P <- left[[1L]]$P
+    gap <- left[[1L]]$time - as.vector(P %*% beta)
+    V <- P %*% N
+    size <- sqrt(rowSums(V^2))
+    free <- size > 1e-9 * sqrt(rowSums(P^2))
+    if (any(!free & abs(gap) <= 1e-9 * max(1, abs(left[[1L]]$time)))) {
+      return(search(left[-1L], beta, N))
+    }
+    if (ncol(N) - 1 < keep) return(NULL)
+    for (i in which(free)) {
+      v <- V[i, ] / size[[i]]
+      found <- search(left[-1L], beta + as.vector(N %*% v) * gap[[i]] / size[[i]],
+                      N %*% .null_space(t(v)))
+      if (!is.null(found) || nodes < 0L) return(found)
+    }
+    NULL
+  }
+  search(arms, beta, N)
 }

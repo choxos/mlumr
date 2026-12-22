@@ -114,3 +114,34 @@ test_that("an arm whose fit depends on the points chosen is warned about", {
   expect_true(found(-1))
   expect_identical(found(2), NA)
 })
+
+test_that("times that follow an arm's integration points are fitted", {
+  arm <- function(X, time) {
+    list(list(group = 1, status = rep(1, length(time)),
+              count = rep(1, length(time)), X = X, points = TRUE,
+              time = time, lower = time, upper = time))
+  }
+  found <- function(X, time, excess = 1) {
+    mlumr:::.unbounded_exact_times(arm(X, time), diag(ncol(X)), excess)
+  }
+  line <- cbind(1, 0:3)
+  # Three distinct times on a line of the points, at rank two; the order of
+  # the times and of the points does not matter, nor do the units.
+  expect_true(found(line, c(0, 1, 2)))
+  expect_true(found(line[c(3, 1, 4, 2), ], log(c(8, 2, 4))))
+  expect_true(found(cbind(1, 1000 * (0:3) + 7), c(0, 1, 2)))
+  expect_false(found(line, c(0, 1, 2.1)))
+  expect_false(found(line, c(0, 1, 2), excess = 2))
+  # Two binary covariates: the times 1, 2, 3 and 6 are additive on the log
+  # scale, and 1, 2, 3 and 5 are not.
+  cells <- cbind(1, c(0, 1, 0, 1), c(0, 0, 1, 1))
+  expect_true(found(cells, log(c(1, 6, 3, 2))))
+  expect_false(found(cells, log(c(1, 2, 3, 5))))
+  # Three times at points on a line leave the third dimension open, where
+  # independent points would use it.
+  expect_true(found(rbind(cbind(line, 0), c(1, 0, 1)), c(0, 1, 2)))
+  # Points of continuous covariates end the search early.
+  set.seed(2026)
+  expect_false(found(cbind(1, matrix(stats::rnorm(256), 64)),
+                     log(stats::rexp(30))))
+})
