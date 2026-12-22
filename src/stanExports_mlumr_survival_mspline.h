@@ -13,602 +13,602 @@ namespace model_mlumr_survival_mspline_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 1558> locations_array__ =
+static constexpr std::array<const char*, 1568> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_survival_mspline', line 1999, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 2002, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline', line 2003, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline', line 2007, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2008, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline', line 2009, column 2 to column 36)",
-  " (in 'mlumr_survival_mspline', line 2010, column 2 to column 39)",
-  " (in 'mlumr_survival_mspline', line 2013, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline', line 2014, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline', line 2019, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 2020, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline', line 2021, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 2022, column 2 to column 36)",
-  " (in 'mlumr_survival_mspline', line 2040, column 2 to column 42)",
-  " (in 'mlumr_survival_mspline', line 2041, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 2047, column 2 to column 42)",
-  " (in 'mlumr_survival_mspline', line 2053, column 2 to column 42)",
-  " (in 'mlumr_survival_mspline', line 2061, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 2176, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 2177, column 2 to column 25)",
-  " (in 'mlumr_survival_mspline', line 2180, column 2 to column 42)",
-  " (in 'mlumr_survival_mspline', line 2184, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 2185, column 2 to column 50)",
-  " (in 'mlumr_survival_mspline', line 2186, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 2189, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline', line 2191, column 2 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2192, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2194, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2195, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2303, column 2 to column 60)",
-  " (in 'mlumr_survival_mspline', line 2372, column 2 to column 34)",
-  " (in 'mlumr_survival_mspline', line 2033, column 6 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2031, column 6 to column 35)",
-  " (in 'mlumr_survival_mspline', line 2030, column 4 to line 2033, column 27)",
-  " (in 'mlumr_survival_mspline', line 2034, column 4 to column 34)",
-  " (in 'mlumr_survival_mspline', line 2028, column 9 to line 2035, column 3)",
-  " (in 'mlumr_survival_mspline', line 2024, column 11 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2024, column 4 to line 2025, column 71)",
-  " (in 'mlumr_survival_mspline', line 2026, column 4 to column 39)",
-  " (in 'mlumr_survival_mspline', line 2027, column 4 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2023, column 20 to line 2028, column 3)",
-  " (in 'mlumr_survival_mspline', line 2023, column 2 to line 2035, column 3)",
-  " (in 'mlumr_survival_mspline', line 2036, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2037, column 2 to column 66)",
-  " (in 'mlumr_survival_mspline', line 2043, column 4 to line 2044, column 66)",
-  " (in 'mlumr_survival_mspline', line 2045, column 4 to column 56)",
-  " (in 'mlumr_survival_mspline', line 2042, column 27 to line 2046, column 3)",
-  " (in 'mlumr_survival_mspline', line 2042, column 2 to line 2046, column 3)",
-  " (in 'mlumr_survival_mspline', line 2049, column 4 to column 52)",
-  " (in 'mlumr_survival_mspline', line 2048, column 2 to line 2049, column 52)",
-  " (in 'mlumr_survival_mspline', line 2055, column 4 to line 2056, column 57)",
-  " (in 'mlumr_survival_mspline', line 2054, column 2 to line 2056, column 57)",
-  " (in 'mlumr_survival_mspline', line 2076, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 2076, column 4 to column 21)",
-  " (in 'mlumr_survival_mspline', line 2078, column 6 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2082, column 8 to column 79)",
-  " (in 'mlumr_survival_mspline', line 2081, column 11 to line 2082, column 79)",
-  " (in 'mlumr_survival_mspline', line 2080, column 8 to column 35)",
-  " (in 'mlumr_survival_mspline', line 2079, column 6 to line 2082, column 79)",
-  " (in 'mlumr_survival_mspline', line 2077, column 29 to line 2083, column 5)",
-  " (in 'mlumr_survival_mspline', line 2077, column 4 to line 2083, column 5)",
-  " (in 'mlumr_survival_mspline', line 2085, column 6 to column 93)",
-  " (in 'mlumr_survival_mspline', line 2086, column 6 to column 99)",
-  " (in 'mlumr_survival_mspline', line 2087, column 6 to column 93)",
-  " (in 'mlumr_survival_mspline', line 2088, column 6 to line 2089, column 54)",
-  " (in 'mlumr_survival_mspline', line 2084, column 23 to line 2090, column 5)",
-  " (in 'mlumr_survival_mspline', line 2084, column 4 to line 2090, column 5)",
-  " (in 'mlumr_survival_mspline', line 2075, column 9 to line 2091, column 3)",
-  " (in 'mlumr_survival_mspline', line 2064, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 2064, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2064, column 4 to column 60)",
-  " (in 'mlumr_survival_mspline', line 2066, column 13 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2066, column 6 to line 2068, column 46)",
-  " (in 'mlumr_survival_mspline', line 2069, column 6 to line 2073, column 61)",
-  " (in 'mlumr_survival_mspline', line 2065, column 23 to line 2074, column 5)",
-  " (in 'mlumr_survival_mspline', line 2065, column 4 to line 2074, column 5)",
-  " (in 'mlumr_survival_mspline', line 2062, column 21 to line 2075, column 3)",
-  " (in 'mlumr_survival_mspline', line 2062, column 2 to line 2091, column 3)",
-  " (in 'mlumr_survival_mspline', line 2197, column 10 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2197, column 16 to column 21)",
-  " (in 'mlumr_survival_mspline', line 2197, column 30 to column 42)",
-  " (in 'mlumr_survival_mspline', line 2197, column 4 to column 56)",
-  " (in 'mlumr_survival_mspline', line 2199, column 13 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2199, column 22 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2199, column 6 to column 79)",
-  " (in 'mlumr_survival_mspline', line 2200, column 13 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2200, column 6 to column 77)",
-  " (in 'mlumr_survival_mspline', line 2201, column 13 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2201, column 22 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2201, column 6 to line 2202, column 60)",
-  " (in 'mlumr_survival_mspline', line 2204, column 8 to column 35)",
-  " (in 'mlumr_survival_mspline', line 2205, column 15 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2205, column 8 to column 63)",
-  " (in 'mlumr_survival_mspline', line 2209, column 17 to column 24)",
-  " (in 'mlumr_survival_mspline', line 2209, column 26 to column 33)",
-  " (in 'mlumr_survival_mspline', line 2209, column 10 to column 80)",
-  " (in 'mlumr_survival_mspline', line 2210, column 17 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2210, column 10 to column 35)",
-  " (in 'mlumr_survival_mspline', line 2212, column 19 to column 26)",
-  " (in 'mlumr_survival_mspline', line 2212, column 12 to column 65)",
-  " (in 'mlumr_survival_mspline', line 2213, column 12 to column 58)",
-  " (in 'mlumr_survival_mspline', line 2214, column 12 to column 40)",
-  " (in 'mlumr_survival_mspline', line 2215, column 12 to column 38)",
-  " (in 'mlumr_survival_mspline', line 2216, column 12 to line 2217, column 51)",
-  " (in 'mlumr_survival_mspline', line 2218, column 12 to column 43)",
-  " (in 'mlumr_survival_mspline', line 2211, column 36 to line 2219, column 11)",
-  " (in 'mlumr_survival_mspline', line 2211, column 10 to line 2219, column 11)",
-  " (in 'mlumr_survival_mspline', line 2220, column 10 to column 34)",
-  " (in 'mlumr_survival_mspline', line 2222, column 19 to column 30)",
-  " (in 'mlumr_survival_mspline', line 2222, column 32 to column 39)",
-  " (in 'mlumr_survival_mspline', line 2222, column 12 to column 72)",
-  " (in 'mlumr_survival_mspline', line 2223, column 12 to column 80)",
-  " (in 'mlumr_survival_mspline', line 2221, column 10 to line 2224, column 11)",
-  " (in 'mlumr_survival_mspline', line 2225, column 10 to column 19)",
-  " (in 'mlumr_survival_mspline', line 2206, column 27 to line 2226, column 9)",
-  " (in 'mlumr_survival_mspline', line 2206, column 8 to line 2226, column 9)",
-  " (in 'mlumr_survival_mspline', line 2232, column 15 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2232, column 8 to column 32)",
-  " (in 'mlumr_survival_mspline', line 2234, column 10 to column 73)",
-  " (in 'mlumr_survival_mspline', line 2235, column 10 to column 72)",
-  " (in 'mlumr_survival_mspline', line 2241, column 12 to column 63)",
-  " (in 'mlumr_survival_mspline', line 2242, column 12 to column 58)",
-  " (in 'mlumr_survival_mspline', line 2243, column 12 to column 70)",
-  " (in 'mlumr_survival_mspline', line 2240, column 17 to line 2244, column 11)",
-  " (in 'mlumr_survival_mspline', line 2237, column 12 to column 59)",
-  " (in 'mlumr_survival_mspline', line 2238, column 12 to column 54)",
-  " (in 'mlumr_survival_mspline', line 2239, column 12 to column 66)",
-  " (in 'mlumr_survival_mspline', line 2236, column 30 to line 2240, column 11)",
-  " (in 'mlumr_survival_mspline', line 2236, column 10 to line 2244, column 11)",
-  " (in 'mlumr_survival_mspline', line 2245, column 10 to column 40)",
-  " (in 'mlumr_survival_mspline', line 2233, column 34 to line 2246, column 9)",
-  " (in 'mlumr_survival_mspline', line 2233, column 8 to line 2246, column 9)",
-  " (in 'mlumr_survival_mspline', line 2247, column 8 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2252, column 10 to line 2253, column 65)",
-  " (in 'mlumr_survival_mspline', line 2249, column 10 to line 2250, column 61)",
-  " (in 'mlumr_survival_mspline', line 2248, column 8 to line 2253, column 65)",
-  " (in 'mlumr_survival_mspline', line 2203, column 24 to line 2254, column 7)",
-  " (in 'mlumr_survival_mspline', line 2203, column 6 to line 2254, column 7)",
-  " (in 'mlumr_survival_mspline', line 2198, column 23 to line 2255, column 5)",
-  " (in 'mlumr_survival_mspline', line 2198, column 4 to line 2255, column 5)",
-  " (in 'mlumr_survival_mspline', line 2257, column 6 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2258, column 6 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2259, column 6 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2260, column 6 to column 55)",
-  " (in 'mlumr_survival_mspline', line 2261, column 6 to column 53)",
-  " (in 'mlumr_survival_mspline', line 2262, column 6 to column 43)",
-  " (in 'mlumr_survival_mspline', line 2269, column 15 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2269, column 24 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2269, column 8 to column 81)",
-  " (in 'mlumr_survival_mspline', line 2270, column 15 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2270, column 8 to column 79)",
-  " (in 'mlumr_survival_mspline', line 2271, column 15 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2271, column 8 to column 65)",
-  " (in 'mlumr_survival_mspline', line 2272, column 15 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2272, column 8 to column 65)",
-  " (in 'mlumr_survival_mspline', line 2276, column 10 to column 71)",
-  " (in 'mlumr_survival_mspline', line 2274, column 10 to column 61)",
-  " (in 'mlumr_survival_mspline', line 2273, column 8 to line 2276, column 71)",
-  " (in 'mlumr_survival_mspline', line 2268, column 13 to line 2277, column 7)",
-  " (in 'mlumr_survival_mspline', line 2267, column 8 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2266, column 69 to line 2268, column 7)",
-  " (in 'mlumr_survival_mspline', line 2266, column 6 to line 2277, column 7)",
-  " (in 'mlumr_survival_mspline', line 2256, column 26 to line 2278, column 5)",
-  " (in 'mlumr_survival_mspline', line 2256, column 4 to line 2278, column 5)",
-  " (in 'mlumr_survival_mspline', line 2196, column 2 to line 2279, column 3)",
-  " (in 'mlumr_survival_mspline', line 2281, column 4 to column 62)",
-  " (in 'mlumr_survival_mspline', line 2280, column 2 to line 2281, column 62)",
-  " (in 'mlumr_survival_mspline', line 2282, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 2300, column 4 to line 2302, column 78)",
-  " (in 'mlumr_survival_mspline', line 2295, column 4 to line 2298, column 48)",
-  " (in 'mlumr_survival_mspline', line 2294, column 7 to line 2302, column 78)",
-  " (in 'mlumr_survival_mspline', line 2290, column 4 to line 2293, column 73)",
-  " (in 'mlumr_survival_mspline', line 2289, column 7 to line 2302, column 78)",
-  " (in 'mlumr_survival_mspline', line 2284, column 4 to line 2288, column 62)",
-  " (in 'mlumr_survival_mspline', line 2283, column 2 to line 2302, column 78)",
-  " (in 'mlumr_survival_mspline', line 2313, column 4 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2314, column 4 to column 24)",
-  " (in 'mlumr_survival_mspline', line 2333, column 8 to line 2336, column 64)",
-  " (in 'mlumr_survival_mspline', line 2332, column 6 to line 2336, column 64)",
-  " (in 'mlumr_survival_mspline', line 2331, column 11 to line 2337, column 5)",
-  " (in 'mlumr_survival_mspline', line 2316, column 6 to line 2319, column 61)",
-  " (in 'mlumr_survival_mspline', line 2321, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 2322, column 8 to line 2325, column 73)",
-  " (in 'mlumr_survival_mspline', line 2320, column 21 to line 2326, column 7)",
-  " (in 'mlumr_survival_mspline', line 2320, column 6 to line 2326, column 7)",
-  " (in 'mlumr_survival_mspline', line 2327, column 6 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2328, column 6 to line 2330, column 54)",
-  " (in 'mlumr_survival_mspline', line 2315, column 22 to line 2331, column 5)",
-  " (in 'mlumr_survival_mspline', line 2315, column 4 to line 2337, column 5)",
-  " (in 'mlumr_survival_mspline', line 2339, column 6 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2340, column 6 to column 26)",
-  " (in 'mlumr_survival_mspline', line 2342, column 14 to column 22)",
-  " (in 'mlumr_survival_mspline', line 2342, column 8 to column 57)",
-  " (in 'mlumr_survival_mspline', line 2343, column 8 to line 2347, column 63)",
-  " (in 'mlumr_survival_mspline', line 2341, column 27 to line 2348, column 7)",
-  " (in 'mlumr_survival_mspline', line 2341, column 6 to line 2348, column 7)",
-  " (in 'mlumr_survival_mspline', line 2338, column 19 to line 2349, column 5)",
-  " (in 'mlumr_survival_mspline', line 2338, column 4 to line 2349, column 5)",
-  " (in 'mlumr_survival_mspline', line 2312, column 2 to line 2350, column 3)",
-  " (in 'mlumr_survival_mspline', line 2353, column 4 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2354, column 4 to column 24)",
-  " (in 'mlumr_survival_mspline', line 2356, column 6 to line 2360, column 64)",
-  " (in 'mlumr_survival_mspline', line 2355, column 4 to line 2360, column 64)",
-  " (in 'mlumr_survival_mspline', line 2362, column 6 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2363, column 6 to column 26)",
-  " (in 'mlumr_survival_mspline', line 2365, column 8 to line 2369, column 68)",
-  " (in 'mlumr_survival_mspline', line 2364, column 6 to line 2369, column 68)",
-  " (in 'mlumr_survival_mspline', line 2361, column 23 to line 2370, column 5)",
-  " (in 'mlumr_survival_mspline', line 2361, column 4 to line 2370, column 5)",
-  " (in 'mlumr_survival_mspline', line 2352, column 2 to line 2371, column 3)",
-  " (in 'mlumr_survival_mspline', line 2107, column 6 to line 2108, column 75)",
-  " (in 'mlumr_survival_mspline', line 2106, column 4 to line 2108, column 75)",
-  " (in 'mlumr_survival_mspline', line 2105, column 9 to line 2109, column 3)",
-  " (in 'mlumr_survival_mspline', line 2096, column 4 to line 2098, column 51)",
-  " (in 'mlumr_survival_mspline', line 2099, column 4 to line 2101, column 61)",
-  " (in 'mlumr_survival_mspline', line 2102, column 4 to line 2103, column 60)",
-  " (in 'mlumr_survival_mspline', line 2104, column 4 to column 36)",
-  " (in 'mlumr_survival_mspline', line 2095, column 20 to line 2105, column 3)",
-  " (in 'mlumr_survival_mspline', line 2095, column 2 to line 2109, column 3)",
-  " (in 'mlumr_survival_mspline', line 2119, column 12 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2119, column 6 to column 55)",
-  " (in 'mlumr_survival_mspline', line 2120, column 6 to line 2122, column 52)",
-  " (in 'mlumr_survival_mspline', line 2118, column 11 to line 2123, column 5)",
-  " (in 'mlumr_survival_mspline', line 2115, column 6 to line 2117, column 52)",
-  " (in 'mlumr_survival_mspline', line 2114, column 27 to line 2118, column 5)",
-  " (in 'mlumr_survival_mspline', line 2114, column 4 to line 2123, column 5)",
-  " (in 'mlumr_survival_mspline', line 2113, column 23 to line 2124, column 3)",
-  " (in 'mlumr_survival_mspline', line 2113, column 2 to line 2124, column 3)",
-  " (in 'mlumr_survival_mspline', line 2125, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 2127, column 4 to line 2129, column 78)",
-  " (in 'mlumr_survival_mspline', line 2126, column 2 to line 2129, column 78)",
-  " (in 'mlumr_survival_mspline', line 2131, column 4 to column 53)",
-  " (in 'mlumr_survival_mspline', line 2133, column 6 to line 2136, column 57)",
-  " (in 'mlumr_survival_mspline', line 2132, column 4 to line 2136, column 57)",
-  " (in 'mlumr_survival_mspline', line 2130, column 21 to line 2137, column 3)",
-  " (in 'mlumr_survival_mspline', line 2130, column 2 to line 2137, column 3)",
-  " (in 'mlumr_survival_mspline', line 2139, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2142, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 2142, column 4 to column 25)",
-  " (in 'mlumr_survival_mspline', line 2158, column 6 to line 2160, column 66)",
-  " (in 'mlumr_survival_mspline', line 2154, column 6 to line 2156, column 75)",
-  " (in 'mlumr_survival_mspline', line 2153, column 9 to line 2160, column 66)",
-  " (in 'mlumr_survival_mspline', line 2149, column 6 to line 2152, column 70)",
-  " (in 'mlumr_survival_mspline', line 2148, column 9 to line 2160, column 66)",
-  " (in 'mlumr_survival_mspline', line 2144, column 6 to line 2147, column 78)",
-  " (in 'mlumr_survival_mspline', line 2143, column 4 to line 2160, column 66)",
-  " (in 'mlumr_survival_mspline', line 2164, column 6 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2162, column 6 to column 58)",
-  " (in 'mlumr_survival_mspline', line 2161, column 4 to line 2164, column 28)",
-  " (in 'mlumr_survival_mspline', line 2141, column 2 to line 2165, column 3)",
-  " (in 'mlumr_survival_mspline', line 1687, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1688, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1689, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1689, column 16 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1689, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1690, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1691, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1691, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1691, column 2 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1692, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1692, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1692, column 2 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1693, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1693, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1693, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1694, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1694, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1694, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1695, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1695, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1698, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1699, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1700, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1700, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1700, column 2 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1701, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1701, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1701, column 2 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1702, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1702, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1702, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1703, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1703, column 16 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1703, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1704, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1704, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1705, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1705, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1708, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1708, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1711, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1713, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1714, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1714, column 27 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1714, column 34 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1714, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1721, column 2 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1722, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1723, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1723, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1724, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1724, column 2 to column 46)",
-  " (in 'mlumr_survival_mspline', line 1725, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1725, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 1731, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1732, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1733, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1733, column 16 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1733, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1734, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1734, column 27 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1734, column 34 to column 36)",
-  " (in 'mlumr_survival_mspline', line 1734, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1735, column 9 to column 11)",
-  " (in 'mlumr_survival_mspline', line 1735, column 13 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1735, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1742, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1743, column 2 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1744, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline', line 1745, column 2 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1746, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1746, column 24 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1746, column 2 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1747, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1747, column 33 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1747, column 2 to column 55)",
-  " (in 'mlumr_survival_mspline', line 1748, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1748, column 2 to column 55)",
-  " (in 'mlumr_survival_mspline', line 1749, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1749, column 2 to column 46)",
-  " (in 'mlumr_survival_mspline', line 1756, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1757, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1757, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1757, column 2 to column 65)",
-  " (in 'mlumr_survival_mspline', line 1767, column 2 to column 36)",
-  " (in 'mlumr_survival_mspline', line 1768, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1769, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1769, column 2 to column 49)",
-  " (in 'mlumr_survival_mspline', line 1770, column 2 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1771, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1772, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1773, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1774, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1775, column 2 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1776, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1777, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1778, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1785, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2016, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 2019, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline', line 2020, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline', line 2024, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2025, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline', line 2026, column 2 to column 36)",
+  " (in 'mlumr_survival_mspline', line 2027, column 2 to column 39)",
+  " (in 'mlumr_survival_mspline', line 2030, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline', line 2031, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline', line 2036, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 2037, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline', line 2038, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 2039, column 2 to column 36)",
+  " (in 'mlumr_survival_mspline', line 2057, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 2058, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline', line 2064, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 2070, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 2078, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 2193, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline', line 2194, column 2 to column 25)",
+  " (in 'mlumr_survival_mspline', line 2197, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 2201, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 2202, column 2 to column 50)",
+  " (in 'mlumr_survival_mspline', line 2203, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 2206, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline', line 2208, column 2 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2209, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2211, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2212, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2320, column 2 to column 60)",
+  " (in 'mlumr_survival_mspline', line 2389, column 2 to column 34)",
+  " (in 'mlumr_survival_mspline', line 2050, column 6 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2048, column 6 to column 35)",
+  " (in 'mlumr_survival_mspline', line 2047, column 4 to line 2050, column 27)",
+  " (in 'mlumr_survival_mspline', line 2051, column 4 to column 34)",
+  " (in 'mlumr_survival_mspline', line 2045, column 9 to line 2052, column 3)",
+  " (in 'mlumr_survival_mspline', line 2041, column 11 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2041, column 4 to line 2042, column 71)",
+  " (in 'mlumr_survival_mspline', line 2043, column 4 to column 39)",
+  " (in 'mlumr_survival_mspline', line 2044, column 4 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2040, column 20 to line 2045, column 3)",
+  " (in 'mlumr_survival_mspline', line 2040, column 2 to line 2052, column 3)",
+  " (in 'mlumr_survival_mspline', line 2053, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2054, column 2 to column 66)",
+  " (in 'mlumr_survival_mspline', line 2060, column 4 to line 2061, column 66)",
+  " (in 'mlumr_survival_mspline', line 2062, column 4 to column 56)",
+  " (in 'mlumr_survival_mspline', line 2059, column 27 to line 2063, column 3)",
+  " (in 'mlumr_survival_mspline', line 2059, column 2 to line 2063, column 3)",
+  " (in 'mlumr_survival_mspline', line 2066, column 4 to column 52)",
+  " (in 'mlumr_survival_mspline', line 2065, column 2 to line 2066, column 52)",
+  " (in 'mlumr_survival_mspline', line 2072, column 4 to line 2073, column 57)",
+  " (in 'mlumr_survival_mspline', line 2071, column 2 to line 2073, column 57)",
+  " (in 'mlumr_survival_mspline', line 2093, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 2093, column 4 to column 21)",
+  " (in 'mlumr_survival_mspline', line 2095, column 6 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2099, column 8 to column 79)",
+  " (in 'mlumr_survival_mspline', line 2098, column 11 to line 2099, column 79)",
+  " (in 'mlumr_survival_mspline', line 2097, column 8 to column 35)",
+  " (in 'mlumr_survival_mspline', line 2096, column 6 to line 2099, column 79)",
+  " (in 'mlumr_survival_mspline', line 2094, column 29 to line 2100, column 5)",
+  " (in 'mlumr_survival_mspline', line 2094, column 4 to line 2100, column 5)",
+  " (in 'mlumr_survival_mspline', line 2102, column 6 to column 93)",
+  " (in 'mlumr_survival_mspline', line 2103, column 6 to column 99)",
+  " (in 'mlumr_survival_mspline', line 2104, column 6 to column 93)",
+  " (in 'mlumr_survival_mspline', line 2105, column 6 to line 2106, column 54)",
+  " (in 'mlumr_survival_mspline', line 2101, column 23 to line 2107, column 5)",
+  " (in 'mlumr_survival_mspline', line 2101, column 4 to line 2107, column 5)",
+  " (in 'mlumr_survival_mspline', line 2092, column 9 to line 2108, column 3)",
+  " (in 'mlumr_survival_mspline', line 2081, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 2081, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2081, column 4 to column 60)",
+  " (in 'mlumr_survival_mspline', line 2083, column 13 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2083, column 6 to line 2085, column 46)",
+  " (in 'mlumr_survival_mspline', line 2086, column 6 to line 2090, column 61)",
+  " (in 'mlumr_survival_mspline', line 2082, column 23 to line 2091, column 5)",
+  " (in 'mlumr_survival_mspline', line 2082, column 4 to line 2091, column 5)",
+  " (in 'mlumr_survival_mspline', line 2079, column 21 to line 2092, column 3)",
+  " (in 'mlumr_survival_mspline', line 2079, column 2 to line 2108, column 3)",
+  " (in 'mlumr_survival_mspline', line 2214, column 10 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2214, column 16 to column 21)",
+  " (in 'mlumr_survival_mspline', line 2214, column 30 to column 42)",
+  " (in 'mlumr_survival_mspline', line 2214, column 4 to column 56)",
+  " (in 'mlumr_survival_mspline', line 2216, column 13 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2216, column 22 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2216, column 6 to column 79)",
+  " (in 'mlumr_survival_mspline', line 2217, column 13 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2217, column 6 to column 77)",
+  " (in 'mlumr_survival_mspline', line 2218, column 13 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2218, column 22 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2218, column 6 to line 2219, column 60)",
+  " (in 'mlumr_survival_mspline', line 2221, column 8 to column 35)",
+  " (in 'mlumr_survival_mspline', line 2222, column 15 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2222, column 8 to column 63)",
+  " (in 'mlumr_survival_mspline', line 2226, column 17 to column 24)",
+  " (in 'mlumr_survival_mspline', line 2226, column 26 to column 33)",
+  " (in 'mlumr_survival_mspline', line 2226, column 10 to column 80)",
+  " (in 'mlumr_survival_mspline', line 2227, column 17 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2227, column 10 to column 35)",
+  " (in 'mlumr_survival_mspline', line 2229, column 19 to column 26)",
+  " (in 'mlumr_survival_mspline', line 2229, column 12 to column 65)",
+  " (in 'mlumr_survival_mspline', line 2230, column 12 to column 58)",
+  " (in 'mlumr_survival_mspline', line 2231, column 12 to column 40)",
+  " (in 'mlumr_survival_mspline', line 2232, column 12 to column 38)",
+  " (in 'mlumr_survival_mspline', line 2233, column 12 to line 2234, column 51)",
+  " (in 'mlumr_survival_mspline', line 2235, column 12 to column 43)",
+  " (in 'mlumr_survival_mspline', line 2228, column 36 to line 2236, column 11)",
+  " (in 'mlumr_survival_mspline', line 2228, column 10 to line 2236, column 11)",
+  " (in 'mlumr_survival_mspline', line 2237, column 10 to column 34)",
+  " (in 'mlumr_survival_mspline', line 2239, column 19 to column 30)",
+  " (in 'mlumr_survival_mspline', line 2239, column 32 to column 39)",
+  " (in 'mlumr_survival_mspline', line 2239, column 12 to column 72)",
+  " (in 'mlumr_survival_mspline', line 2240, column 12 to column 80)",
+  " (in 'mlumr_survival_mspline', line 2238, column 10 to line 2241, column 11)",
+  " (in 'mlumr_survival_mspline', line 2242, column 10 to column 19)",
+  " (in 'mlumr_survival_mspline', line 2223, column 27 to line 2243, column 9)",
+  " (in 'mlumr_survival_mspline', line 2223, column 8 to line 2243, column 9)",
+  " (in 'mlumr_survival_mspline', line 2249, column 15 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2249, column 8 to column 32)",
+  " (in 'mlumr_survival_mspline', line 2251, column 10 to column 73)",
+  " (in 'mlumr_survival_mspline', line 2252, column 10 to column 72)",
+  " (in 'mlumr_survival_mspline', line 2258, column 12 to column 63)",
+  " (in 'mlumr_survival_mspline', line 2259, column 12 to column 58)",
+  " (in 'mlumr_survival_mspline', line 2260, column 12 to column 70)",
+  " (in 'mlumr_survival_mspline', line 2257, column 17 to line 2261, column 11)",
+  " (in 'mlumr_survival_mspline', line 2254, column 12 to column 59)",
+  " (in 'mlumr_survival_mspline', line 2255, column 12 to column 54)",
+  " (in 'mlumr_survival_mspline', line 2256, column 12 to column 66)",
+  " (in 'mlumr_survival_mspline', line 2253, column 30 to line 2257, column 11)",
+  " (in 'mlumr_survival_mspline', line 2253, column 10 to line 2261, column 11)",
+  " (in 'mlumr_survival_mspline', line 2262, column 10 to column 40)",
+  " (in 'mlumr_survival_mspline', line 2250, column 34 to line 2263, column 9)",
+  " (in 'mlumr_survival_mspline', line 2250, column 8 to line 2263, column 9)",
+  " (in 'mlumr_survival_mspline', line 2264, column 8 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2269, column 10 to line 2270, column 65)",
+  " (in 'mlumr_survival_mspline', line 2266, column 10 to line 2267, column 61)",
+  " (in 'mlumr_survival_mspline', line 2265, column 8 to line 2270, column 65)",
+  " (in 'mlumr_survival_mspline', line 2220, column 24 to line 2271, column 7)",
+  " (in 'mlumr_survival_mspline', line 2220, column 6 to line 2271, column 7)",
+  " (in 'mlumr_survival_mspline', line 2215, column 23 to line 2272, column 5)",
+  " (in 'mlumr_survival_mspline', line 2215, column 4 to line 2272, column 5)",
+  " (in 'mlumr_survival_mspline', line 2274, column 6 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2275, column 6 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2276, column 6 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2277, column 6 to column 55)",
+  " (in 'mlumr_survival_mspline', line 2278, column 6 to column 53)",
+  " (in 'mlumr_survival_mspline', line 2279, column 6 to column 43)",
+  " (in 'mlumr_survival_mspline', line 2286, column 15 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2286, column 24 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2286, column 8 to column 81)",
+  " (in 'mlumr_survival_mspline', line 2287, column 15 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2287, column 8 to column 79)",
+  " (in 'mlumr_survival_mspline', line 2288, column 15 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2288, column 8 to column 65)",
+  " (in 'mlumr_survival_mspline', line 2289, column 15 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2289, column 8 to column 65)",
+  " (in 'mlumr_survival_mspline', line 2293, column 10 to column 71)",
+  " (in 'mlumr_survival_mspline', line 2291, column 10 to column 61)",
+  " (in 'mlumr_survival_mspline', line 2290, column 8 to line 2293, column 71)",
+  " (in 'mlumr_survival_mspline', line 2285, column 13 to line 2294, column 7)",
+  " (in 'mlumr_survival_mspline', line 2284, column 8 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2283, column 69 to line 2285, column 7)",
+  " (in 'mlumr_survival_mspline', line 2283, column 6 to line 2294, column 7)",
+  " (in 'mlumr_survival_mspline', line 2273, column 26 to line 2295, column 5)",
+  " (in 'mlumr_survival_mspline', line 2273, column 4 to line 2295, column 5)",
+  " (in 'mlumr_survival_mspline', line 2213, column 2 to line 2296, column 3)",
+  " (in 'mlumr_survival_mspline', line 2298, column 4 to column 62)",
+  " (in 'mlumr_survival_mspline', line 2297, column 2 to line 2298, column 62)",
+  " (in 'mlumr_survival_mspline', line 2299, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 2317, column 4 to line 2319, column 78)",
+  " (in 'mlumr_survival_mspline', line 2312, column 4 to line 2315, column 48)",
+  " (in 'mlumr_survival_mspline', line 2311, column 7 to line 2319, column 78)",
+  " (in 'mlumr_survival_mspline', line 2307, column 4 to line 2310, column 73)",
+  " (in 'mlumr_survival_mspline', line 2306, column 7 to line 2319, column 78)",
+  " (in 'mlumr_survival_mspline', line 2301, column 4 to line 2305, column 62)",
+  " (in 'mlumr_survival_mspline', line 2300, column 2 to line 2319, column 78)",
+  " (in 'mlumr_survival_mspline', line 2330, column 4 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2331, column 4 to column 24)",
+  " (in 'mlumr_survival_mspline', line 2350, column 8 to line 2353, column 64)",
+  " (in 'mlumr_survival_mspline', line 2349, column 6 to line 2353, column 64)",
+  " (in 'mlumr_survival_mspline', line 2348, column 11 to line 2354, column 5)",
+  " (in 'mlumr_survival_mspline', line 2333, column 6 to line 2336, column 61)",
+  " (in 'mlumr_survival_mspline', line 2338, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 2339, column 8 to line 2342, column 73)",
+  " (in 'mlumr_survival_mspline', line 2337, column 21 to line 2343, column 7)",
+  " (in 'mlumr_survival_mspline', line 2337, column 6 to line 2343, column 7)",
+  " (in 'mlumr_survival_mspline', line 2344, column 6 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2345, column 6 to line 2347, column 54)",
+  " (in 'mlumr_survival_mspline', line 2332, column 22 to line 2348, column 5)",
+  " (in 'mlumr_survival_mspline', line 2332, column 4 to line 2354, column 5)",
+  " (in 'mlumr_survival_mspline', line 2356, column 6 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2357, column 6 to column 26)",
+  " (in 'mlumr_survival_mspline', line 2359, column 14 to column 22)",
+  " (in 'mlumr_survival_mspline', line 2359, column 8 to column 57)",
+  " (in 'mlumr_survival_mspline', line 2360, column 8 to line 2364, column 63)",
+  " (in 'mlumr_survival_mspline', line 2358, column 27 to line 2365, column 7)",
+  " (in 'mlumr_survival_mspline', line 2358, column 6 to line 2365, column 7)",
+  " (in 'mlumr_survival_mspline', line 2355, column 19 to line 2366, column 5)",
+  " (in 'mlumr_survival_mspline', line 2355, column 4 to line 2366, column 5)",
+  " (in 'mlumr_survival_mspline', line 2329, column 2 to line 2367, column 3)",
+  " (in 'mlumr_survival_mspline', line 2370, column 4 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2371, column 4 to column 24)",
+  " (in 'mlumr_survival_mspline', line 2373, column 6 to line 2377, column 64)",
+  " (in 'mlumr_survival_mspline', line 2372, column 4 to line 2377, column 64)",
+  " (in 'mlumr_survival_mspline', line 2379, column 6 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2380, column 6 to column 26)",
+  " (in 'mlumr_survival_mspline', line 2382, column 8 to line 2386, column 68)",
+  " (in 'mlumr_survival_mspline', line 2381, column 6 to line 2386, column 68)",
+  " (in 'mlumr_survival_mspline', line 2378, column 23 to line 2387, column 5)",
+  " (in 'mlumr_survival_mspline', line 2378, column 4 to line 2387, column 5)",
+  " (in 'mlumr_survival_mspline', line 2369, column 2 to line 2388, column 3)",
+  " (in 'mlumr_survival_mspline', line 2124, column 6 to line 2125, column 75)",
+  " (in 'mlumr_survival_mspline', line 2123, column 4 to line 2125, column 75)",
+  " (in 'mlumr_survival_mspline', line 2122, column 9 to line 2126, column 3)",
+  " (in 'mlumr_survival_mspline', line 2113, column 4 to line 2115, column 51)",
+  " (in 'mlumr_survival_mspline', line 2116, column 4 to line 2118, column 61)",
+  " (in 'mlumr_survival_mspline', line 2119, column 4 to line 2120, column 60)",
+  " (in 'mlumr_survival_mspline', line 2121, column 4 to column 36)",
+  " (in 'mlumr_survival_mspline', line 2112, column 20 to line 2122, column 3)",
+  " (in 'mlumr_survival_mspline', line 2112, column 2 to line 2126, column 3)",
+  " (in 'mlumr_survival_mspline', line 2136, column 12 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2136, column 6 to column 55)",
+  " (in 'mlumr_survival_mspline', line 2137, column 6 to line 2139, column 52)",
+  " (in 'mlumr_survival_mspline', line 2135, column 11 to line 2140, column 5)",
+  " (in 'mlumr_survival_mspline', line 2132, column 6 to line 2134, column 52)",
+  " (in 'mlumr_survival_mspline', line 2131, column 27 to line 2135, column 5)",
+  " (in 'mlumr_survival_mspline', line 2131, column 4 to line 2140, column 5)",
+  " (in 'mlumr_survival_mspline', line 2130, column 23 to line 2141, column 3)",
+  " (in 'mlumr_survival_mspline', line 2130, column 2 to line 2141, column 3)",
+  " (in 'mlumr_survival_mspline', line 2142, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline', line 2144, column 4 to line 2146, column 78)",
+  " (in 'mlumr_survival_mspline', line 2143, column 2 to line 2146, column 78)",
+  " (in 'mlumr_survival_mspline', line 2148, column 4 to column 53)",
+  " (in 'mlumr_survival_mspline', line 2150, column 6 to line 2153, column 57)",
+  " (in 'mlumr_survival_mspline', line 2149, column 4 to line 2153, column 57)",
+  " (in 'mlumr_survival_mspline', line 2147, column 21 to line 2154, column 3)",
+  " (in 'mlumr_survival_mspline', line 2147, column 2 to line 2154, column 3)",
+  " (in 'mlumr_survival_mspline', line 2156, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2159, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 2159, column 4 to column 25)",
+  " (in 'mlumr_survival_mspline', line 2175, column 6 to line 2177, column 66)",
+  " (in 'mlumr_survival_mspline', line 2171, column 6 to line 2173, column 75)",
+  " (in 'mlumr_survival_mspline', line 2170, column 9 to line 2177, column 66)",
+  " (in 'mlumr_survival_mspline', line 2166, column 6 to line 2169, column 70)",
+  " (in 'mlumr_survival_mspline', line 2165, column 9 to line 2177, column 66)",
+  " (in 'mlumr_survival_mspline', line 2161, column 6 to line 2164, column 78)",
+  " (in 'mlumr_survival_mspline', line 2160, column 4 to line 2177, column 66)",
+  " (in 'mlumr_survival_mspline', line 2181, column 6 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2179, column 6 to column 58)",
+  " (in 'mlumr_survival_mspline', line 2178, column 4 to line 2181, column 28)",
+  " (in 'mlumr_survival_mspline', line 2158, column 2 to line 2182, column 3)",
+  " (in 'mlumr_survival_mspline', line 1704, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1705, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1706, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1706, column 16 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1706, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1707, column 2 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1708, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1708, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1708, column 2 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1709, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1709, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1709, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1710, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1710, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1710, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1711, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1711, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1711, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1712, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1712, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1715, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1716, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1717, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1717, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1717, column 2 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1718, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1718, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1718, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1719, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1719, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1719, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1720, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1720, column 16 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1720, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1721, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1721, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1722, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1722, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1725, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1725, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1728, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1730, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1731, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1731, column 27 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1731, column 34 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1731, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1738, column 2 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1739, column 2 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1740, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1740, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1741, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1741, column 2 to column 46)",
+  " (in 'mlumr_survival_mspline', line 1742, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1742, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 1748, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1749, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1750, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1750, column 16 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1750, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1751, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1751, column 27 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1751, column 34 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1751, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1752, column 9 to column 11)",
+  " (in 'mlumr_survival_mspline', line 1752, column 13 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1752, column 2 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1759, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1760, column 2 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1761, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline', line 1762, column 2 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1763, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1763, column 24 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1763, column 2 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1764, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1764, column 33 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1764, column 2 to column 55)",
+  " (in 'mlumr_survival_mspline', line 1765, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1765, column 2 to column 55)",
+  " (in 'mlumr_survival_mspline', line 1766, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1766, column 2 to column 46)",
+  " (in 'mlumr_survival_mspline', line 1773, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1774, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1774, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1774, column 2 to column 65)",
+  " (in 'mlumr_survival_mspline', line 1784, column 2 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1785, column 2 to column 21)",
   " (in 'mlumr_survival_mspline', line 1786, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1786, column 2 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1794, column 2 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1795, column 8 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1795, column 2 to column 52)",
-  " (in 'mlumr_survival_mspline', line 1796, column 18 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1796, column 2 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1800, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1801, column 18 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1801, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline', line 1786, column 2 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1787, column 2 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1788, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1789, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1790, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1791, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1792, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1793, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1794, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1795, column 2 to column 28)",
   " (in 'mlumr_survival_mspline', line 1802, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1803, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1803, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1804, column 8 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1804, column 28 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1804, column 42 to column 49)",
-  " (in 'mlumr_survival_mspline', line 1804, column 2 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1805, column 8 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1805, column 28 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1805, column 42 to column 49)",
-  " (in 'mlumr_survival_mspline', line 1805, column 2 to column 69)",
-  " (in 'mlumr_survival_mspline', line 1806, column 8 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1806, column 28 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1806, column 41 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1806, column 2 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1809, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1809, column 22 to column 33)",
-  " (in 'mlumr_survival_mspline', line 1809, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1810, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1810, column 31 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1810, column 2 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1812, column 2 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1813, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline', line 1814, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1815, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1818, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1819, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline', line 1820, column 2 to column 49)",
-  " (in 'mlumr_survival_mspline', line 1821, column 2 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1829, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1830, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1830, column 2 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1831, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1831, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1835, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1836, column 8 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1836, column 2 to column 52)",
-  " (in 'mlumr_survival_mspline', line 1837, column 8 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1837, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1838, column 8 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1838, column 2 to column 54)",
-  " (in 'mlumr_survival_mspline', line 1842, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1843, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1843, column 2 to column 56)",
-  " (in 'mlumr_survival_mspline', line 1844, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1844, column 2 to column 54)",
-  " (in 'mlumr_survival_mspline', line 1845, column 18 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1845, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1853, column 2 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1854, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline', line 1856, column 2 to column 78)",
+  " (in 'mlumr_survival_mspline', line 1803, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1803, column 2 to column 61)",
+  " (in 'mlumr_survival_mspline', line 1811, column 2 to column 25)",
+  " (in 'mlumr_survival_mspline', line 1812, column 8 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1812, column 2 to column 52)",
+  " (in 'mlumr_survival_mspline', line 1813, column 18 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1813, column 2 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1817, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1818, column 18 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1818, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline', line 1819, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1820, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1820, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1821, column 8 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1821, column 28 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1821, column 42 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1821, column 2 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1822, column 8 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1822, column 28 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1822, column 42 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1822, column 2 to column 69)",
+  " (in 'mlumr_survival_mspline', line 1823, column 8 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1823, column 28 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1823, column 41 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1823, column 2 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1826, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1826, column 22 to column 33)",
+  " (in 'mlumr_survival_mspline', line 1826, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1827, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1827, column 31 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1827, column 2 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1829, column 2 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1830, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline', line 1831, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1832, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1835, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1836, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline', line 1837, column 2 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1838, column 2 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1846, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1847, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1847, column 2 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1848, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1848, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1852, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1853, column 8 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1853, column 2 to column 52)",
+  " (in 'mlumr_survival_mspline', line 1854, column 8 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1854, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1855, column 8 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1855, column 2 to column 54)",
+  " (in 'mlumr_survival_mspline', line 1859, column 2 to column 23)",
   " (in 'mlumr_survival_mspline', line 1860, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1860, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1860, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1860, column 2 to column 56)",
   " (in 'mlumr_survival_mspline', line 1861, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1861, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 1862, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1862, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1862, column 2 to column 67)",
-  " (in 'mlumr_survival_mspline', line 1865, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1865, column 2 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1867, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1867, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 1868, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1868, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 1869, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1869, column 15 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1869, column 2 to column 66)",
-  " (in 'mlumr_survival_mspline', line 1872, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1872, column 15 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1872, column 2 to line 1873, column 72)",
-  " (in 'mlumr_survival_mspline', line 1876, column 4 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1875, column 2 to line 1876, column 48)",
-  " (in 'mlumr_survival_mspline', line 1878, column 10 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1878, column 4 to column 60)",
-  " (in 'mlumr_survival_mspline', line 1881, column 8 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1883, column 10 to column 36)",
-  " (in 'mlumr_survival_mspline', line 1884, column 10 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1885, column 10 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1882, column 40 to line 1886, column 9)",
-  " (in 'mlumr_survival_mspline', line 1882, column 8 to line 1886, column 9)",
-  " (in 'mlumr_survival_mspline', line 1880, column 25 to line 1887, column 7)",
-  " (in 'mlumr_survival_mspline', line 1880, column 6 to line 1887, column 7)",
-  " (in 'mlumr_survival_mspline', line 1879, column 25 to line 1888, column 5)",
-  " (in 'mlumr_survival_mspline', line 1879, column 4 to line 1888, column 5)",
-  " (in 'mlumr_survival_mspline', line 1890, column 6 to column 69)",
-  " (in 'mlumr_survival_mspline', line 1889, column 4 to line 1890, column 69)",
-  " (in 'mlumr_survival_mspline', line 1892, column 6 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1895, column 10 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1894, column 8 to line 1895, column 29)",
-  " (in 'mlumr_survival_mspline', line 1893, column 25 to line 1896, column 7)",
-  " (in 'mlumr_survival_mspline', line 1893, column 6 to line 1896, column 7)",
-  " (in 'mlumr_survival_mspline', line 1891, column 25 to line 1897, column 5)",
-  " (in 'mlumr_survival_mspline', line 1891, column 4 to line 1897, column 5)",
-  " (in 'mlumr_survival_mspline', line 1877, column 2 to line 1898, column 3)",
-  " (in 'mlumr_survival_mspline', line 1905, column 10 to line 1906, column 74)",
-  " (in 'mlumr_survival_mspline', line 1904, column 8 to line 1906, column 74)",
-  " (in 'mlumr_survival_mspline', line 1903, column 24 to line 1907, column 7)",
-  " (in 'mlumr_survival_mspline', line 1903, column 6 to line 1907, column 7)",
-  " (in 'mlumr_survival_mspline', line 1902, column 20 to line 1908, column 5)",
-  " (in 'mlumr_survival_mspline', line 1902, column 4 to line 1908, column 5)",
-  " (in 'mlumr_survival_mspline', line 1901, column 26 to line 1909, column 3)",
-  " (in 'mlumr_survival_mspline', line 1901, column 2 to line 1909, column 3)",
-  " (in 'mlumr_survival_mspline', line 1911, column 45 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1911, column 4 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1912, column 29 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1912, column 4 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1914, column 6 to column 33)",
-  " (in 'mlumr_survival_mspline', line 1915, column 6 to column 56)",
-  " (in 'mlumr_survival_mspline', line 1913, column 24 to line 1916, column 5)",
-  " (in 'mlumr_survival_mspline', line 1913, column 4 to line 1916, column 5)",
-  " (in 'mlumr_survival_mspline', line 1910, column 21 to line 1917, column 3)",
-  " (in 'mlumr_survival_mspline', line 1910, column 2 to line 1917, column 3)",
-  " (in 'mlumr_survival_mspline', line 1920, column 6 to column 33)",
-  " (in 'mlumr_survival_mspline', line 1921, column 6 to column 56)",
-  " (in 'mlumr_survival_mspline', line 1919, column 24 to line 1922, column 5)",
-  " (in 'mlumr_survival_mspline', line 1919, column 4 to line 1922, column 5)",
-  " (in 'mlumr_survival_mspline', line 1918, column 29 to line 1923, column 3)",
-  " (in 'mlumr_survival_mspline', line 1918, column 2 to line 1923, column 3)",
-  " (in 'mlumr_survival_mspline', line 1926, column 6 to column 81)",
-  " (in 'mlumr_survival_mspline', line 1925, column 4 to line 1926, column 81)",
-  " (in 'mlumr_survival_mspline', line 1924, column 21 to line 1927, column 3)",
-  " (in 'mlumr_survival_mspline', line 1924, column 2 to line 1927, column 3)",
-  " (in 'mlumr_survival_mspline', line 1930, column 2 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1931, column 17 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1931, column 2 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1933, column 8 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1933, column 2 to column 65)",
-  " (in 'mlumr_survival_mspline', line 1934, column 8 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1934, column 21 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1934, column 2 to column 80)",
-  " (in 'mlumr_survival_mspline', line 1936, column 4 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1937, column 4 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1938, column 4 to column 40)",
-  " (in 'mlumr_survival_mspline', line 1935, column 21 to line 1939, column 3)",
-  " (in 'mlumr_survival_mspline', line 1935, column 2 to line 1939, column 3)",
-  " (in 'mlumr_survival_mspline', line 1950, column 2 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1951, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1951, column 19 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1951, column 2 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1952, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1952, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1953, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1953, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1954, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1954, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1955, column 8 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1955, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline', line 1957, column 4 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1959, column 6 to column 24)",
-  " (in 'mlumr_survival_mspline', line 1968, column 8 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1969, column 8 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1971, column 10 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1973, column 12 to column 77)",
-  " (in 'mlumr_survival_mspline', line 1972, column 10 to line 1973, column 77)",
-  " (in 'mlumr_survival_mspline', line 1975, column 12 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1974, column 10 to line 1975, column 31)",
-  " (in 'mlumr_survival_mspline', line 1976, column 10 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1970, column 34 to line 1977, column 9)",
-  " (in 'mlumr_survival_mspline', line 1970, column 8 to line 1977, column 9)",
-  " (in 'mlumr_survival_mspline', line 1979, column 10 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1980, column 10 to column 49)",
-  " (in 'mlumr_survival_mspline', line 1981, column 10 to line 1982, column 82)",
-  " (in 'mlumr_survival_mspline', line 1983, column 10 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1978, column 34 to line 1984, column 9)",
-  " (in 'mlumr_survival_mspline', line 1978, column 8 to line 1984, column 9)",
-  " (in 'mlumr_survival_mspline', line 1967, column 13 to line 1985, column 7)",
-  " (in 'mlumr_survival_mspline', line 1961, column 8 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1963, column 10 to column 46)",
-  " (in 'mlumr_survival_mspline', line 1964, column 10 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1965, column 10 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1962, column 34 to line 1966, column 9)",
-  " (in 'mlumr_survival_mspline', line 1962, column 8 to line 1966, column 9)",
-  " (in 'mlumr_survival_mspline', line 1960, column 28 to line 1967, column 7)",
-  " (in 'mlumr_survival_mspline', line 1960, column 6 to line 1985, column 7)",
-  " (in 'mlumr_survival_mspline', line 1958, column 23 to line 1986, column 5)",
-  " (in 'mlumr_survival_mspline', line 1958, column 4 to line 1986, column 5)",
-  " (in 'mlumr_survival_mspline', line 1956, column 2 to line 1987, column 3)",
-  " (in 'mlumr_survival_mspline', line 1990, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1990, column 16 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1990, column 2 to column 56)",
-  " (in 'mlumr_survival_mspline', line 1991, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1991, column 27 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1991, column 34 to column 43)",
-  " (in 'mlumr_survival_mspline', line 1991, column 2 to column 55)",
-  " (in 'mlumr_survival_mspline', line 1992, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1992, column 19 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1992, column 2 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1993, column 26 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1993, column 2 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1999, column 9 to column 38)",
-  " (in 'mlumr_survival_mspline', line 2002, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2002, column 22 to column 33)",
-  " (in 'mlumr_survival_mspline', line 2003, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2007, column 9 to column 21)",
-  " (in 'mlumr_survival_mspline', line 2008, column 9 to column 37)",
-  " (in 'mlumr_survival_mspline', line 2009, column 18 to column 30)",
-  " (in 'mlumr_survival_mspline', line 2010, column 9 to column 32)",
-  " (in 'mlumr_survival_mspline', line 2013, column 9 to column 18)",
-  " (in 'mlumr_survival_mspline', line 2013, column 20 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2014, column 18 to column 27)",
-  " (in 'mlumr_survival_mspline', line 2019, column 9 to column 11)",
-  " (in 'mlumr_survival_mspline', line 2020, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2021, column 9 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2022, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 2022, column 24 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2040, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2040, column 22 to column 33)",
-  " (in 'mlumr_survival_mspline', line 2041, column 9 to column 16)",
-  " (in 'mlumr_survival_mspline', line 2041, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2047, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 2047, column 21 to column 28)",
-  " (in 'mlumr_survival_mspline', line 2053, column 9 to column 18)",
-  " (in 'mlumr_survival_mspline', line 2053, column 20 to column 31)",
-  " (in 'mlumr_survival_mspline', line 2061, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2176, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 2177, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 2180, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 2180, column 24 to column 29)",
-  " (in 'mlumr_survival_mspline', line 2184, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 2184, column 14 to column 19)",
-  " (in 'mlumr_survival_mspline', line 2184, column 28 to column 40)",
-  " (in 'mlumr_survival_mspline', line 2185, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 2185, column 14 to column 19)",
-  " (in 'mlumr_survival_mspline', line 2185, column 28 to column 40)",
-  " (in 'mlumr_survival_mspline', line 2186, column 8 to column 12)",
-  " (in 'mlumr_survival_mspline', line 2186, column 14 to column 19)",
-  " (in 'mlumr_survival_mspline', line 2186, column 28 to column 40)",
-  " (in 'mlumr_survival_mspline', line 2189, column 8 to column 16)",
-  " (in 'mlumr_survival_mspline', line 2189, column 25 to column 37)",
-  " (in 'mlumr_survival_mspline', line 2191, column 9 to column 13)",
-  " (in 'mlumr_survival_mspline', line 2191, column 15 to column 20)",
-  " (in 'mlumr_survival_mspline', line 2192, column 9 to column 17)",
-  " (in 'mlumr_survival_mspline', line 2194, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2195, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline', line 2303, column 9 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1861, column 2 to column 54)",
+  " (in 'mlumr_survival_mspline', line 1862, column 18 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1862, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1870, column 2 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1871, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline', line 1873, column 2 to column 78)",
+  " (in 'mlumr_survival_mspline', line 1877, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1877, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1877, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1878, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1878, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 1879, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1879, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1879, column 2 to column 67)",
+  " (in 'mlumr_survival_mspline', line 1882, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1882, column 2 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1884, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1884, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 1885, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1885, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 1886, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1886, column 15 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1886, column 2 to column 66)",
+  " (in 'mlumr_survival_mspline', line 1889, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1889, column 15 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1889, column 2 to line 1890, column 72)",
+  " (in 'mlumr_survival_mspline', line 1893, column 4 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1892, column 2 to line 1893, column 48)",
+  " (in 'mlumr_survival_mspline', line 1895, column 10 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1895, column 4 to column 60)",
+  " (in 'mlumr_survival_mspline', line 1898, column 8 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1900, column 10 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1901, column 10 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1902, column 10 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1899, column 40 to line 1903, column 9)",
+  " (in 'mlumr_survival_mspline', line 1899, column 8 to line 1903, column 9)",
+  " (in 'mlumr_survival_mspline', line 1897, column 25 to line 1904, column 7)",
+  " (in 'mlumr_survival_mspline', line 1897, column 6 to line 1904, column 7)",
+  " (in 'mlumr_survival_mspline', line 1896, column 25 to line 1905, column 5)",
+  " (in 'mlumr_survival_mspline', line 1896, column 4 to line 1905, column 5)",
+  " (in 'mlumr_survival_mspline', line 1907, column 6 to column 69)",
+  " (in 'mlumr_survival_mspline', line 1906, column 4 to line 1907, column 69)",
+  " (in 'mlumr_survival_mspline', line 1909, column 6 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1912, column 10 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1911, column 8 to line 1912, column 29)",
+  " (in 'mlumr_survival_mspline', line 1910, column 25 to line 1913, column 7)",
+  " (in 'mlumr_survival_mspline', line 1910, column 6 to line 1913, column 7)",
+  " (in 'mlumr_survival_mspline', line 1908, column 25 to line 1914, column 5)",
+  " (in 'mlumr_survival_mspline', line 1908, column 4 to line 1914, column 5)",
+  " (in 'mlumr_survival_mspline', line 1894, column 2 to line 1915, column 3)",
+  " (in 'mlumr_survival_mspline', line 1922, column 10 to line 1923, column 74)",
+  " (in 'mlumr_survival_mspline', line 1921, column 8 to line 1923, column 74)",
+  " (in 'mlumr_survival_mspline', line 1920, column 24 to line 1924, column 7)",
+  " (in 'mlumr_survival_mspline', line 1920, column 6 to line 1924, column 7)",
+  " (in 'mlumr_survival_mspline', line 1919, column 20 to line 1925, column 5)",
+  " (in 'mlumr_survival_mspline', line 1919, column 4 to line 1925, column 5)",
+  " (in 'mlumr_survival_mspline', line 1918, column 26 to line 1926, column 3)",
+  " (in 'mlumr_survival_mspline', line 1918, column 2 to line 1926, column 3)",
+  " (in 'mlumr_survival_mspline', line 1928, column 45 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1928, column 4 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1929, column 29 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1929, column 4 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1931, column 6 to column 33)",
+  " (in 'mlumr_survival_mspline', line 1932, column 6 to column 56)",
+  " (in 'mlumr_survival_mspline', line 1930, column 24 to line 1933, column 5)",
+  " (in 'mlumr_survival_mspline', line 1930, column 4 to line 1933, column 5)",
+  " (in 'mlumr_survival_mspline', line 1927, column 21 to line 1934, column 3)",
+  " (in 'mlumr_survival_mspline', line 1927, column 2 to line 1934, column 3)",
+  " (in 'mlumr_survival_mspline', line 1937, column 6 to column 33)",
+  " (in 'mlumr_survival_mspline', line 1938, column 6 to column 56)",
+  " (in 'mlumr_survival_mspline', line 1936, column 24 to line 1939, column 5)",
+  " (in 'mlumr_survival_mspline', line 1936, column 4 to line 1939, column 5)",
+  " (in 'mlumr_survival_mspline', line 1935, column 29 to line 1940, column 3)",
+  " (in 'mlumr_survival_mspline', line 1935, column 2 to line 1940, column 3)",
+  " (in 'mlumr_survival_mspline', line 1943, column 6 to column 81)",
+  " (in 'mlumr_survival_mspline', line 1942, column 4 to line 1943, column 81)",
+  " (in 'mlumr_survival_mspline', line 1941, column 21 to line 1944, column 3)",
+  " (in 'mlumr_survival_mspline', line 1941, column 2 to line 1944, column 3)",
+  " (in 'mlumr_survival_mspline', line 1947, column 2 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1948, column 17 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1948, column 2 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1950, column 8 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1950, column 2 to column 65)",
+  " (in 'mlumr_survival_mspline', line 1951, column 8 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1951, column 21 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1951, column 2 to column 80)",
+  " (in 'mlumr_survival_mspline', line 1953, column 4 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1954, column 4 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1955, column 4 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1952, column 21 to line 1956, column 3)",
+  " (in 'mlumr_survival_mspline', line 1952, column 2 to line 1956, column 3)",
+  " (in 'mlumr_survival_mspline', line 1967, column 2 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1968, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1968, column 19 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1968, column 2 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1969, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1969, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1970, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1970, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1971, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1971, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1972, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1972, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline', line 1974, column 4 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1976, column 6 to column 24)",
+  " (in 'mlumr_survival_mspline', line 1985, column 8 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1986, column 8 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1988, column 10 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1990, column 12 to column 77)",
+  " (in 'mlumr_survival_mspline', line 1989, column 10 to line 1990, column 77)",
+  " (in 'mlumr_survival_mspline', line 1992, column 12 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1991, column 10 to line 1992, column 31)",
+  " (in 'mlumr_survival_mspline', line 1993, column 10 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1987, column 34 to line 1994, column 9)",
+  " (in 'mlumr_survival_mspline', line 1987, column 8 to line 1994, column 9)",
+  " (in 'mlumr_survival_mspline', line 1996, column 10 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1997, column 10 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1998, column 10 to line 1999, column 82)",
+  " (in 'mlumr_survival_mspline', line 2000, column 10 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1995, column 34 to line 2001, column 9)",
+  " (in 'mlumr_survival_mspline', line 1995, column 8 to line 2001, column 9)",
+  " (in 'mlumr_survival_mspline', line 1984, column 13 to line 2002, column 7)",
+  " (in 'mlumr_survival_mspline', line 1978, column 8 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1980, column 10 to column 46)",
+  " (in 'mlumr_survival_mspline', line 1981, column 10 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1982, column 10 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1979, column 34 to line 1983, column 9)",
+  " (in 'mlumr_survival_mspline', line 1979, column 8 to line 1983, column 9)",
+  " (in 'mlumr_survival_mspline', line 1977, column 28 to line 1984, column 7)",
+  " (in 'mlumr_survival_mspline', line 1977, column 6 to line 2002, column 7)",
+  " (in 'mlumr_survival_mspline', line 1975, column 23 to line 2003, column 5)",
+  " (in 'mlumr_survival_mspline', line 1975, column 4 to line 2003, column 5)",
+  " (in 'mlumr_survival_mspline', line 1973, column 2 to line 2004, column 3)",
+  " (in 'mlumr_survival_mspline', line 2007, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2007, column 16 to column 25)",
+  " (in 'mlumr_survival_mspline', line 2007, column 2 to column 56)",
+  " (in 'mlumr_survival_mspline', line 2008, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline', line 2008, column 27 to column 32)",
+  " (in 'mlumr_survival_mspline', line 2008, column 34 to column 43)",
+  " (in 'mlumr_survival_mspline', line 2008, column 2 to column 55)",
+  " (in 'mlumr_survival_mspline', line 2009, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 2009, column 19 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2009, column 2 to column 57)",
+  " (in 'mlumr_survival_mspline', line 2010, column 26 to column 61)",
+  " (in 'mlumr_survival_mspline', line 2010, column 2 to column 61)",
+  " (in 'mlumr_survival_mspline', line 2016, column 9 to column 38)",
+  " (in 'mlumr_survival_mspline', line 2019, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2019, column 22 to column 33)",
+  " (in 'mlumr_survival_mspline', line 2020, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2024, column 9 to column 21)",
+  " (in 'mlumr_survival_mspline', line 2025, column 9 to column 37)",
+  " (in 'mlumr_survival_mspline', line 2026, column 18 to column 30)",
+  " (in 'mlumr_survival_mspline', line 2027, column 9 to column 32)",
+  " (in 'mlumr_survival_mspline', line 2030, column 9 to column 18)",
+  " (in 'mlumr_survival_mspline', line 2030, column 20 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2031, column 18 to column 27)",
+  " (in 'mlumr_survival_mspline', line 2036, column 9 to column 11)",
+  " (in 'mlumr_survival_mspline', line 2037, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2038, column 9 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2039, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 2039, column 24 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2057, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2057, column 22 to column 33)",
+  " (in 'mlumr_survival_mspline', line 2058, column 9 to column 16)",
+  " (in 'mlumr_survival_mspline', line 2058, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2064, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 2064, column 21 to column 28)",
+  " (in 'mlumr_survival_mspline', line 2070, column 9 to column 18)",
+  " (in 'mlumr_survival_mspline', line 2070, column 20 to column 31)",
+  " (in 'mlumr_survival_mspline', line 2078, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2193, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 2194, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 2197, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 2197, column 24 to column 29)",
+  " (in 'mlumr_survival_mspline', line 2201, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 2201, column 14 to column 19)",
+  " (in 'mlumr_survival_mspline', line 2201, column 28 to column 40)",
+  " (in 'mlumr_survival_mspline', line 2202, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 2202, column 14 to column 19)",
+  " (in 'mlumr_survival_mspline', line 2202, column 28 to column 40)",
+  " (in 'mlumr_survival_mspline', line 2203, column 8 to column 12)",
+  " (in 'mlumr_survival_mspline', line 2203, column 14 to column 19)",
+  " (in 'mlumr_survival_mspline', line 2203, column 28 to column 40)",
+  " (in 'mlumr_survival_mspline', line 2206, column 8 to column 16)",
+  " (in 'mlumr_survival_mspline', line 2206, column 25 to column 37)",
+  " (in 'mlumr_survival_mspline', line 2208, column 9 to column 13)",
+  " (in 'mlumr_survival_mspline', line 2208, column 15 to column 20)",
+  " (in 'mlumr_survival_mspline', line 2209, column 9 to column 17)",
+  " (in 'mlumr_survival_mspline', line 2211, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2212, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline', line 2320, column 9 to column 45)",
   " (in 'mlumr_survival_mspline', line 64, column 7 to column 78)",
   " (in 'mlumr_survival_mspline', line 63, column 22 to column 31)",
   " (in 'mlumr_survival_mspline', line 63, column 7 to line 64, column 78)",
@@ -1307,271 +1307,281 @@ static constexpr std::array<const char*, 1558> locations_array__ =
   " (in 'mlumr_survival_mspline', line 1305, column 2 to column 73)",
   " (in 'mlumr_survival_mspline', line 1306, column 2 to column 17)",
   " (in 'mlumr_survival_mspline', line 1302, column 66 to line 1307, column 1)",
-  " (in 'mlumr_survival_mspline', line 1315, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1316, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1316, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1317, column 17 to column 72)",
-  " (in 'mlumr_survival_mspline', line 1317, column 2 to column 72)",
-  " (in 'mlumr_survival_mspline', line 1318, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1314, column 70 to line 1319, column 1)",
-  " (in 'mlumr_survival_mspline', line 1327, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1328, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1328, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1329, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1329, column 2 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1330, column 2 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1332, column 4 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1331, column 17 to line 1333, column 3)",
-  " (in 'mlumr_survival_mspline', line 1331, column 2 to line 1333, column 3)",
-  " (in 'mlumr_survival_mspline', line 1334, column 2 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1336, column 4 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1339, column 48 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1338, column 6 to line 1339, column 57)",
-  " (in 'mlumr_survival_mspline', line 1337, column 19 to line 1340, column 5)",
-  " (in 'mlumr_survival_mspline', line 1337, column 4 to line 1340, column 5)",
-  " (in 'mlumr_survival_mspline', line 1341, column 4 to column 55)",
-  " (in 'mlumr_survival_mspline', line 1335, column 25 to line 1342, column 3)",
-  " (in 'mlumr_survival_mspline', line 1335, column 2 to line 1342, column 3)",
-  " (in 'mlumr_survival_mspline', line 1344, column 4 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1345, column 4 to column 69)",
-  " (in 'mlumr_survival_mspline', line 1347, column 6 to line 1348, column 31)",
-  " (in 'mlumr_survival_mspline', line 1346, column 4 to line 1348, column 31)",
-  " (in 'mlumr_survival_mspline', line 1343, column 17 to line 1349, column 3)",
-  " (in 'mlumr_survival_mspline', line 1343, column 2 to line 1349, column 3)",
-  " (in 'mlumr_survival_mspline', line 1350, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline', line 1326, column 69 to line 1351, column 1)",
-  " (in 'mlumr_survival_mspline', line 1356, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1357, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1357, column 2 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1358, column 2 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1359, column 17 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1359, column 2 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1360, column 17 to column 81)",
-  " (in 'mlumr_survival_mspline', line 1360, column 2 to column 81)",
-  " (in 'mlumr_survival_mspline', line 1361, column 2 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1355, column 72 to line 1362, column 1)",
-  " (in 'mlumr_survival_mspline', line 1377, column 18 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1377, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1378, column 2 to column 31)",
-  " (in 'mlumr_survival_mspline', line 1376, column 42 to line 1379, column 1)",
-  " (in 'mlumr_survival_mspline', line 1387, column 2 to line 1389, column 54)",
-  " (in 'mlumr_survival_mspline', line 1390, column 19 to column 60)",
-  " (in 'mlumr_survival_mspline', line 1390, column 2 to column 60)",
-  " (in 'mlumr_survival_mspline', line 1392, column 4 to column 64)",
-  " (in 'mlumr_survival_mspline', line 1391, column 2 to line 1392, column 64)",
-  " (in 'mlumr_survival_mspline', line 1393, column 19 to column 63)",
-  " (in 'mlumr_survival_mspline', line 1393, column 2 to column 63)",
-  " (in 'mlumr_survival_mspline', line 1395, column 4 to line 1397, column 58)",
-  " (in 'mlumr_survival_mspline', line 1398, column 4 to line 1400, column 56)",
-  " (in 'mlumr_survival_mspline', line 1401, column 4 to line 1402, column 50)",
-  " (in 'mlumr_survival_mspline', line 1394, column 2 to line 1403, column 3)",
-  " (in 'mlumr_survival_mspline', line 1386, column 77 to line 1404, column 1)",
-  " (in 'mlumr_survival_mspline', line 1409, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1410, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1410, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1411, column 17 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1411, column 2 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1412, column 2 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1408, column 47 to line 1413, column 1)",
-  " (in 'mlumr_survival_mspline', line 1420, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1421, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1421, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1422, column 17 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1422, column 2 to column 59)",
-  " (in 'mlumr_survival_mspline', line 1423, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1419, column 51 to line 1424, column 1)",
-  " (in 'mlumr_survival_mspline', line 1436, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1437, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1437, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline', line 1438, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline', line 1439, column 18 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1439, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1441, column 4 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1448, column 6 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1449, column 6 to column 44)",
-  " (in 'mlumr_survival_mspline', line 1444, column 11 to line 1450, column 5)",
-  " (in 'mlumr_survival_mspline', line 1443, column 6 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1442, column 37 to line 1444, column 5)",
-  " (in 'mlumr_survival_mspline', line 1442, column 4 to line 1450, column 5)",
-  " (in 'mlumr_survival_mspline', line 1440, column 17 to line 1451, column 3)",
-  " (in 'mlumr_survival_mspline', line 1440, column 2 to line 1451, column 3)",
-  " (in 'mlumr_survival_mspline', line 1452, column 2 to line 1454, column 39)",
-  " (in 'mlumr_survival_mspline', line 1435, column 62 to line 1455, column 1)",
-  " (in 'mlumr_survival_mspline', line 1460, column 2 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1461, column 9 to column 10)",
-  " (in 'mlumr_survival_mspline', line 1461, column 2 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1462, column 2 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1463, column 17 to column 82)",
-  " (in 'mlumr_survival_mspline', line 1463, column 2 to column 82)",
-  " (in 'mlumr_survival_mspline', line 1464, column 17 to column 93)",
-  " (in 'mlumr_survival_mspline', line 1464, column 2 to column 93)",
-  " (in 'mlumr_survival_mspline', line 1465, column 2 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1459, column 79 to line 1466, column 1)",
-  " (in 'mlumr_survival_mspline', line 1476, column 2 to column 34)",
-  " (in 'mlumr_survival_mspline', line 1477, column 8 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1477, column 24 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1477, column 2 to column 36)",
-  " (in 'mlumr_survival_mspline', line 1482, column 6 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1480, column 6 to column 56)",
-  " (in 'mlumr_survival_mspline', line 1479, column 4 to line 1482, column 42)",
-  " (in 'mlumr_survival_mspline', line 1478, column 23 to line 1483, column 3)",
-  " (in 'mlumr_survival_mspline', line 1478, column 2 to line 1483, column 3)",
-  " (in 'mlumr_survival_mspline', line 1484, column 2 to column 14)",
-  " (in 'mlumr_survival_mspline', line 1475, column 64 to line 1485, column 1)",
-  " (in 'mlumr_survival_mspline', line 1493, column 21 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1493, column 2 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1494, column 9 to column 32)",
-  " (in 'mlumr_survival_mspline', line 1494, column 2 to column 76)",
-  " (in 'mlumr_survival_mspline', line 1495, column 2 to column 69)",
-  " (in 'mlumr_survival_mspline', line 1492, column 50 to line 1496, column 1)",
-  " (in 'mlumr_survival_mspline', line 1504, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1505, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1505, column 4 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1506, column 19 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1506, column 4 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1507, column 4 to column 43)",
-  " (in 'mlumr_survival_mspline', line 1503, column 63 to line 1508, column 3)",
-  " (in 'mlumr_survival_mspline', line 1511, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1512, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1512, column 4 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1513, column 19 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1513, column 4 to column 61)",
-  " (in 'mlumr_survival_mspline', line 1514, column 4 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1510, column 67 to line 1515, column 3)",
-  " (in 'mlumr_survival_mspline', line 1520, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1521, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1521, column 4 to column 29)",
-  " (in 'mlumr_survival_mspline', line 1522, column 4 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1523, column 20 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1523, column 4 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1525, column 6 to column 39)",
-  " (in 'mlumr_survival_mspline', line 1529, column 8 to column 70)",
-  " (in 'mlumr_survival_mspline', line 1530, column 8 to column 46)",
-  " (in 'mlumr_survival_mspline', line 1528, column 13 to line 1531, column 7)",
-  " (in 'mlumr_survival_mspline', line 1527, column 8 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1526, column 39 to line 1528, column 7)",
-  " (in 'mlumr_survival_mspline', line 1526, column 6 to line 1531, column 7)",
-  " (in 'mlumr_survival_mspline', line 1524, column 19 to line 1532, column 5)",
-  " (in 'mlumr_survival_mspline', line 1524, column 4 to line 1532, column 5)",
-  " (in 'mlumr_survival_mspline', line 1533, column 4 to line 1535, column 49)",
-  " (in 'mlumr_survival_mspline', line 1519, column 78 to line 1536, column 3)",
-  " (in 'mlumr_survival_mspline', line 1540, column 4 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1541, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1541, column 4 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1542, column 4 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1544, column 6 to column 78)",
-  " (in 'mlumr_survival_mspline', line 1543, column 4 to line 1544, column 78)",
-  " (in 'mlumr_survival_mspline', line 1546, column 6 to column 82)",
-  " (in 'mlumr_survival_mspline', line 1545, column 4 to line 1546, column 82)",
-  " (in 'mlumr_survival_mspline', line 1547, column 4 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1539, column 46 to line 1548, column 3)",
-  " (in 'mlumr_survival_mspline', line 1564, column 4 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1565, column 4 to column 34)",
-  " (in 'mlumr_survival_mspline', line 1566, column 10 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1566, column 29 to column 34)",
-  " (in 'mlumr_survival_mspline', line 1566, column 4 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1567, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1567, column 4 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1570, column 8 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1569, column 6 to line 1570, column 42)",
-  " (in 'mlumr_survival_mspline', line 1568, column 4 to line 1570, column 42)",
-  " (in 'mlumr_survival_mspline', line 1572, column 6 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1574, column 8 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1573, column 6 to line 1574, column 42)",
-  " (in 'mlumr_survival_mspline', line 1575, column 6 to column 93)",
-  " (in 'mlumr_survival_mspline', line 1576, column 6 to column 99)",
-  " (in 'mlumr_survival_mspline', line 1577, column 6 to column 93)",
-  " (in 'mlumr_survival_mspline', line 1578, column 6 to column 62)",
-  " (in 'mlumr_survival_mspline', line 1579, column 13 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1579, column 6 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1581, column 8 to line 1582, column 49)",
-  " (in 'mlumr_survival_mspline', line 1580, column 6 to line 1582, column 49)",
-  " (in 'mlumr_survival_mspline', line 1583, column 6 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1571, column 23 to line 1584, column 5)",
-  " (in 'mlumr_survival_mspline', line 1571, column 4 to line 1584, column 5)",
-  " (in 'mlumr_survival_mspline', line 1585, column 4 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1563, column 43 to line 1586, column 3)",
-  " (in 'mlumr_survival_mspline', line 1591, column 4 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1592, column 4 to column 35)",
-  " (in 'mlumr_survival_mspline', line 1593, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1593, column 14 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1593, column 4 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1594, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1594, column 18 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1594, column 4 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1595, column 19 to column 73)",
-  " (in 'mlumr_survival_mspline', line 1595, column 4 to column 73)",
-  " (in 'mlumr_survival_mspline', line 1596, column 4 to column 13)",
-  " (in 'mlumr_survival_mspline', line 1590, column 65 to line 1597, column 3)",
-  " (in 'mlumr_survival_mspline', line 1601, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1602, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1602, column 4 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1603, column 19 to column 64)",
-  " (in 'mlumr_survival_mspline', line 1603, column 4 to column 64)",
-  " (in 'mlumr_survival_mspline', line 1604, column 4 to column 38)",
-  " (in 'mlumr_survival_mspline', line 1600, column 69 to line 1605, column 3)",
-  " (in 'mlumr_survival_mspline', line 1607, column 4 to column 57)",
-  " (in 'mlumr_survival_mspline', line 1606, column 65 to line 1608, column 3)",
-  " (in 'mlumr_survival_mspline', line 1616, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1617, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1617, column 4 to column 17)",
-  " (in 'mlumr_survival_mspline', line 1618, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1618, column 4 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1619, column 4 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1621, column 6 to column 75)",
-  " (in 'mlumr_survival_mspline', line 1620, column 4 to line 1621, column 75)",
-  " (in 'mlumr_survival_mspline', line 1622, column 4 to column 21)",
-  " (in 'mlumr_survival_mspline', line 1624, column 6 to column 77)",
-  " (in 'mlumr_survival_mspline', line 1623, column 4 to line 1624, column 77)",
-  " (in 'mlumr_survival_mspline', line 1625, column 4 to line 1626, column 38)",
-  " (in 'mlumr_survival_mspline', line 1615, column 42 to line 1627, column 3)",
-  " (in 'mlumr_survival_mspline', line 1631, column 4 to column 37)",
-  " (in 'mlumr_survival_mspline', line 1632, column 11 to column 12)",
-  " (in 'mlumr_survival_mspline', line 1632, column 4 to column 19)",
-  " (in 'mlumr_survival_mspline', line 1633, column 4 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1635, column 6 to column 65)",
-  " (in 'mlumr_survival_mspline', line 1634, column 4 to line 1635, column 65)",
-  " (in 'mlumr_survival_mspline', line 1637, column 6 to column 82)",
-  " (in 'mlumr_survival_mspline', line 1636, column 4 to line 1637, column 82)",
-  " (in 'mlumr_survival_mspline', line 1638, column 4 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1630, column 34 to line 1639, column 3)",
-  " (in 'mlumr_survival_mspline', line 1652, column 4 to column 28)",
-  " (in 'mlumr_survival_mspline', line 1653, column 4 to column 34)",
-  " (in 'mlumr_survival_mspline', line 1654, column 4 to column 30)",
-  " (in 'mlumr_survival_mspline', line 1655, column 10 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1655, column 29 to column 34)",
-  " (in 'mlumr_survival_mspline', line 1655, column 4 to column 48)",
-  " (in 'mlumr_survival_mspline', line 1656, column 10 to column 20)",
-  " (in 'mlumr_survival_mspline', line 1656, column 29 to column 36)",
-  " (in 'mlumr_survival_mspline', line 1656, column 38 to column 43)",
-  " (in 'mlumr_survival_mspline', line 1656, column 4 to column 47)",
-  " (in 'mlumr_survival_mspline', line 1657, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline', line 1657, column 4 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1659, column 6 to line 1660, column 49)",
-  " (in 'mlumr_survival_mspline', line 1662, column 8 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1661, column 6 to line 1662, column 42)",
-  " (in 'mlumr_survival_mspline', line 1658, column 28 to line 1663, column 5)",
-  " (in 'mlumr_survival_mspline', line 1658, column 4 to line 1663, column 5)",
-  " (in 'mlumr_survival_mspline', line 1665, column 6 to column 25)",
-  " (in 'mlumr_survival_mspline', line 1667, column 8 to column 42)",
-  " (in 'mlumr_survival_mspline', line 1666, column 6 to line 1667, column 42)",
-  " (in 'mlumr_survival_mspline', line 1668, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1668, column 6 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1669, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1669, column 6 to column 74)",
-  " (in 'mlumr_survival_mspline', line 1670, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1670, column 6 to column 68)",
-  " (in 'mlumr_survival_mspline', line 1671, column 17 to column 22)",
-  " (in 'mlumr_survival_mspline', line 1671, column 6 to column 45)",
-  " (in 'mlumr_survival_mspline', line 1672, column 13 to column 18)",
-  " (in 'mlumr_survival_mspline', line 1672, column 6 to column 23)",
-  " (in 'mlumr_survival_mspline', line 1674, column 8 to line 1676, column 49)",
-  " (in 'mlumr_survival_mspline', line 1673, column 6 to line 1676, column 49)",
-  " (in 'mlumr_survival_mspline', line 1677, column 6 to column 44)",
-  " (in 'mlumr_survival_mspline', line 1664, column 23 to line 1678, column 5)",
-  " (in 'mlumr_survival_mspline', line 1664, column 4 to line 1678, column 5)",
-  " (in 'mlumr_survival_mspline', line 1679, column 4 to column 15)",
-  " (in 'mlumr_survival_mspline', line 1651, column 47 to line 1680, column 3)"};
+  " (in 'mlumr_survival_mspline', line 1316, column 2 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1317, column 16 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1317, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1318, column 2 to column 55)",
+  " (in 'mlumr_survival_mspline', line 1315, column 33 to line 1319, column 1)",
+  " (in 'mlumr_survival_mspline', line 1321, column 2 to column 49)",
+  " (in 'mlumr_survival_mspline', line 1322, column 16 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1322, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1323, column 2 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1320, column 48 to line 1324, column 1)",
+  " (in 'mlumr_survival_mspline', line 1332, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1333, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1333, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1334, column 17 to column 72)",
+  " (in 'mlumr_survival_mspline', line 1334, column 2 to column 72)",
+  " (in 'mlumr_survival_mspline', line 1335, column 2 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1331, column 70 to line 1336, column 1)",
+  " (in 'mlumr_survival_mspline', line 1344, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1345, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1345, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1346, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1346, column 2 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1347, column 2 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1349, column 4 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1348, column 17 to line 1350, column 3)",
+  " (in 'mlumr_survival_mspline', line 1348, column 2 to line 1350, column 3)",
+  " (in 'mlumr_survival_mspline', line 1351, column 2 to column 25)",
+  " (in 'mlumr_survival_mspline', line 1353, column 4 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1356, column 48 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1355, column 6 to line 1356, column 57)",
+  " (in 'mlumr_survival_mspline', line 1354, column 19 to line 1357, column 5)",
+  " (in 'mlumr_survival_mspline', line 1354, column 4 to line 1357, column 5)",
+  " (in 'mlumr_survival_mspline', line 1358, column 4 to column 55)",
+  " (in 'mlumr_survival_mspline', line 1352, column 25 to line 1359, column 3)",
+  " (in 'mlumr_survival_mspline', line 1352, column 2 to line 1359, column 3)",
+  " (in 'mlumr_survival_mspline', line 1361, column 4 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1362, column 4 to column 69)",
+  " (in 'mlumr_survival_mspline', line 1364, column 6 to line 1365, column 31)",
+  " (in 'mlumr_survival_mspline', line 1363, column 4 to line 1365, column 31)",
+  " (in 'mlumr_survival_mspline', line 1360, column 17 to line 1366, column 3)",
+  " (in 'mlumr_survival_mspline', line 1360, column 2 to line 1366, column 3)",
+  " (in 'mlumr_survival_mspline', line 1367, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline', line 1343, column 69 to line 1368, column 1)",
+  " (in 'mlumr_survival_mspline', line 1373, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1374, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1374, column 2 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1375, column 2 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1376, column 17 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1376, column 2 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1377, column 17 to column 81)",
+  " (in 'mlumr_survival_mspline', line 1377, column 2 to column 81)",
+  " (in 'mlumr_survival_mspline', line 1378, column 2 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1372, column 72 to line 1379, column 1)",
+  " (in 'mlumr_survival_mspline', line 1394, column 18 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1394, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1395, column 2 to column 31)",
+  " (in 'mlumr_survival_mspline', line 1393, column 42 to line 1396, column 1)",
+  " (in 'mlumr_survival_mspline', line 1404, column 2 to line 1406, column 54)",
+  " (in 'mlumr_survival_mspline', line 1407, column 19 to column 60)",
+  " (in 'mlumr_survival_mspline', line 1407, column 2 to column 60)",
+  " (in 'mlumr_survival_mspline', line 1409, column 4 to column 64)",
+  " (in 'mlumr_survival_mspline', line 1408, column 2 to line 1409, column 64)",
+  " (in 'mlumr_survival_mspline', line 1410, column 19 to column 63)",
+  " (in 'mlumr_survival_mspline', line 1410, column 2 to column 63)",
+  " (in 'mlumr_survival_mspline', line 1412, column 4 to line 1414, column 58)",
+  " (in 'mlumr_survival_mspline', line 1415, column 4 to line 1417, column 56)",
+  " (in 'mlumr_survival_mspline', line 1418, column 4 to line 1419, column 50)",
+  " (in 'mlumr_survival_mspline', line 1411, column 2 to line 1420, column 3)",
+  " (in 'mlumr_survival_mspline', line 1403, column 77 to line 1421, column 1)",
+  " (in 'mlumr_survival_mspline', line 1426, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1427, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1427, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1428, column 17 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1428, column 2 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1429, column 2 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1425, column 47 to line 1430, column 1)",
+  " (in 'mlumr_survival_mspline', line 1437, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1438, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1438, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1439, column 17 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1439, column 2 to column 59)",
+  " (in 'mlumr_survival_mspline', line 1440, column 2 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1436, column 51 to line 1441, column 1)",
+  " (in 'mlumr_survival_mspline', line 1453, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1454, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1454, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline', line 1455, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline', line 1456, column 18 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1456, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1458, column 4 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1465, column 6 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1466, column 6 to column 44)",
+  " (in 'mlumr_survival_mspline', line 1461, column 11 to line 1467, column 5)",
+  " (in 'mlumr_survival_mspline', line 1460, column 6 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1459, column 37 to line 1461, column 5)",
+  " (in 'mlumr_survival_mspline', line 1459, column 4 to line 1467, column 5)",
+  " (in 'mlumr_survival_mspline', line 1457, column 17 to line 1468, column 3)",
+  " (in 'mlumr_survival_mspline', line 1457, column 2 to line 1468, column 3)",
+  " (in 'mlumr_survival_mspline', line 1469, column 2 to line 1471, column 39)",
+  " (in 'mlumr_survival_mspline', line 1452, column 62 to line 1472, column 1)",
+  " (in 'mlumr_survival_mspline', line 1477, column 2 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1478, column 9 to column 10)",
+  " (in 'mlumr_survival_mspline', line 1478, column 2 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1479, column 2 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1480, column 17 to column 82)",
+  " (in 'mlumr_survival_mspline', line 1480, column 2 to column 82)",
+  " (in 'mlumr_survival_mspline', line 1481, column 17 to column 93)",
+  " (in 'mlumr_survival_mspline', line 1481, column 2 to column 93)",
+  " (in 'mlumr_survival_mspline', line 1482, column 2 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1476, column 79 to line 1483, column 1)",
+  " (in 'mlumr_survival_mspline', line 1493, column 2 to column 34)",
+  " (in 'mlumr_survival_mspline', line 1494, column 8 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1494, column 24 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1494, column 2 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1499, column 6 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1497, column 6 to column 56)",
+  " (in 'mlumr_survival_mspline', line 1496, column 4 to line 1499, column 42)",
+  " (in 'mlumr_survival_mspline', line 1495, column 23 to line 1500, column 3)",
+  " (in 'mlumr_survival_mspline', line 1495, column 2 to line 1500, column 3)",
+  " (in 'mlumr_survival_mspline', line 1501, column 2 to column 14)",
+  " (in 'mlumr_survival_mspline', line 1492, column 64 to line 1502, column 1)",
+  " (in 'mlumr_survival_mspline', line 1510, column 21 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1510, column 2 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1511, column 9 to column 32)",
+  " (in 'mlumr_survival_mspline', line 1511, column 2 to column 76)",
+  " (in 'mlumr_survival_mspline', line 1512, column 2 to column 69)",
+  " (in 'mlumr_survival_mspline', line 1509, column 50 to line 1513, column 1)",
+  " (in 'mlumr_survival_mspline', line 1521, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1522, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1522, column 4 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1523, column 19 to column 61)",
+  " (in 'mlumr_survival_mspline', line 1523, column 4 to column 61)",
+  " (in 'mlumr_survival_mspline', line 1524, column 4 to column 43)",
+  " (in 'mlumr_survival_mspline', line 1520, column 63 to line 1525, column 3)",
+  " (in 'mlumr_survival_mspline', line 1528, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1529, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1529, column 4 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1530, column 19 to column 61)",
+  " (in 'mlumr_survival_mspline', line 1530, column 4 to column 61)",
+  " (in 'mlumr_survival_mspline', line 1531, column 4 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1527, column 67 to line 1532, column 3)",
+  " (in 'mlumr_survival_mspline', line 1537, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1538, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1538, column 4 to column 29)",
+  " (in 'mlumr_survival_mspline', line 1539, column 4 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1540, column 20 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1540, column 4 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1542, column 6 to column 39)",
+  " (in 'mlumr_survival_mspline', line 1546, column 8 to column 70)",
+  " (in 'mlumr_survival_mspline', line 1547, column 8 to column 46)",
+  " (in 'mlumr_survival_mspline', line 1545, column 13 to line 1548, column 7)",
+  " (in 'mlumr_survival_mspline', line 1544, column 8 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1543, column 39 to line 1545, column 7)",
+  " (in 'mlumr_survival_mspline', line 1543, column 6 to line 1548, column 7)",
+  " (in 'mlumr_survival_mspline', line 1541, column 19 to line 1549, column 5)",
+  " (in 'mlumr_survival_mspline', line 1541, column 4 to line 1549, column 5)",
+  " (in 'mlumr_survival_mspline', line 1550, column 4 to line 1552, column 49)",
+  " (in 'mlumr_survival_mspline', line 1536, column 78 to line 1553, column 3)",
+  " (in 'mlumr_survival_mspline', line 1557, column 4 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1558, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1558, column 4 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1559, column 4 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1561, column 6 to column 78)",
+  " (in 'mlumr_survival_mspline', line 1560, column 4 to line 1561, column 78)",
+  " (in 'mlumr_survival_mspline', line 1563, column 6 to column 82)",
+  " (in 'mlumr_survival_mspline', line 1562, column 4 to line 1563, column 82)",
+  " (in 'mlumr_survival_mspline', line 1564, column 4 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1556, column 46 to line 1565, column 3)",
+  " (in 'mlumr_survival_mspline', line 1581, column 4 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1582, column 4 to column 34)",
+  " (in 'mlumr_survival_mspline', line 1583, column 10 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1583, column 29 to column 34)",
+  " (in 'mlumr_survival_mspline', line 1583, column 4 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1584, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1584, column 4 to column 25)",
+  " (in 'mlumr_survival_mspline', line 1587, column 8 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1586, column 6 to line 1587, column 42)",
+  " (in 'mlumr_survival_mspline', line 1585, column 4 to line 1587, column 42)",
+  " (in 'mlumr_survival_mspline', line 1589, column 6 to column 25)",
+  " (in 'mlumr_survival_mspline', line 1591, column 8 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1590, column 6 to line 1591, column 42)",
+  " (in 'mlumr_survival_mspline', line 1592, column 6 to column 93)",
+  " (in 'mlumr_survival_mspline', line 1593, column 6 to column 99)",
+  " (in 'mlumr_survival_mspline', line 1594, column 6 to column 93)",
+  " (in 'mlumr_survival_mspline', line 1595, column 6 to column 62)",
+  " (in 'mlumr_survival_mspline', line 1596, column 13 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1596, column 6 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1598, column 8 to line 1599, column 49)",
+  " (in 'mlumr_survival_mspline', line 1597, column 6 to line 1599, column 49)",
+  " (in 'mlumr_survival_mspline', line 1600, column 6 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1588, column 23 to line 1601, column 5)",
+  " (in 'mlumr_survival_mspline', line 1588, column 4 to line 1601, column 5)",
+  " (in 'mlumr_survival_mspline', line 1602, column 4 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1580, column 43 to line 1603, column 3)",
+  " (in 'mlumr_survival_mspline', line 1608, column 4 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1609, column 4 to column 35)",
+  " (in 'mlumr_survival_mspline', line 1610, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1610, column 14 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1610, column 4 to column 38)",
+  " (in 'mlumr_survival_mspline', line 1611, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1611, column 18 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1611, column 4 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1612, column 19 to column 73)",
+  " (in 'mlumr_survival_mspline', line 1612, column 4 to column 73)",
+  " (in 'mlumr_survival_mspline', line 1613, column 4 to column 13)",
+  " (in 'mlumr_survival_mspline', line 1607, column 65 to line 1614, column 3)",
+  " (in 'mlumr_survival_mspline', line 1618, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1619, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1619, column 4 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1620, column 19 to column 64)",
+  " (in 'mlumr_survival_mspline', line 1620, column 4 to column 64)",
+  " (in 'mlumr_survival_mspline', line 1621, column 4 to column 40)",
+  " (in 'mlumr_survival_mspline', line 1617, column 69 to line 1622, column 3)",
+  " (in 'mlumr_survival_mspline', line 1624, column 4 to column 57)",
+  " (in 'mlumr_survival_mspline', line 1623, column 65 to line 1625, column 3)",
+  " (in 'mlumr_survival_mspline', line 1633, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1634, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1634, column 4 to column 17)",
+  " (in 'mlumr_survival_mspline', line 1635, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1635, column 4 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1636, column 4 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1638, column 6 to column 75)",
+  " (in 'mlumr_survival_mspline', line 1637, column 4 to line 1638, column 75)",
+  " (in 'mlumr_survival_mspline', line 1639, column 4 to column 21)",
+  " (in 'mlumr_survival_mspline', line 1641, column 6 to column 77)",
+  " (in 'mlumr_survival_mspline', line 1640, column 4 to line 1641, column 77)",
+  " (in 'mlumr_survival_mspline', line 1642, column 4 to line 1643, column 38)",
+  " (in 'mlumr_survival_mspline', line 1632, column 42 to line 1644, column 3)",
+  " (in 'mlumr_survival_mspline', line 1648, column 4 to column 37)",
+  " (in 'mlumr_survival_mspline', line 1649, column 11 to column 12)",
+  " (in 'mlumr_survival_mspline', line 1649, column 4 to column 19)",
+  " (in 'mlumr_survival_mspline', line 1650, column 4 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1652, column 6 to column 65)",
+  " (in 'mlumr_survival_mspline', line 1651, column 4 to line 1652, column 65)",
+  " (in 'mlumr_survival_mspline', line 1654, column 6 to column 82)",
+  " (in 'mlumr_survival_mspline', line 1653, column 4 to line 1654, column 82)",
+  " (in 'mlumr_survival_mspline', line 1655, column 4 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1647, column 34 to line 1656, column 3)",
+  " (in 'mlumr_survival_mspline', line 1669, column 4 to column 28)",
+  " (in 'mlumr_survival_mspline', line 1670, column 4 to column 34)",
+  " (in 'mlumr_survival_mspline', line 1671, column 4 to column 30)",
+  " (in 'mlumr_survival_mspline', line 1672, column 10 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1672, column 29 to column 34)",
+  " (in 'mlumr_survival_mspline', line 1672, column 4 to column 48)",
+  " (in 'mlumr_survival_mspline', line 1673, column 10 to column 20)",
+  " (in 'mlumr_survival_mspline', line 1673, column 29 to column 36)",
+  " (in 'mlumr_survival_mspline', line 1673, column 38 to column 43)",
+  " (in 'mlumr_survival_mspline', line 1673, column 4 to column 47)",
+  " (in 'mlumr_survival_mspline', line 1674, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline', line 1674, column 4 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1676, column 6 to line 1677, column 49)",
+  " (in 'mlumr_survival_mspline', line 1679, column 8 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1678, column 6 to line 1679, column 42)",
+  " (in 'mlumr_survival_mspline', line 1675, column 28 to line 1680, column 5)",
+  " (in 'mlumr_survival_mspline', line 1675, column 4 to line 1680, column 5)",
+  " (in 'mlumr_survival_mspline', line 1682, column 6 to column 25)",
+  " (in 'mlumr_survival_mspline', line 1684, column 8 to column 42)",
+  " (in 'mlumr_survival_mspline', line 1683, column 6 to line 1684, column 42)",
+  " (in 'mlumr_survival_mspline', line 1685, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1685, column 6 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1686, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1686, column 6 to column 74)",
+  " (in 'mlumr_survival_mspline', line 1687, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1687, column 6 to column 68)",
+  " (in 'mlumr_survival_mspline', line 1688, column 17 to column 22)",
+  " (in 'mlumr_survival_mspline', line 1688, column 6 to column 45)",
+  " (in 'mlumr_survival_mspline', line 1689, column 13 to column 18)",
+  " (in 'mlumr_survival_mspline', line 1689, column 6 to column 23)",
+  " (in 'mlumr_survival_mspline', line 1691, column 8 to line 1693, column 49)",
+  " (in 'mlumr_survival_mspline', line 1690, column 6 to line 1693, column 49)",
+  " (in 'mlumr_survival_mspline', line 1694, column 6 to column 44)",
+  " (in 'mlumr_survival_mspline', line 1681, column 23 to line 1695, column 5)",
+  " (in 'mlumr_survival_mspline', line 1681, column 4 to line 1695, column 5)",
+  " (in 'mlumr_survival_mspline', line 1696, column 4 to column 15)",
+  " (in 'mlumr_survival_mspline', line 1668, column 47 to line 1697, column 3)"};
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -2113,6 +2123,19 @@ template <typename T0__, typename T1__, typename T2__, typename T3__,
 stan::return_type_t<T1__, stan::base_type_t<T2__>, T3__, T4__>
 mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
           aux, const T4__& aux2, std::ostream* pstream__);
+template <typename T0__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>>* = nullptr>
+stan::return_type_t<stan::base_type_t<T0__>>
+log_mean_prob(const T0__& log_s_arg__, std::ostream* pstream__);
+template <typename T0__, typename T1__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>,
+                              stan::is_col_vector<T1__>,
+                              stan::is_vt_not_complex<T1__>>* = nullptr>
+stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>>
+log_wmean_prob(const T0__& log_s_arg__, const T1__& log_w_arg__,
+               std::ostream* pstream__);
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::is_integral<T0__>,
@@ -5614,6 +5637,77 @@ mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
+// real log_mean_prob(vector)
+template <typename T0__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>>*>
+stan::return_type_t<stan::base_type_t<T0__>>
+log_mean_prob(const T0__& log_s_arg__, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  const auto& log_s = stan::math::to_ref(log_s_arg__);
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ d = DUMMY_VAR__;
+    current_statement__ = 1293;
+    d = stan::math::mean(stan::math::expm1(log_s));
+    current_statement__ = 1295;
+    if (stan::math::logical_gt(d, -(0.5))) {
+      current_statement__ = 1294;
+      return stan::math::log1p(d);
+    }
+    current_statement__ = 1296;
+    return (stan::math::log_sum_exp(log_s) -
+           stan::math::log(stan::math::num_elements(log_s)));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_wmean_prob(vector, vector)
+template <typename T0__, typename T1__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>,
+                              stan::is_col_vector<T1__>,
+                              stan::is_vt_not_complex<T1__>>*>
+stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>>
+log_wmean_prob(const T0__& log_s_arg__, const T1__& log_w_arg__,
+               std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>,
+                             stan::base_type_t<T1__>>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  const auto& log_s = stan::math::to_ref(log_s_arg__);
+  const auto& log_w = stan::math::to_ref(log_w_arg__);
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ d = DUMMY_VAR__;
+    current_statement__ = 1298;
+    d = stan::math::dot_product(stan::math::exp(log_w),
+          stan::math::expm1(log_s));
+    current_statement__ = 1300;
+    if (stan::math::logical_gt(d, -(0.5))) {
+      current_statement__ = 1299;
+      return stan::math::log1p(d);
+    }
+    current_statement__ = 1301;
+    return stan::math::log_sum_exp(stan::math::add(log_w, log_s));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
 // real log_mean_surv(int, real, vector, real, real)
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
@@ -5643,23 +5737,23 @@ log_mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1293;
+    current_statement__ = 1303;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1294;
+    current_statement__ = 1304;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1297;
+    current_statement__ = 1307;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1296;
+      current_statement__ = 1306;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1298;
-    return (stan::math::log_sum_exp(log_s) - stan::math::log(n));
+    current_statement__ = 1308;
+    return log_mean_prob(log_s, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -5693,36 +5787,36 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1300;
+    current_statement__ = 1310;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1301;
+    current_statement__ = 1311;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1303;
+    current_statement__ = 1313;
     stan::math::validate_non_negative_index("log_num", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_num =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ max_log_s = DUMMY_VAR__;
-    current_statement__ = 1308;
+    current_statement__ = 1318;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1306;
+      current_statement__ = 1316;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1309;
+    current_statement__ = 1319;
     max_log_s = stan::math::max(log_s);
-    current_statement__ = 1317;
+    current_statement__ = 1327;
     if (stan::math::is_inf(max_log_s)) {
       int best = std::numeric_limits<int>::min();
-      current_statement__ = 1310;
+      current_statement__ = 1320;
       best = 1;
-      current_statement__ = 1314;
+      current_statement__ = 1324;
       for (int i = 2; i <= n; ++i) {
-        current_statement__ = 1312;
+        current_statement__ = 1322;
         if ((stan::math::primitive_value(
                (stan::math::primitive_value(stan::math::logical_lte(dist, 3))
                &&
@@ -5740,32 +5834,32 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
                   stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
                   stan::model::rvalue(eta, "eta",
                     stan::model::index_uni(best)))))))) {
-          current_statement__ = 1311;
+          current_statement__ = 1321;
           best = i;
         }
       }
-      current_statement__ = 1315;
+      current_statement__ = 1325;
       return log_haz_full(dist, t,
                stan::model::rvalue(eta, "eta", stan::model::index_uni(best)),
                aux, aux2, pstream__);
     }
-    current_statement__ = 1323;
+    current_statement__ = 1333;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1318;
+      current_statement__ = 1328;
       stan::model::assign(log_s,
         (stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i)) -
         max_log_s), "assigning variable log_s", stan::model::index_uni(i));
-      current_statement__ = 1319;
+      current_statement__ = 1329;
       stan::model::assign(log_num,
         (log_haz_full(dist, t,
            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
            aux2, pstream__) +
         stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i))),
         "assigning variable log_num", stan::model::index_uni(i));
-      current_statement__ = 1321;
+      current_statement__ = 1331;
       if (stan::math::is_nan(
             stan::model::rvalue(log_num, "log_num", stan::model::index_uni(i)))) {
-        current_statement__ = 1320;
+        current_statement__ = 1330;
         stan::model::assign(log_num,
           (log_density_scalar(dist, t,
              stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
@@ -5773,7 +5867,7 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
           stan::model::index_uni(i));
       }
     }
-    current_statement__ = 1324;
+    current_statement__ = 1334;
     return (stan::math::log_sum_exp(log_num) -
            stan::math::log_sum_exp(log_s));
   } catch (const std::exception& e) {
@@ -5811,34 +5905,34 @@ rmst_param(const T0__& dist, const T1__& grid_arg__, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 1326;
+    current_statement__ = 1336;
     g = stan::math::num_elements(grid);
-    current_statement__ = 1327;
+    current_statement__ = 1337;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 1329;
+    current_statement__ = 1339;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 1331;
+    current_statement__ = 1341;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 1330;
+      current_statement__ = 1340;
       stan::model::assign(sbar,
         mean_surv(dist,
           stan::model::rvalue(grid, "grid", stan::model::index_uni(p)), eta,
           aux, aux2, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 1333;
+    current_statement__ = 1343;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 1332;
+      current_statement__ = 1342;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid, "grid", stan::model::index_uni(p)) -
         stan::model::rvalue(grid, "grid", stan::model::index_uni((p - 1)))))
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 1334;
+    current_statement__ = 1344;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -5863,12 +5957,12 @@ mspline_cumhaz(const T0__& h0cum, const T1__& eta, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 1337;
+    current_statement__ = 1347;
     if (stan::math::logical_eq(h0cum, 0)) {
-      current_statement__ = 1336;
+      current_statement__ = 1346;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
-    current_statement__ = 1338;
+    current_statement__ = 1348;
     return stan::math::exp((stan::math::log(h0cum) + eta));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -5904,42 +5998,42 @@ mspline_ll_status(const T0__& dH_entry_time, const T1__& dH_entry_start,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ log_ch_entry_time = DUMMY_VAR__;
-    current_statement__ = 1340;
+    current_statement__ = 1350;
     log_ch_entry_time = (stan::math::logical_eq(dH_entry_time, 0) ? stan::math::promote_scalar<
                                                                     local_scalar_t__>(
                                                                     stan::math::negative_infinity(
                                                                     )) : (
       stan::math::log(dH_entry_time) + eta));
-    current_statement__ = 1342;
+    current_statement__ = 1352;
     if (stan::math::logical_eq(status, 0)) {
-      current_statement__ = 1341;
+      current_statement__ = 1351;
       return neg_exp_cumhaz(log_ch_entry_time, pstream__);
     }
-    current_statement__ = 1344;
+    current_statement__ = 1354;
     if (stan::math::logical_eq(status, 1)) {
-      current_statement__ = 1343;
+      current_statement__ = 1353;
       return ((stan::math::log(h0haz) + eta) +
              neg_exp_cumhaz(log_ch_entry_time, pstream__));
     }
-    current_statement__ = 1346;
+    current_statement__ = 1356;
     if (stan::math::logical_eq(status, 2)) {
-      current_statement__ = 1345;
+      current_statement__ = 1355;
       return log1m_exp_neg_exp(log_ch_entry_time, pstream__);
     }
     {
       local_scalar_t__ log_ch_entry_start = DUMMY_VAR__;
-      current_statement__ = 1347;
+      current_statement__ = 1357;
       log_ch_entry_start = (stan::math::logical_eq(dH_entry_start, 0) ? 
         stan::math::promote_scalar<local_scalar_t__>(
           stan::math::negative_infinity()) : (stan::math::log(dH_entry_start)
         + eta));
       local_scalar_t__ log_ch_start_time = DUMMY_VAR__;
-      current_statement__ = 1348;
+      current_statement__ = 1358;
       log_ch_start_time = (stan::math::logical_eq(dH_start_time, 0) ? 
         stan::math::promote_scalar<local_scalar_t__>(
           stan::math::negative_infinity()) : (stan::math::log(dH_start_time)
         + eta));
-      current_statement__ = 1349;
+      current_statement__ = 1359;
       return (neg_exp_cumhaz(log_ch_entry_start, pstream__) +
              log1m_exp_neg_exp(log_ch_start_time, pstream__));
     }
@@ -5969,22 +6063,22 @@ mspline_mean_surv(const T0__& h0cum, const T1__& eta_arg__, std::ostream*
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1352;
+    current_statement__ = 1362;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1353;
+    current_statement__ = 1363;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1356;
+    current_statement__ = 1366;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1355;
+      current_statement__ = 1365;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1357;
+    current_statement__ = 1367;
     return stan::math::exp((stan::math::log_sum_exp(log_s) -
              stan::math::log(n)));
   } catch (const std::exception& e) {
@@ -6013,23 +6107,23 @@ mspline_log_mean_surv(const T0__& h0cum, const T1__& eta_arg__, std::ostream*
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1359;
+    current_statement__ = 1369;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1360;
+    current_statement__ = 1370;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1363;
+    current_statement__ = 1373;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1362;
+      current_statement__ = 1372;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1364;
-    return (stan::math::log_sum_exp(log_s) - stan::math::log(n));
+    current_statement__ = 1374;
+    return log_mean_prob(log_s, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -6059,45 +6153,45 @@ mspline_log_mean_haz(const T0__& h0cum, const T1__& h0haz, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1366;
+    current_statement__ = 1376;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1367;
+    current_statement__ = 1377;
     stan::math::validate_non_negative_index("log_s_relative", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s_relative =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ eta_min = DUMMY_VAR__;
-    current_statement__ = 1369;
+    current_statement__ = 1379;
     eta_min = stan::math::min(eta);
-    current_statement__ = 1371;
+    current_statement__ = 1381;
     if (stan::math::logical_eq(h0haz, 0)) {
-      current_statement__ = 1370;
+      current_statement__ = 1380;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 1380;
+    current_statement__ = 1390;
     for (int i = 1; i <= n; ++i) {
       local_scalar_t__ eta_diff = DUMMY_VAR__;
-      current_statement__ = 1372;
+      current_statement__ = 1382;
       eta_diff = (stan::model::rvalue(eta, "eta", stan::model::index_uni(i))
         - eta_min);
-      current_statement__ = 1378;
+      current_statement__ = 1388;
       if ((stan::math::primitive_value(stan::math::logical_eq(h0cum, 0)) ||
           stan::math::primitive_value(stan::math::logical_eq(eta_diff, 0)))) {
-        current_statement__ = 1376;
+        current_statement__ = 1386;
         stan::model::assign(log_s_relative, 0,
           "assigning variable log_s_relative", stan::model::index_uni(i));
       } else {
         local_scalar_t__ log_ch_diff = DUMMY_VAR__;
-        current_statement__ = 1373;
+        current_statement__ = 1383;
         log_ch_diff = ((stan::math::log(h0cum) +
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i))) +
           stan::math::log1m_exp(-(eta_diff)));
-        current_statement__ = 1374;
+        current_statement__ = 1384;
         stan::model::assign(log_s_relative, -(stan::math::exp(log_ch_diff)),
           "assigning variable log_s_relative", stan::model::index_uni(i));
       }
     }
-    current_statement__ = 1381;
+    current_statement__ = 1391;
     return ((stan::math::log(h0haz) +
            stan::math::log_sum_exp(stan::math::add(eta, log_s_relative))) -
            stan::math::log_sum_exp(log_s_relative));
@@ -6139,18 +6233,18 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 1383;
+    current_statement__ = 1393;
     g = stan::math::num_elements(grid_times);
-    current_statement__ = 1384;
+    current_statement__ = 1394;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 1386;
+    current_statement__ = 1396;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 1388;
+    current_statement__ = 1398;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 1387;
+      current_statement__ = 1397;
       stan::model::assign(sbar,
         mspline_mean_surv(
           stan::math::dot_product(
@@ -6158,9 +6252,9 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
             scoef), eta, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 1390;
+    current_statement__ = 1400;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 1389;
+      current_statement__ = 1399;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid_times, "grid_times",
            stan::model::index_uni(p))
@@ -6170,7 +6264,7 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 1391;
+    current_statement__ = 1401;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6203,29 +6297,29 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
   (void) DUMMY_VAR__;
   try {
     int n_slope = std::numeric_limits<int>::min();
-    current_statement__ = 1393;
+    current_statement__ = 1403;
     n_slope = stan::math::size(slope_start);
-    current_statement__ = 1394;
+    current_statement__ = 1404;
     stan::math::validate_non_negative_index("beta", "n_slope", n_slope);
-    current_statement__ = 1395;
+    current_statement__ = 1405;
     stan::math::validate_non_negative_index("beta", "n_cov", n_cov);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> beta =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_slope,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_cov, DUMMY_VAR__));
-    current_statement__ = 1401;
+    current_statement__ = 1411;
     for (int s = 1; s <= n_slope; ++s) {
-      current_statement__ = 1399;
+      current_statement__ = 1409;
       if (stan::math::logical_gt(
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), 0)) {
-        current_statement__ = 1398;
+        current_statement__ = 1408;
         stan::model::assign(beta,
           stan::math::segment(allbeta,
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), n_cov), "assigning variable beta",
           stan::model::index_uni(s));
       } else {
-        current_statement__ = 1397;
+        current_statement__ = 1407;
         stan::model::assign(beta,
           stan::model::rvalue(allbeta, "allbeta",
             stan::model::index_multi(
@@ -6234,7 +6328,7 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
           stan::model::index_uni(s));
       }
     }
-    current_statement__ = 1402;
+    current_statement__ = 1412;
     return beta;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6286,25 +6380,25 @@ design_coefficients(const T0__& beta_tilde_arg__, const T1__& hierarchical,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 1405;
+    current_statement__ = 1415;
     if (stan::math::logical_negation(hierarchical)) {
-      current_statement__ = 1404;
+      current_statement__ = 1414;
       return beta_tilde;
     }
-    current_statement__ = 1406;
+    current_statement__ = 1416;
     stan::math::validate_non_negative_index("mean_trt",
       "num_elements(d_trt) + 1", (stan::math::num_elements(d_trt) + 1));
     Eigen::Matrix<local_scalar_t__,-1,1> mean_trt =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant((stan::math::num_elements(
                                                         d_trt) + 1),
         DUMMY_VAR__);
-    current_statement__ = 1407;
+    current_statement__ = 1417;
     stan::model::assign(mean_trt,
       stan::math::add(
         stan::model::rvalue(mu_0, "mu_0", stan::model::index_uni(1)),
         stan::math::append_row(static_cast<double>(0), d_trt)),
       "assigning variable mean_trt");
-    current_statement__ = 1408;
+    current_statement__ = 1418;
     return stan::math::append_row(
              stan::math::add(
                stan::model::rvalue(mean_trt, "mean_trt",
@@ -6342,22 +6436,22 @@ mspline_mean_surv(const T0__& h0cum, const T1__& eta_arg__, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1410;
+    current_statement__ = 1420;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1411;
+    current_statement__ = 1421;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1414;
+    current_statement__ = 1424;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1413;
+      current_statement__ = 1423;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1415;
+    current_statement__ = 1425;
     return stan::math::exp(
              stan::math::log_sum_exp(stan::math::add(log_w, log_s)));
   } catch (const std::exception& e) {
@@ -6390,23 +6484,23 @@ mspline_log_mean_surv(const T0__& h0cum, const T1__& eta_arg__, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1417;
+    current_statement__ = 1427;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1418;
+    current_statement__ = 1428;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1421;
+    current_statement__ = 1431;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1420;
+      current_statement__ = 1430;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1422;
-    return stan::math::log_sum_exp(stan::math::add(log_w, log_s));
+    current_statement__ = 1432;
+    return log_wmean_prob(log_s, log_w, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -6442,45 +6536,45 @@ mspline_log_mean_haz(const T0__& h0cum, const T1__& h0haz, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1424;
+    current_statement__ = 1434;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1425;
+    current_statement__ = 1435;
     stan::math::validate_non_negative_index("log_s_relative", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s_relative =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ eta_min = DUMMY_VAR__;
-    current_statement__ = 1427;
+    current_statement__ = 1437;
     eta_min = stan::math::min(eta);
-    current_statement__ = 1429;
+    current_statement__ = 1439;
     if (stan::math::logical_eq(h0haz, 0)) {
-      current_statement__ = 1428;
+      current_statement__ = 1438;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 1438;
+    current_statement__ = 1448;
     for (int i = 1; i <= n; ++i) {
       local_scalar_t__ eta_diff = DUMMY_VAR__;
-      current_statement__ = 1430;
+      current_statement__ = 1440;
       eta_diff = (stan::model::rvalue(eta, "eta", stan::model::index_uni(i))
         - eta_min);
-      current_statement__ = 1436;
+      current_statement__ = 1446;
       if ((stan::math::primitive_value(stan::math::logical_eq(h0cum, 0)) ||
           stan::math::primitive_value(stan::math::logical_eq(eta_diff, 0)))) {
-        current_statement__ = 1434;
+        current_statement__ = 1444;
         stan::model::assign(log_s_relative, 0,
           "assigning variable log_s_relative", stan::model::index_uni(i));
       } else {
         local_scalar_t__ log_ch_diff = DUMMY_VAR__;
-        current_statement__ = 1431;
+        current_statement__ = 1441;
         log_ch_diff = ((stan::math::log(h0cum) +
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i))) +
           stan::math::log1m_exp(-(eta_diff)));
-        current_statement__ = 1432;
+        current_statement__ = 1442;
         stan::model::assign(log_s_relative, -(stan::math::exp(log_ch_diff)),
           "assigning variable log_s_relative", stan::model::index_uni(i));
       }
     }
-    current_statement__ = 1439;
+    current_statement__ = 1449;
     return ((stan::math::log(h0haz) +
            stan::math::log_sum_exp(
              stan::math::add(stan::math::add(log_w, eta), log_s_relative)))
@@ -6528,18 +6622,18 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 1441;
+    current_statement__ = 1451;
     g = stan::math::num_elements(grid_times);
-    current_statement__ = 1442;
+    current_statement__ = 1452;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 1444;
+    current_statement__ = 1454;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 1446;
+    current_statement__ = 1456;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 1445;
+      current_statement__ = 1455;
       stan::model::assign(sbar,
         mspline_mean_surv(
           stan::math::dot_product(
@@ -6547,9 +6641,9 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
             scoef), eta, log_w, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 1448;
+    current_statement__ = 1458;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 1447;
+      current_statement__ = 1457;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid_times, "grid_times",
            stan::model::index_uni(p))
@@ -6559,7 +6653,7 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 1449;
+    current_statement__ = 1459;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6622,28 +6716,28 @@ mspline_agd_ll(const T0__& coef_arg__,
   (void) DUMMY_VAR__;
   try {
     int n_agd = std::numeric_limits<int>::min();
-    current_statement__ = 1451;
+    current_statement__ = 1461;
     n_agd = stan::math::rows(b_agd);
     int n_agd_rows = std::numeric_limits<int>::min();
-    current_statement__ = 1452;
+    current_statement__ = 1462;
     n_agd_rows = stan::math::size(Xq_int);
-    current_statement__ = 1453;
+    current_statement__ = 1463;
     stan::math::validate_non_negative_index("eta_agd_arm", "n_agd_rows",
       n_agd_rows);
-    current_statement__ = 1454;
+    current_statement__ = 1464;
     stan::math::validate_non_negative_index("eta_agd_arm", "n_int", n_int);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> eta_agd_arm =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_agd_rows,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__));
-    current_statement__ = 1456;
+    current_statement__ = 1466;
     stan::math::validate_non_negative_index("agd_ll", "n_agd", n_agd);
     Eigen::Matrix<local_scalar_t__,-1,1> agd_ll =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_agd, DUMMY_VAR__);
-    current_statement__ = 1460;
+    current_statement__ = 1470;
     if (reuse_arm_eta) {
-      current_statement__ = 1459;
+      current_statement__ = 1469;
       for (int a = 1; a <= n_agd_rows; ++a) {
-        current_statement__ = 1458;
+        current_statement__ = 1468;
         stan::model::assign(eta_agd_arm,
           stan::math::multiply(
             stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(a)),
@@ -6651,14 +6745,14 @@ mspline_agd_ll(const T0__& coef_arg__,
           stan::model::index_uni(a));
       }
     }
-    current_statement__ = 1474;
+    current_statement__ = 1484;
     for (int j = 1; j <= n_agd; ++j) {
       int a = std::numeric_limits<int>::min();
-      current_statement__ = 1461;
+      current_statement__ = 1471;
       a = stan::model::rvalue(agd_arm, "agd_arm", stan::model::index_uni(j));
-      current_statement__ = 1463;
+      current_statement__ = 1473;
       if (stan::math::logical_negation(reuse_arm_eta)) {
-        current_statement__ = 1462;
+        current_statement__ = 1472;
         stan::model::assign(eta_agd_arm,
           stan::math::multiply(
             stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(a)),
@@ -6666,7 +6760,7 @@ mspline_agd_ll(const T0__& coef_arg__,
           stan::model::index_uni(a));
       }
       local_scalar_t__ dH_et = DUMMY_VAR__;
-      current_statement__ = 1464;
+      current_statement__ = 1474;
       dH_et = stan::math::fmax(
                 stan::math::dot_product(
                   stan::math::subtract(
@@ -6679,7 +6773,7 @@ mspline_agd_ll(const T0__& coef_arg__,
                       stan::model::rvalue(mu_agd, "mu_agd",
                         stan::model::index_uni(a))))), 0);
       local_scalar_t__ dH_es = DUMMY_VAR__;
-      current_statement__ = 1465;
+      current_statement__ = 1475;
       dH_es = stan::math::fmax(
                 stan::math::dot_product(
                   stan::math::subtract(
@@ -6692,7 +6786,7 @@ mspline_agd_ll(const T0__& coef_arg__,
                       stan::model::rvalue(mu_agd, "mu_agd",
                         stan::model::index_uni(a))))), 0);
       local_scalar_t__ dH_st = DUMMY_VAR__;
-      current_statement__ = 1466;
+      current_statement__ = 1476;
       dH_st = stan::math::fmax(
                 stan::math::dot_product(
                   stan::math::subtract(
@@ -6705,20 +6799,20 @@ mspline_agd_ll(const T0__& coef_arg__,
                       stan::model::rvalue(mu_agd, "mu_agd",
                         stan::model::index_uni(a))))), 0);
       local_scalar_t__ h0 = DUMMY_VAR__;
-      current_statement__ = 1467;
+      current_statement__ = 1477;
       h0 = stan::math::dot_product(
              stan::model::rvalue(b_agd, "b_agd", stan::model::index_uni(j)),
              stan::model::rvalue(scoef_of_mu, "scoef_of_mu",
                stan::model::index_uni(
                  stan::model::rvalue(mu_agd, "mu_agd",
                    stan::model::index_uni(a)))));
-      current_statement__ = 1468;
+      current_statement__ = 1478;
       stan::math::validate_non_negative_index("ll", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> ll =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1471;
+      current_statement__ = 1481;
       for (int m = 1; m <= n_int; ++m) {
-        current_statement__ = 1470;
+        current_statement__ = 1480;
         stan::model::assign(ll,
           mspline_ll_status(dH_et, dH_es, dH_st, h0,
             stan::model::rvalue(
@@ -6729,12 +6823,12 @@ mspline_agd_ll(const T0__& coef_arg__,
               stan::model::index_uni(j)), pstream__),
           "assigning variable ll", stan::model::index_uni(m));
       }
-      current_statement__ = 1472;
+      current_statement__ = 1482;
       stan::model::assign(agd_ll, (stan::math::log_sum_exp(ll) -
         stan::math::log(n_int)), "assigning variable agd_ll",
         stan::model::index_uni(j));
     }
-    current_statement__ = 1475;
+    current_statement__ = 1485;
     return agd_ll;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6769,30 +6863,30 @@ point_scoef(const T0__& lscoef_g_arg__, const T1__& Z_arg__, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1477;
+    current_statement__ = 1487;
     n = stan::math::rows(Z);
     int k = std::numeric_limits<int>::min();
-    current_statement__ = 1478;
+    current_statement__ = 1488;
     k = stan::math::num_elements(lscoef_g);
-    current_statement__ = 1479;
+    current_statement__ = 1489;
     stan::math::validate_non_negative_index("shift", "n", n);
-    current_statement__ = 1480;
+    current_statement__ = 1490;
     stan::math::validate_non_negative_index("shift", "k", k);
     Eigen::Matrix<local_scalar_t__,-1,-1> shift =
       Eigen::Matrix<local_scalar_t__,-1,-1>::Constant(n, k, DUMMY_VAR__);
-    current_statement__ = 1481;
+    current_statement__ = 1491;
     stan::model::assign(shift, stan::math::multiply(Z, beta_aux),
       "assigning variable shift");
-    current_statement__ = 1482;
+    current_statement__ = 1492;
     stan::math::validate_non_negative_index("S", "k + 1", (k + 1));
-    current_statement__ = 1483;
+    current_statement__ = 1493;
     stan::math::validate_non_negative_index("S", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,-1> S =
       Eigen::Matrix<local_scalar_t__,-1,-1>::Constant((k + 1), n,
         DUMMY_VAR__);
-    current_statement__ = 1486;
+    current_statement__ = 1496;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1485;
+      current_statement__ = 1495;
       stan::model::assign(S,
         stan::math::softmax(
           stan::math::append_row(static_cast<double>(0),
@@ -6802,7 +6896,7 @@ point_scoef(const T0__& lscoef_g_arg__, const T1__& Z_arg__, const T2__&
         "assigning variable S", stan::model::index_omni(),
         stan::model::index_uni(i));
     }
-    current_statement__ = 1487;
+    current_statement__ = 1497;
     return S;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6837,15 +6931,15 @@ mspline_log_mean_surv(const T0__& h0cum_arg__, const T1__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1489;
+    current_statement__ = 1499;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1490;
+    current_statement__ = 1500;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1493;
+    current_statement__ = 1503;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1492;
+      current_statement__ = 1502;
       stan::model::assign(log_s,
         -(mspline_cumhaz(
             stan::model::rvalue(h0cum, "h0cum", stan::model::index_uni(i)),
@@ -6853,8 +6947,8 @@ mspline_log_mean_surv(const T0__& h0cum_arg__, const T1__& eta_arg__,
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 1494;
-    return stan::math::log_sum_exp(stan::math::add(log_w, log_s));
+    current_statement__ = 1504;
+    return log_wmean_prob(log_s, log_w, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -6887,7 +6981,7 @@ mspline_mean_surv(const T0__& h0cum_arg__, const T1__& eta_arg__, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 1496;
+    current_statement__ = 1506;
     return stan::math::exp(
              mspline_log_mean_surv(h0cum, eta, log_w, pstream__));
   } catch (const std::exception& e) {
@@ -6928,20 +7022,20 @@ mspline_log_mean_haz(const T0__& h0cum_arg__, const T1__& h0haz_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 1498;
+    current_statement__ = 1508;
     n = stan::math::num_elements(eta);
-    current_statement__ = 1499;
+    current_statement__ = 1509;
     stan::math::validate_non_negative_index("lc", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> lc =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 1501;
+    current_statement__ = 1511;
     stan::math::validate_non_negative_index("rel", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> rel =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ lc_min = DUMMY_VAR__;
-    current_statement__ = 1505;
+    current_statement__ = 1515;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1504;
+      current_statement__ = 1514;
       stan::model::assign(lc,
         (stan::math::logical_eq(
            stan::model::rvalue(h0cum, "h0cum", stan::model::index_uni(i)), 0) ? 
@@ -6953,11 +7047,11 @@ mspline_log_mean_haz(const T0__& h0cum_arg__, const T1__& h0haz_arg__,
         + stan::model::rvalue(eta, "eta", stan::model::index_uni(i)))),
         "assigning variable lc", stan::model::index_uni(i));
     }
-    current_statement__ = 1506;
+    current_statement__ = 1516;
     lc_min = stan::math::min(lc);
-    current_statement__ = 1508;
+    current_statement__ = 1518;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 1507;
+      current_statement__ = 1517;
       stan::model::assign(rel,
         (stan::math::logical_eq(
            stan::model::rvalue(lc, "lc", stan::model::index_uni(i)), lc_min) ? 
@@ -6974,7 +7068,7 @@ mspline_log_mean_haz(const T0__& h0cum_arg__, const T1__& h0haz_arg__,
                                                                     i)))))))),
         "assigning variable rel", stan::model::index_uni(i));
     }
-    current_statement__ = 1509;
+    current_statement__ = 1519;
     return (stan::math::log_sum_exp(
               stan::math::add(
                 stan::math::add(
@@ -7023,18 +7117,18 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 1511;
+    current_statement__ = 1521;
     g = stan::math::num_elements(grid_times);
-    current_statement__ = 1512;
+    current_statement__ = 1522;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 1514;
+    current_statement__ = 1524;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 1516;
+    current_statement__ = 1526;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 1515;
+      current_statement__ = 1525;
       stan::model::assign(sbar,
         mspline_mean_surv(
           stan::math::transpose(
@@ -7043,9 +7137,9 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
                 stan::model::index_uni(p)), S)), eta, log_w, pstream__),
         "assigning variable sbar", stan::model::index_uni(p));
     }
-    current_statement__ = 1518;
+    current_statement__ = 1528;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 1517;
+      current_statement__ = 1527;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid_times, "grid_times",
            stan::model::index_uni(p))
@@ -7055,7 +7149,7 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 1519;
+    current_statement__ = 1529;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -7128,39 +7222,39 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
   (void) DUMMY_VAR__;
   try {
     int n_agd = std::numeric_limits<int>::min();
-    current_statement__ = 1521;
+    current_statement__ = 1531;
     n_agd = stan::math::rows(b_agd);
     int n_agd_rows = std::numeric_limits<int>::min();
-    current_statement__ = 1522;
+    current_statement__ = 1532;
     n_agd_rows = stan::math::size(Xq_int);
     int n_scoef = std::numeric_limits<int>::min();
-    current_statement__ = 1523;
+    current_statement__ = 1533;
     n_scoef = stan::math::cols(b_agd);
-    current_statement__ = 1524;
+    current_statement__ = 1534;
     stan::math::validate_non_negative_index("eta_agd_arm", "n_agd_rows",
       n_agd_rows);
-    current_statement__ = 1525;
+    current_statement__ = 1535;
     stan::math::validate_non_negative_index("eta_agd_arm", "n_int", n_int);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> eta_agd_arm =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_agd_rows,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__));
-    current_statement__ = 1527;
+    current_statement__ = 1537;
     stan::math::validate_non_negative_index("S", "n_agd_rows", n_agd_rows);
-    current_statement__ = 1528;
+    current_statement__ = 1538;
     stan::math::validate_non_negative_index("S", "n_scoef", n_scoef);
-    current_statement__ = 1529;
+    current_statement__ = 1539;
     stan::math::validate_non_negative_index("S", "n_int", n_int);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,-1>> S =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,-1>>(n_agd_rows,
         Eigen::Matrix<local_scalar_t__,-1,-1>::Constant(n_scoef, n_int,
           DUMMY_VAR__));
-    current_statement__ = 1531;
+    current_statement__ = 1541;
     stan::math::validate_non_negative_index("out", "n_agd", n_agd);
     Eigen::Matrix<local_scalar_t__,-1,1> out =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_agd, DUMMY_VAR__);
-    current_statement__ = 1537;
+    current_statement__ = 1547;
     for (int a = 1; a <= n_agd_rows; ++a) {
-      current_statement__ = 1533;
+      current_statement__ = 1543;
       stan::model::assign(S,
         point_scoef(
           stan::math::col(lscoef,
@@ -7171,9 +7265,9 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
           stan::model::rvalue(X_aux_int, "X_aux_int",
             stan::model::index_uni(a)), beta_aux, pstream__),
         "assigning variable S", stan::model::index_uni(a));
-      current_statement__ = 1535;
+      current_statement__ = 1545;
       if (reuse_arm_eta) {
-        current_statement__ = 1534;
+        current_statement__ = 1544;
         stan::model::assign(eta_agd_arm,
           stan::math::multiply(
             stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(a)),
@@ -7181,25 +7275,25 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
           stan::model::index_uni(a));
       }
     }
-    current_statement__ = 1555;
+    current_statement__ = 1565;
     for (int j = 1; j <= n_agd; ++j) {
       int a = std::numeric_limits<int>::min();
-      current_statement__ = 1538;
+      current_statement__ = 1548;
       a = stan::model::rvalue(agd_arm, "agd_arm", stan::model::index_uni(j));
-      current_statement__ = 1540;
+      current_statement__ = 1550;
       if (stan::math::logical_negation(reuse_arm_eta)) {
-        current_statement__ = 1539;
+        current_statement__ = 1549;
         stan::model::assign(eta_agd_arm,
           stan::math::multiply(
             stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(a)),
             coef), "assigning variable eta_agd_arm",
           stan::model::index_uni(a));
       }
-      current_statement__ = 1541;
+      current_statement__ = 1551;
       stan::math::validate_non_negative_index("d_et", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,1,-1> d_et =
         Eigen::Matrix<local_scalar_t__,1,-1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1542;
+      current_statement__ = 1552;
       stan::model::assign(d_et,
         stan::math::multiply(
           stan::math::subtract(
@@ -7208,11 +7302,11 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
               stan::model::index_uni(j))),
           stan::model::rvalue(S, "S", stan::model::index_uni(a))),
         "assigning variable d_et");
-      current_statement__ = 1543;
+      current_statement__ = 1553;
       stan::math::validate_non_negative_index("d_es", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,1,-1> d_es =
         Eigen::Matrix<local_scalar_t__,1,-1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1544;
+      current_statement__ = 1554;
       stan::model::assign(d_es,
         stan::math::multiply(
           stan::math::subtract(
@@ -7222,11 +7316,11 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
               stan::model::index_uni(j))),
           stan::model::rvalue(S, "S", stan::model::index_uni(a))),
         "assigning variable d_es");
-      current_statement__ = 1545;
+      current_statement__ = 1555;
       stan::math::validate_non_negative_index("d_st", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,1,-1> d_st =
         Eigen::Matrix<local_scalar_t__,1,-1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1546;
+      current_statement__ = 1556;
       stan::model::assign(d_st,
         stan::math::multiply(
           stan::math::subtract(
@@ -7235,23 +7329,23 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
               stan::model::index_uni(j))),
           stan::model::rvalue(S, "S", stan::model::index_uni(a))),
         "assigning variable d_st");
-      current_statement__ = 1547;
+      current_statement__ = 1557;
       stan::math::validate_non_negative_index("h0", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,1,-1> h0 =
         Eigen::Matrix<local_scalar_t__,1,-1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1548;
+      current_statement__ = 1558;
       stan::model::assign(h0,
         stan::math::multiply(
           stan::model::rvalue(b_agd, "b_agd", stan::model::index_uni(j)),
           stan::model::rvalue(S, "S", stan::model::index_uni(a))),
         "assigning variable h0");
-      current_statement__ = 1549;
+      current_statement__ = 1559;
       stan::math::validate_non_negative_index("ll", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> ll =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 1552;
+      current_statement__ = 1562;
       for (int m = 1; m <= n_int; ++m) {
-        current_statement__ = 1551;
+        current_statement__ = 1561;
         stan::model::assign(ll,
           mspline_ll_status(
             stan::math::fmax(
@@ -7269,12 +7363,12 @@ mspline_agd_ll_reg(const T0__& coef_arg__,
               stan::model::index_uni(j)), pstream__),
           "assigning variable ll", stan::model::index_uni(m));
       }
-      current_statement__ = 1553;
+      current_statement__ = 1563;
       stan::model::assign(out, (stan::math::log_sum_exp(ll) -
         stan::math::log(n_int)), "assigning variable out",
         stan::model::index_uni(j));
     }
-    current_statement__ = 1556;
+    current_statement__ = 1566;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);

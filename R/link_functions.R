@@ -196,6 +196,23 @@ inverse_link <- function(x, link = c("identity", "log", "logit", "probit", "clog
 }
 
 
+#' A log mean read near a mean of one from the mean of `expm1()`
+#'
+#' The log-sum-exp form of a log mean adds a log count or weight to each term
+#' and takes it off again, which rounds terms far below one unit in the last
+#' place of it to nothing: at log survivals of -1e-20 the cumulative hazard
+#' that is the answer is lost. `log1p()` of the mean of `expm1()` keeps it.
+#' Past -0.5 the log-sum-exp form is the accurate one.
+#' @param log_mean Log means by the log-sum-exp form.
+#' @param mean_expm1 The same means of `expm1()` of the logs.
+#' @noRd
+.log_mean_near_one <- function(log_mean, mean_expm1) {
+  near <- !is.na(mean_expm1) & mean_expm1 > -0.5
+  log_mean[near] <- log1p(mean_expm1[near])
+  log_mean
+}
+
+
 #' Normalize non-negative weights without overflowing their sum
 #' @noRd
 .normalize_weights <- function(weights) {

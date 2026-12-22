@@ -62,7 +62,7 @@ functions {
     int n = num_elements(eta);
     vector[n] log_s;
     for (i in 1:n) log_s[i] = -mspline_cumhaz(h0cum, eta[i]);
-    return log_sum_exp(log_w + log_s);
+    return log_wmean_prob(log_s, log_w);
   }
 
   // Standardized log hazard, the weighted E[h S] / E[S], with every log
@@ -157,7 +157,7 @@ functions {
     int n = num_elements(eta);
     vector[n] log_s;
     for (i in 1:n) log_s[i] = -mspline_cumhaz(h0cum[i], eta[i]);
-    return log_sum_exp(log_w + log_s);
+    return log_wmean_prob(log_s, log_w);
   }
 
   real mspline_mean_surv(vector h0cum, vector eta, vector log_w) {

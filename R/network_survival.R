@@ -569,7 +569,8 @@
     ws <- lse(rel + lw)
     # Every survival zero: the standardized survival is zero too, as the
     # program's log_sum_exp() gives it.
-    out_s[, r] <- ifelse(tail, -Inf, top + ws)
+    out_s[, r] <- .log_mean_near_one(ifelse(tail, -Inf, top + ws),
+                                     as.vector(expm1(ls) %*% w))
     if (!hazard) next
     lh <- matrix(logs$log_h[, , r], dims[1L])
     num <- lh + rel
