@@ -616,6 +616,44 @@ test_that("the declaration check reads a reported SD of zero as a constant", {
   }
 })
 
+test_that("a spread at a far location is not taken for a constant", {
+  # SD 1 at a mean of 1e14: some 45 units of rounding, a real spread that a
+  # tolerance of 1e-8 times the mean (1e6) would take for none.
+  judge <- function(dat, flatten = FALSE) {
+    out <- suppressWarnings(add_integration(
+      dat, n_int = 64L, verbose = FALSE,
+      age = distr(qnorm, mean = age_mean, sd = 1),
+      sex = distr(qbern, prob = sex_mean)
+    ))
+    if (flatten) out$integration_points[, , "age"] <- 1e14
+    m <- .margin_judgments(out$integration_points, out$agd$data,
+                           out$integration_specs)
+    m[m$covariate == "age", ]
+  }
+  dat <- .gc_two(age_sd = 1)
+  dat$agd$data$age_mean <- 1e14
+  m <- judge(dat)
+  expect_equal(m$declared_sd, 1, tolerance = 1e-4)
+  expect_lt(m$grid_error, 1)
+  expect_lt(m$declaration_error, 1)
+  # Every point at the mean removes the declared spread: a grid error.
+  expect_gt(judge(dat, flatten = TRUE)$grid_error, 1)
+  # A reported SD of 5 is not the declared SD of 1.
+  dat$agd$data$age_sd <- 5
+  expect_gt(judge(dat)$declaration_error, 1)
+  # A constant at that location is still judged by equality.
+  dat$agd$data$age_sd <- 0
+  out <- suppressWarnings(add_integration(
+    dat, n_int = 64L, verbose = FALSE,
+    age = distr(qnorm, mean = age_mean, sd = age_sd),
+    sex = distr(qbern, prob = sex_mean)
+  ))
+  m <- .margin_judgments(out$integration_points, out$agd$data,
+                         out$integration_specs)
+  m <- m[m$covariate == "age", ]
+  expect_identical(c(m$grid_error, m$declaration_error), c(0, 0))
+})
+
 test_that("rows sharing a declaration are each judged against their summaries", {
   # Two rows declared by the same constants: one set of points and one
   # declared distribution, but each row reports its own mean.

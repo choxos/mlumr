@@ -254,7 +254,9 @@
 #' one supplied, `"none"` for independence. All studies use the same
 #' `n_int`. [mlumr()] fits these data for the binomial, normal, poisson and
 #' negbinomial families when they have two or more treatments;
-#' [check_integration()] and [unnest_integration()] do not take them yet.
+#' [check_integration()] judges each aggregate row under its own study's
+#' specification, and [unnest_integration()] keys each row by its study and
+#' treatment.
 #' Data with no aggregate rows (patient-level data alone) are refused, as
 #' there is nothing to integrate over; [mlumr()] refuses them too, and
 #' [naive()], [stc()], [check_identification()] and [compare_populations()]
@@ -386,6 +388,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   if (inherits(data, "mlumr_data")) {
     # Rows given as strata take their strata as points (set_strata()).
     if (!...length() && .all_rows_stratified(data)) {
+      .refuse_cor_all_strata(data, cor)
       return(.strata_grid(data, verbose))
     }
     n_int <- .strata_n_int(data, n_int, verbose)
@@ -1066,9 +1069,14 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
 #' @param data An `mlumr_data` object with integration points
 #'
 #' @return A data frame with columns for each covariate plus `.int_id` and
-#'   `.agd_row`. When some rows are given as strata ([set_strata()]), also
-#'   `.count`: the patients of a stratified row at each point (0 on the
-#'   copies that pad it to the grid), `NA` on the other rows.
+#'   `.agd_row`, the row's position in the aggregate data. For data with more
+#'   treatments, studies or sources (see [combine_data()]) also `.study` and
+#'   `.trt`, each row's aggregate study and treatment, and, with subgroup
+#'   tables, `.input_row`, its position in the data as given. When some rows
+#'   are given as strata ([set_strata()]), also `.count`: the patients of a
+#'   stratified row at each point (0 on the copies that pad it to the grid),
+#'   `NA` on the other rows. Multiply imputed data are refused; call it on
+#'   one imputation.
 #' @export
 unnest_integration <- function(data) {
   .require_classic_shape(data, "unnest_integration")
@@ -1087,6 +1095,8 @@ unnest_integration <- function(data) {
 
   out_list <- vector("list", n_agd)
   counts <- data$integration_counts
+  network <- .is_network_data(data)
+  agd <- data$agd$data
   for (i in 1:n_agd) {
     mat <- X_int[i, , , drop = FALSE]
     dim(mat) <- dims[2:3]
@@ -1094,6 +1104,15 @@ unnest_integration <- function(data) {
     df <- as.data.frame(mat)
     df$.int_id <- seq_len(n_int)
     df$.agd_row <- i
+    # Data of the second shape: each row's study and treatment, and its
+    # position in the data as given.
+    if (network) {
+      df[[".study"]] <- as.character(agd[[".study"]])[[i]]
+      df[[".trt"]] <- as.character(agd[[".trt"]])[[i]]
+      if (!is.null(agd[[".input_row"]])) {
+        df$.input_row <- .agd_input_rows(agd, i)
+      }
+    }
     # A row given as strata: its patients at each point, 0 on padding.
     if (!is.null(counts)) df$.count <- counts[i, ]
     out_list[[i]] <- df
@@ -1221,6 +1240,53 @@ unnest_integration <- function(data) {
 #'   leaves the target verdict `"partial"`. Under the legacy maps the target
 #'   is the supplied or estimated `cor`, as before.
 #' @param verbose Logical; if `FALSE`, suppresses printed diagnostic messages.
+#'
+#' @details
+#' **Data with more treatments, studies or sources** (see [combine_data()]).
+#' Each aggregate row is judged as a row of two-treatment data, by the same
+#' budgets, under its own study's stored specification: its distributions
+#' (those given through `by_study` included), its latent matrix, its
+#' `cor_adjust`, mapping and source margins, and the construction of the
+#' points. The doubled grid is drawn from those specifications at twice
+#' `n_int`. Each row's correlation target is the value its study's latent
+#' matrix implies at the row's margins under the exact maps, or its study's
+#' covariate-scale `cor` under the legacy maps. A group declared with
+#' [categorical()] is judged on its level code and its points must hold one
+#' level each, as for two-treatment data. Because the specification
+#' already holds them, the distributions in `...` and `cor_adjust`,
+#' `cor_mapping`, `cor_margins` and `cor_repair` are refused for these data.
+#' `cor` may give one covariate-scale matrix for every aggregate study or a
+#' list named by study, read on each study's own scale, as
+#' [integration_sensitivity()] reads a scenario: the doubled grid is drawn
+#' at it, and it becomes the target of the studies it names.
+#'
+#' The result holds the same tables as for two-treatment data, with `study`
+#' and `treatment` beside `agd_row` in `marginals` and `correlations`. Its
+#' `verdict` is formed over every row, as for two-treatment data: an entry
+#' is `"review"` when the worst row's error is beyond its budget. It also
+#' holds `rows`, one line per aggregate row: `agd_row`, `study`,
+#' `treatment`, `points` (how the row reached its points: `"drawn"`,
+#' `"given as strata"` or `"drawn given a subgroup"`), the row's own
+#' verdicts (`"close"`, `"review"`, `"unavailable"` or `"given as
+#' strata"`), `worst` (its largest error in units of the budgets,
+#' correlation differences over 0.02) and `status` (`"review"` when any of
+#' its verdicts is). The printed summary counts the rows by status and
+#' lists the ten with the largest errors.
+#'
+#' A row given as strata ([set_strata()]) takes its strata as points,
+#' weighted by their counts, the same at any `n_int` and not drawn from a
+#' declaration. Its resolution, its points against its declarations and its
+#' correlations against a target do not apply and read `"given as strata"`;
+#' its declarations against the summaries it reports are judged when its
+#' study declares distributions, and its realized correlations, weighted by
+#' the counts, are reported. Data whose rows are all given as strata are
+#' checked in the same way, whether or not distributions were declared. Arms
+#' declared with `subgroup_method = "joint"` are refused, as for
+#' two-treatment data.
+#'
+#' In either shape, `cor` is refused for data whose rows are all given as
+#' strata, whether or not distributions were declared, as no point is drawn
+#' at any correlation.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE,
@@ -1235,6 +1301,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   .validate_flag(check_joint, "check_joint")
   if (!data$has_integration) {
     stop("No integration points found. Use add_integration() first.", call. = FALSE)
+  }
+  # Checked on the rows themselves, not on whether specifications were
+  # stored: rows given as strata are never drawn, declared or not.
+  .refuse_cor_all_strata(data, cor)
+  if (.is_network_data(data)) {
+    return(.check_integration_studies(data, list(...), cor, cor_adjust,
+                                      check_joint, verbose, cor_mapping,
+                                      cor_margins, cor_repair))
   }
 
   n_int_orig <- data$n_int
@@ -1264,6 +1338,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   }
   groups <- decl$groups %||% list()
   ds_dots <- if (length(groups)) decl$ds else dots
+  # Checked above, before the declarations are compared, so that points
+  # drawn without the declaration are named for what they hold.
   X_orig <- .collapse_points(X_orig, groups)
   cov_names <- dimnames(X_orig)[[3]]
   n_agd <- dim(X_orig)[1]
@@ -1312,7 +1388,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                       construction = construction, ...)
     }
   ))
-  X_double <- .collapse_points(data_doubled$integration_points, groups)
+  X_double <- .collapse_checked(data_doubled$integration_points, groups,
+                                "The points of the doubled grid",
+                                .point_weights(data_doubled$integration_counts))
   stats_double <- .int_stats(X_double, cov_names, n_agd,
                              data_doubled$integration_counts)
 
@@ -1404,21 +1482,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
            (.grid_budget$mean * scale_res),
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
-  # A categorical group's level code: its largest difference of a
-  # cumulative probability over the sum of the two grids' rounding. Each
-  # grid's points weigh what the row integrates over: equally on a drawn
-  # row, by their counts on a row given as strata, whose padding has none.
-  w_orig <- .point_weights(data$integration_counts)
-  w_double <- .point_weights(data_doubled$integration_counts)
-  cdf <- function(x, w, k) if (is.null(w)) mean(x <= k) else sum(w * (x <= k))
-  for (i in which(stats_orig$covariate %in% names(groups))) {
-    v <- stats_orig$covariate[[i]]
-    r <- stats_orig$agd_row[[i]]
-    lv <- seq_along(groups[[v]]$indicators) - 1
-    f_o <- vapply(lv, function(k) cdf(X_orig[r, , v], w_orig[r, ], k), 0)
-    f_d <- vapply(lv, function(k) cdf(X_double[r, , v], w_double[r, ], k), 0)
-    res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int_orig)
-  }
+  res_ratio <- .group_resolution(res_ratio, stats_orig, groups, X_orig,
+                                 X_double, data$integration_counts,
+                                 data_doubled$integration_counts, n_int_orig)
   res_ratio[!is.finite(res_ratio)] <- NA_real_
 
   result <- data.frame(
@@ -1688,6 +1754,34 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 
   invisible(out)
 }
+
+#' The resolution error of each declared categorical group's level code
+#'
+#' The largest difference of a cumulative probability of the code between
+#' the grid and the doubled grid, over the sum of the two grids' rounding,
+#' `3 / (4 n_int)`. Each grid's points weigh what the row integrates over:
+#' equally on a drawn row, by their counts on a row given as strata, whose
+#' padding has none. Used by both shapes of check_integration().
+#' @param res_ratio The resolution errors of the rows of `stats_orig`; the
+#'   entries of the groups are replaced.
+#' @param counts,counts_double `integration_counts` of the two grids.
+#' @noRd
+.group_resolution <- function(res_ratio, stats_orig, groups, X_orig,
+                              X_double, counts, counts_double, n_int) {
+  w_orig <- .point_weights(counts)
+  w_double <- .point_weights(counts_double)
+  cdf <- function(x, w, k) if (is.null(w)) mean(x <= k) else sum(w * (x <= k))
+  for (i in which(stats_orig$covariate %in% names(groups))) {
+    v <- stats_orig$covariate[[i]]
+    r <- stats_orig$agd_row[[i]]
+    lv <- seq_along(groups[[v]]$indicators) - 1
+    f_o <- vapply(lv, function(k) cdf(X_orig[r, , v], w_orig[r, ], k), 0)
+    f_d <- vapply(lv, function(k) cdf(X_double[r, , v], w_double[r, ], k), 0)
+    res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int)
+  }
+  res_ratio
+}
+
 
 #' Add `input_row` beside `agd_row`: the row's position in the data as given
 #' @noRd

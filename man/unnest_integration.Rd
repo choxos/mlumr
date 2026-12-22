@@ -11,9 +11,14 @@ unnest_integration(data)
 }
 \value{
 A data frame with columns for each covariate plus \code{.int_id} and
-\code{.agd_row}. When some rows are given as strata (\code{\link[=set_strata]{set_strata()}}), also
-\code{.count}: the patients of a stratified row at each point (0 on the
-copies that pad it to the grid), \code{NA} on the other rows.
+\code{.agd_row}, the row's position in the aggregate data. For data with more
+treatments, studies or sources (see \code{\link[=combine_data]{combine_data()}}) also \code{.study} and
+\code{.trt}, each row's aggregate study and treatment, and, with subgroup
+tables, \code{.input_row}, its position in the data as given. When some rows
+are given as strata (\code{\link[=set_strata]{set_strata()}}), also \code{.count}: the patients of a
+stratified row at each point (0 on the copies that pad it to the grid),
+\code{NA} on the other rows. Multiply imputed data are refused; call it on
+one imputation.
 }
 \description{
 Expand integration points into a long-format data frame

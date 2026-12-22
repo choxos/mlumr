@@ -689,8 +689,13 @@ test_that("the generic refusal sends mixed data to naive() and stc()", {
   )
   net <- add_integration(net, n_int = 32L, verbose = FALSE,
                          x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
-  msg <- tryCatch(unnest_integration(net), error = conditionMessage)
-  expect_match(msg, "unnest_integration() does not yet support", fixed = TRUE)
+  # unnest_integration() takes these data; the generic refusal is read from
+  # the guard itself, under a name no function's scope can change.
+  expect_true(".study" %in% names(unnest_integration(net)))
+  msg <- tryCatch(.require_classic_shape(net, "a_function_not_taking_it"),
+                  error = conditionMessage)
+  expect_match(msg, "a_function_not_taking_it() does not yet support",
+               fixed = TRUE)
   expect_match(msg, "naive() and stc() those with two or more treatments",
                fixed = TRUE)
   expect_no_match(msg, "different families", fixed = TRUE)

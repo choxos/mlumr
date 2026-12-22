@@ -90,8 +90,10 @@
         gm <- mean(x)
         gs <- sqrt(mean((x - gm)^2))
         # A margin whose SD is zero to rounding (a constant declared through
-        # a continuous quantile function) is judged by equality.
-        tol <- 1e-8 * max(1, abs(dm[[1L]]), na.rm = TRUE)
+        # a continuous quantile function) is judged by equality, to the
+        # spacing of doubles at its mean, never to a multiple of the mean
+        # that a real spread at a far location falls below.
+        tol <- if (is.finite(dm[[1L]])) .spread_floor(dm[[1L]]) else 0
         constant <- is.finite(dm[[2L]]) && dm[[2L]] <= tol
         grid_error <- if (type == "continuous") {
           if (constant) {
@@ -164,12 +166,38 @@
 #' The points of a study in the dimensions of its specification
 #'
 #' Points over the model's covariates with each declared categorical group
-#' of the study collapsed to its level code (`.collapse_points()`), unless
+#' of the study collapsed to its level code (`.collapse_checked()`), unless
 #' they are in those dimensions already.
 #' @noRd
 .judged_points <- function(X, st) {
   groups <- .spec_groups(st)
   if (!length(groups) || all(names(groups) %in% dimnames(X)[[3L]])) return(X)
+  .collapse_checked(X, groups, "The integration points")
+}
+
+
+#' Collapse points to the generator's dimensions, refusing impossible
+#' profiles first
+#'
+#' `.collapse_points()` maps each group's indicators to a level code by a
+#' weighted sum, which loses information: `(g2, g3) = (2, 0)` and `(0, 1)`
+#' give the same code. So the points are checked to hold one level of each
+#' group at every point that carries mass (`.check_categorical_points()`)
+#' before they are collapsed; every reader that collapses points calls this.
+#' A point whose indicators are not all finite numbers is left to the
+#' readers' own handling of points that are not finite: its code is not a
+#' number either, and its error reads "not finite".
+#' @param weights Point weights `[rows, n_int]`, or `NULL` for equal weights.
+#' @noRd
+.collapse_checked <- function(X, groups, what, weights = NULL) {
+  if (!length(groups)) return(X)
+  if (is.null(weights)) {
+    weights <- matrix(1 / dim(X)[[2L]], dim(X)[[1L]], dim(X)[[2L]])
+  }
+  ind <- unlist(lapply(groups, `[[`, "indicators"))
+  finite <- apply(is.finite(X[, , ind, drop = FALSE]), c(1L, 2L), all)
+  weights[!finite] <- 0
+  .check_categorical_points(X, groups, what, weights)
   .collapse_points(X, groups)
 }
 
@@ -183,12 +211,28 @@
 }
 
 
+#' The spread doubles cannot tell from none at a location
+#'
+#' Eight units of rounding (`.Machine$double.eps`) at `location`: a constant
+#' and a mean of it computed by quadrature differ by less, while a declared
+#' SD at a location far from zero (1 at a mean of 1e14, some 45 units)
+#' exceeds it. A tolerance proportional to the location, such as `1e-8`
+#' times it, would take such a spread for none.
+#' @param location The mean, or the value of a constant.
+#' @return A nonnegative number, zero at a location of zero.
+#' @noRd
+.spread_floor <- function(location) {
+  8 * .Machine$double.eps * abs(location)
+}
+
+
 #' A declared distribution against one row's reported summaries
 #'
 #' In units of the budget: the mean over `0.01` SD, and for a continuous
 #' covariate the SD over `0.02` SD, against the reported SD when there is
-#' one. A reported SD is unreported when missing, zero when at most `tol` (a
-#' constant population), and a scale otherwise; a binary margin's SD is its
+#' one. A reported SD is unreported when missing, zero when at most `tol`
+#' (`.spread_floor()` at the declared mean: a constant population), and a
+#' scale otherwise; a binary margin's SD is its
 #' prevalence's and is not compared. Zero spread on either side is judged by
 #' equality, a constant against a variable population being an error at any
 #' mean. A declared distribution without a finite mean and SD cannot have

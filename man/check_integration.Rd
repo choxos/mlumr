@@ -142,3 +142,49 @@ difference between the two is a convergence heuristic, not an error
 bound. Agreement between the two grids does not establish accuracy for a
 final treatment-effect estimand.
 }
+\details{
+\strong{Data with more treatments, studies or sources} (see \code{\link[=combine_data]{combine_data()}}).
+Each aggregate row is judged as a row of two-treatment data, by the same
+budgets, under its own study's stored specification: its distributions
+(those given through \code{by_study} included), its latent matrix, its
+\code{cor_adjust}, mapping and source margins, and the construction of the
+points. The doubled grid is drawn from those specifications at twice
+\code{n_int}. Each row's correlation target is the value its study's latent
+matrix implies at the row's margins under the exact maps, or its study's
+covariate-scale \code{cor} under the legacy maps. A group declared with
+\code{\link[=categorical]{categorical()}} is judged on its level code and its points must hold one
+level each, as for two-treatment data. Because the specification
+already holds them, the distributions in \code{...} and \code{cor_adjust},
+\code{cor_mapping}, \code{cor_margins} and \code{cor_repair} are refused for these data.
+\code{cor} may give one covariate-scale matrix for every aggregate study or a
+list named by study, read on each study's own scale, as
+\code{\link[=integration_sensitivity]{integration_sensitivity()}} reads a scenario: the doubled grid is drawn
+at it, and it becomes the target of the studies it names.
+
+The result holds the same tables as for two-treatment data, with \code{study}
+and \code{treatment} beside \code{agd_row} in \code{marginals} and \code{correlations}. Its
+\code{verdict} is formed over every row, as for two-treatment data: an entry
+is \code{"review"} when the worst row's error is beyond its budget. It also
+holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
+\code{treatment}, \code{points} (how the row reached its points: \code{"drawn"},
+\code{"given as strata"} or \code{"drawn given a subgroup"}), the row's own
+verdicts (\code{"close"}, \code{"review"}, \code{"unavailable"} or \code{"given as strata"}), \code{worst} (its largest error in units of the budgets,
+correlation differences over 0.02) and \code{status} (\code{"review"} when any of
+its verdicts is). The printed summary counts the rows by status and
+lists the ten with the largest errors.
+
+A row given as strata (\code{\link[=set_strata]{set_strata()}}) takes its strata as points,
+weighted by their counts, the same at any \code{n_int} and not drawn from a
+declaration. Its resolution, its points against its declarations and its
+correlations against a target do not apply and read \code{"given as strata"};
+its declarations against the summaries it reports are judged when its
+study declares distributions, and its realized correlations, weighted by
+the counts, are reported. Data whose rows are all given as strata are
+checked in the same way, whether or not distributions were declared. Arms
+declared with \code{subgroup_method = "joint"} are refused, as for
+two-treatment data.
+
+In either shape, \code{cor} is refused for data whose rows are all given as
+strata, whether or not distributions were declared, as no point is drawn
+at any correlation.
+}

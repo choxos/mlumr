@@ -33,7 +33,9 @@
 #' weighted by its share of the row's patients, instead of points drawn
 #' from a distribution. A row given as strata needs no [distr()] and no
 #' correlation in [add_integration()]; rows without strata keep their drawn
-#' points.
+#' points. When every row is given as strata, `cor` is refused by
+#' [add_integration()] without distributions and by [check_integration()],
+#' as no point is drawn at any correlation.
 #'
 #' Every likelihood of binary rows reads the weights, as do the Poisson and
 #' negative binomial totals of count rows, the means of normal rows, the
@@ -402,6 +404,23 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   s <- data$agd$strata
   !is.null(s) && !is.null(data$agd$data) &&
     all(seq_len(nrow(data$agd$data)) %in% s$.row)
+}
+
+#' Refuse a correlation for data whose rows are all given as strata
+#'
+#' Their points are their strata, which no correlation draws, whether or
+#' not distributions were also declared, so a supplied `cor` would be
+#' ignored.
+#' @param data An `mlumr_data` object.
+#' @param cor The `cor` argument, or `NULL`.
+#' @noRd
+.refuse_cor_all_strata <- function(data, cor) {
+  if (!is.null(cor) && .all_rows_stratified(data)) {
+    stop("Every aggregate row of these data is given as strata, so no ",
+         "points are drawn at any correlation; `cor` has nothing to change.",
+         call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 #' The counts per point of the rows of `x_int`, when they are the data's

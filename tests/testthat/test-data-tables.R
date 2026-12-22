@@ -377,14 +377,12 @@ test_that("add_integration() takes the second shape", {
   expect_named(dat$integration_specs$studies, c("S2", "S1"))
 })
 
-test_that("check_integration() refuses the second shape", {
-  .expect_shape_refusal(check_integration(.tables_three_treatments()),
-                        "check_integration")
-})
-
-test_that("unnest_integration() refuses the second shape", {
-  .expect_shape_refusal(unnest_integration(.tables_three_treatments()),
-                        "unnest_integration")
+test_that("check_integration() and unnest_integration() take the second shape", {
+  # Past the shape check, the data still need their integration points.
+  expect_error(check_integration(.tables_three_treatments()),
+               "^No integration points found")
+  expect_error(unnest_integration(.tables_three_treatments()),
+               "^No integration points found")
 })
 
 test_that("check_identification() takes the second shape, survival included", {
@@ -394,8 +392,10 @@ test_that("check_identification() takes the second shape, survival included", {
   # Survival data of the second shape pass the shape check too.
   expect_error(check_identification(.tables_survival_network()),
                "^Data with more than two treatments or more than two sources need `model`")
-  # The refusal names the functions that take such data, and their families.
-  expect_error(check_integration(.tables_three_treatments()),
+  # The refusal names the functions that take such data, and their families
+  # (the guard itself, as no exported function refuses these data now).
+  expect_error(.require_classic_shape(.tables_three_treatments(),
+                                      "a_function_not_taking_it"),
                paste("mlumr() takes those with two or more treatments and",
                      "both patient-level and aggregate data, in the",
                      "binomial, normal, poisson, negbinomial, survival and",
@@ -424,9 +424,12 @@ test_that("make_knots() takes the second shape", {
 test_that("the refusal describes data with two treatments in two sources", {
   # Two patient-level sources, two treatments: the message must still be true.
   dat <- combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("B", "S2")))
+  # The guard itself, under a name no function's scope can change.
   expect_error(
-    check_integration(dat),
-    "any layout other than one patient-level source.*treatments: 2; sources: 2; studies: 2; arms: 2"
+    .require_classic_shape(dat, "a_function_not_taking_it"),
+    paste0("^a_function_not_taking_it\\(\\) does not yet support.*any ",
+           "layout other than one patient-level source.*treatments: 2; ",
+           "sources: 2; studies: 2; arms: 2")
   )
 })
 

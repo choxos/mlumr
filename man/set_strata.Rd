@@ -41,7 +41,9 @@ fit then reads the row's integration points as the profiles, each
 weighted by its share of the row's patients, instead of points drawn
 from a distribution. A row given as strata needs no \code{\link[=distr]{distr()}} and no
 correlation in \code{\link[=add_integration]{add_integration()}}; rows without strata keep their drawn
-points.
+points. When every row is given as strata, \code{cor} is refused by
+\code{\link[=add_integration]{add_integration()}} without distributions and by \code{\link[=check_integration]{check_integration()}},
+as no point is drawn at any correlation.
 }
 \details{
 Every likelihood of binary rows reads the weights, as do the Poisson and
