@@ -476,7 +476,8 @@ The integral is taken for every arm at every draw, with the likelihood of all
 3323 patients evaluated at each of its points, so the time grows with the
 number of draws: about a second or more for each draw of these data. A sample
 of the draws is enough for a rough check. `thin = 10`, passed to the sampler,
-runs the same chains and stores one draw in ten:
+runs the same chains and stores one draw in ten. The warnings after it count the
+400 draws that are stored; the chains are those of `fit_hier`, which passed:
 
 ```{r fit-several-loo}
 fit_hier_thin <- mlumr(net, model = "spfa", intercepts = "hierarchical",
