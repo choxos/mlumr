@@ -1180,6 +1180,28 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                      "test does not apply")
     )))
   }
+  if (!is.null(fit$offset)) {
+    # glm() bounds a probability at zero and one within rounding, and with
+    # it the likelihood of a patient fitted on the wrong side, so it can
+    # report convergence far from the maximum, which has no such bound.
+    if (any(abs(fit$y - stats::fitted(fit)) >= 1 - 4 * .Machine$double.eps)) {
+      stop("The STC outcome model did not reach its maximum: the fitted rate ",
+           "gives the outcome of a patient a probability of zero. The ",
+           "events of patients with a very short follow-up do not fit one ",
+           "rate with the patients followed for longer; check `follow_up`, ",
+           "or use mlumr().", call. = FALSE)
+    }
+    # An offset (the follow-up of binary patients paired with counts) only
+    # shifts the linear predictor, so whether the outcomes are separated is
+    # a question of the design alone, while a fitted probability is near
+    # zero or one for a very short or long follow-up too. glm() also refits
+    # the null model of an offset fit with its `method`, which the linear
+    # program cannot be. So both read the same design without the offset.
+    screen <- data.frame(.y = fit$y)
+    screen$.X <- stats::model.matrix(fit)
+    fit <- suppressWarnings(glm(.y ~ .X - 1, family = binomial(),
+                                data = screen))
+  }
   mu <- stats::fitted(fit)
   mu <- mu[is.finite(mu)]
   if (!length(mu)) {
@@ -1195,17 +1217,6 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("The STC outcome model is separated: every fitted probability sits ",
          "at 0 or 1, so the maximum likelihood estimate is not finite. Use ",
          "mlumr(), whose prior makes the posterior proper.", call. = FALSE)
-  }
-  if (!is.null(fit$offset)) {
-    # An offset (the follow-up of binary patients paired with counts) only
-    # shifts the linear predictor, so whether the outcomes are separated is
-    # a question of the design alone. glm() refits the null model of an
-    # offset fit with its `method`, which the linear program cannot be, so
-    # the program reads the same design without the offset.
-    screen <- data.frame(.y = fit$y)
-    screen$.X <- stats::model.matrix(fit)
-    fit <- suppressWarnings(glm(.y ~ .X - 1, family = binomial(),
-                                data = screen))
   }
   exact <- .stc_separation_status(fit)
   if (identical(exact$status, "unknown")) {

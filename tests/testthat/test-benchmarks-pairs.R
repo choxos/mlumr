@@ -968,3 +968,38 @@ test_that("modeled arms over binary rows given as strata weigh their counts", {
   m_e <- mass(d$expanded)
   expect_equal(m_w[names(m_e)], m_e, tolerance = 1e-14)
 })
+
+test_that("separation of timed binary patients is a question of the design", {
+  agd <- set_agd(data.frame(trt = "B", r = 20, E = 50, x_mean = 0.5), "trt",
+                 family = "poisson", outcome_r = "r", outcome_E = "E",
+                 cov_means = "x_mean", cov_types = "binary")
+  fit_to <- function(time, y) {
+    d <- data.frame(trt = "A", x = rep(0:1, each = length(y)), y = y, t = time)
+    dat <- combine_data(set_ipd(d, "trt", "y", "x", follow_up = "t"), agd)
+    suppressWarnings(stc(add_integration(
+      dat, n_int = 16L, verbose = FALSE, x = distr(qbern, prob = x_mean)
+    )))
+  }
+  # Every fitted probability is within 1e-10 of zero or one by the follow-up
+  # alone, and a finite rate maximizes the likelihood: the patients without
+  # events ask for a low rate, those with events for a high one.
+  time <- rep(c(1e-10, 100), c(50, 20))
+  y <- rep(0:1, c(50, 20))
+  rate <- stats::uniroot(function(r) {
+    20 * 100 / expm1(100 * r) - 50 * 1e-10
+  }, c(0.01, 5), tol = 1e-12)$root
+  res <- fit_to(time, y)
+  expect_identical(res$separation$status, "not_separated")
+  # The likelihood is so flat that glm() stops short of the last digits.
+  expect_equal(res$estimate, log(rate / 0.4), tolerance = 0.1)
+  # Twenty events by a time of 1e-12 or 1e-3 beside one event and one
+  # non-event by 1: glm() stops at rates of 1e15 and 4500, the maximum is
+  # near 20.
+  for (u in c(1e-12, 1e-3)) {
+    expect_error(fit_to(rep(c(u, 1), c(20, 2)), rep(1:0, c(21, 1))),
+                 "did not reach its maximum", fixed = TRUE)
+  }
+  # It can stop at a rate of zero too.
+  expect_error(fit_to(rep(c(1e-9, 1e3), c(50, 20)), rep(0:1, c(49, 21))),
+               "did not reach its maximum", fixed = TRUE)
+})
