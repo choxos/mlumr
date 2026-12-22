@@ -33,7 +33,7 @@ layout programs with those copies.
   gained routes of their own; the four frozen models were not changed.
   `binary_functions.stan`, which no frozen model includes, was refreshed
   when the plain binomial row began to form its `lgamma()` arguments in
-  reals. The models are therefore 0.2.0's models with the current survival
+  reals, and has not followed production since. The models are therefore 0.2.0's models with the current survival
   helpers.
   These are frozen: the gate stops if one changes, and an
   include may only be refreshed deliberately, with its hash, in the same
@@ -53,7 +53,11 @@ layout programs with those copies.
 * `reuse-parity-gate.R` and `reuse-cmdstan.R`: compile both sides with
   CmdStan, against the includes in `survival-baseline-6a366a0/include`, each
   of which must still hash to its production copy unless it is named as
-  retired (`priors_hyperparameters.stan`, which only the four models read),
+  retired (`priors_hyperparameters.stan`, which only the four models read,
+  `priors_functions.stan`, `priors_sigma_hyperparameters.stan` and
+  `survival_aux_hyperparameters.stan`, whose production copies have more
+  families, and
+  `binary_functions.stan`, which none of the four reads),
   and compare, at the same unconstrained points, the log density and
   its gradient (with and without the Jacobian), the constrained parameters and
   every generated quantity, componentwise within `1e-8 + 1e-10 * max(|x|, |y|)`.
@@ -161,9 +165,13 @@ new ones are compared with what the package fitted before.
   pseudo-individual before ties are collapsed, so collapsing does not move
   them, and `mlumr_net_mspline_study` and `mlumr_net_pexp_two_arm_relaxed`,
   both with tied comparator times, hold that placement. Nine more network
-  cases, named `*_no_covariates*` and built last, have no covariate and so
+  cases, named `*_no_covariates*`, have no covariate and so
   no slope parameter: both programs with patients, with aggregate arms
-  alone and with hierarchical intercepts.
+  alone and with hierarchical intercepts. Four cases named
+  `net_prior_families_*` are copies of network cases with a flat prior on
+  the intercepts, treatment differences and slopes and a log-normal or log
+  Student t prior on every positive parameter (`prior-families.R`, which the
+  layout and ordered builders use for theirs).
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
@@ -240,7 +248,7 @@ new ones are compared with what the package fitted before.
   under the frozen programs' names (`mu[1]` as `mu_index`, `aux_of_mu[2]` as
   `aux_val_cmp`, `scoef_of_mu[2, k]` as `scoef_cmp[k]`, `surv_pop[1, 2]` as
   `surv_index_comparator`, and so on, with the duplicate
-  `delta_conditional[2]` dropped), and any other variable of nonzero size
+  `delta_conditional[2]` and the stored log prior dropped), and any other variable of nonzero size
   fails the name check. The program comparison must be exact,
   except above a shape of 500, where the values agree within the tolerance
   and the gradient is judged as above. The mutations of the layout program
@@ -510,7 +518,9 @@ program per family and model.
   two-parameter binomial, the normal (identity and log), the Poisson and the
   negative binomial: patients of one intercept and of two, two empty slope
   groups, the QR form, aggregate rows alone, and hierarchical intercepts with
-  and without patients.
+  and without patients. `prior_families_net_*` are copies of three "net_"
+  fixtures of the binomial, normal, Poisson and negative binomial families
+  with the flat, log-normal and log Student t priors of `prior-families.R`.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -523,7 +533,7 @@ program per family and model.
   * for the other fixtures, every negative binomial one among them, the
     current program and the model written in R
     from its definition (`layout-reference.R`): the log density, the pointwise
-    log likelihoods, every estimand, and the gradient against Richardson
+    log likelihoods, the stored log prior by component, every estimand, and the gradient against Richardson
     central differences of the R density (within
     `1e-7 + 1e-6 * max(|x|, |y|)`). The reference forms each linear predictor
     from the index vectors and the slope map and never reads the design; it

@@ -259,7 +259,7 @@ compare_layout <- function(case, candidate = NULL) {
   d <- case$data
   cand <- skeleton(candidate %||% current(fam), d)
   ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
-          pointwise_log_lik = TRUE)
+          pointwise_log_lik = TRUE, lprior = TRUE)
   pts <- case_points(fam, case)
   for (k in seq_along(pts)) {
     u <- pts[[k]]
@@ -278,6 +278,13 @@ compare_layout <- function(case, candidate = NULL) {
       case$id, "pointwise_log_lik", k,
       near(c(terms$ipd, terms$agd),
            c(as.numeric(v$log_lik_ipd), as.numeric(v$log_lik_agd))))
+    parts <- split_point(fam, d, u)
+    lprior <- prior_parts(d, parts, coefficients_of(d, parts),
+                          own = if (fam$n_aux) fam$aux_prior(d, parts$aux))
+    ok["lprior"] <- ok["lprior"] & record(
+      case$id, "lprior", k,
+      near(c(lprior, sum(lprior)), c(as.numeric(v$lprior_parts), v$lprior))
+    )
     want <- ref_estimands(fam, d, u)
     for (name in setdiff(names(want), "delta_beta")) {
       ok["estimands"] <- ok["estimands"] & record(case$id, name, k, near(
@@ -408,7 +415,8 @@ mutate <- function(family, name, pattern, replacement, reject,
     tryCatch(compare(case, mod), error = function(e) {
       message("  ", name, " threw on ", case$id, ": ", conditionMessage(e))
       structure(c(log_prob = FALSE, gradient = FALSE, coefficients = FALSE,
-                  estimands = FALSE, pointwise_log_lik = FALSE), threw = TRUE)
+                  estimands = FALSE, pointwise_log_lik = FALSE,
+                  lprior = FALSE), threw = TRUE)
     })
   })
 }
@@ -589,6 +597,50 @@ if (do_mutations) {
                              paste0("no_covariates_", c("one_intercept_", "qr_"),
                                     first_link[[f]])))
   }
+
+  # The Student t on the log without the derivative of the log.
+  for (f in c("binomial", "normal", "poisson", "negbinomial")) {
+    mutate(f, "log_prior_without_derivative",
+           "student_t_lpdf(log(sigma) | df, location, scale) - log(sigma);",
+           "student_t_lpdf(log(sigma) | df, location, scale);",
+           include = "priors_functions.stan",
+           reject = all_fail("log_prob",
+                             paste0("prior_families_net_hier_partial_relax_qr_",
+                                    first_link[[f]])))
+  }
+
+  # Each component of the stored log prior dropped, and the innovations of the
+  # hierarchical intercepts counted in it. The components every program has
+  # are one include, so one program serves them.
+  no_part <- function(f, component, line, ids) {
+    mutate(f, paste0("lprior_no_", component), line,
+           sub("= log_prior", "= 0 * log_prior", line, fixed = TRUE),
+           include = if (!component %in% c("sigma", "dispersion")) {
+             "layout_prior_parts.stan"
+           },
+           reject = all_fail("lprior", ids))
+  }
+  hier_logit <- hier_cases[["binomial"]]
+  no_part("binomial", "mu_0", "lprior_parts[1] = log_prior_scalar(mu_0[1],",
+          hier_logit[1:2])
+  no_part("binomial", "intercept", "lprior_parts[1] += log_prior_scalar(mu[a],",
+          "three_treatments_spfa_logit")
+  no_part("binomial", "trt", "lprior_parts[k] = log_prior_vector(d_trt,",
+          hier_logit[1:2])
+  no_part("binomial", "het", "lprior_parts[k] = log_prior_sigma(tau[1],",
+          hier_logit[1:2])
+  no_part("binomial", "slope", "lprior_parts[k] += log_prior_vector(beta[s][own],",
+          c("net_partial_relax_logit", hier_logit[2L]))
+  mutate("binomial", "lprior_innovations",
+         "lprior_parts[k] = log_prior_sigma(tau[1],",
+         "lprior_parts[k] = std_normal_lpdf(z_mu) + log_prior_sigma(tau[1],",
+         include = "layout_prior_parts.stan",
+         reject = all_fail("lprior", hier_logit[1:2]))
+  no_part("normal", "sigma", "  = log_prior_sigma(sigma, prior_sigma_location,",
+          "three_treatments_spfa_identity")
+  no_part("negbinomial", "dispersion",
+          "= log_prior_sigma(inv_sqrt_phi[1], prior_aux_location, prior_aux_scale,",
+          "three_treatments_spfa_log")
 
   # ---- binary ----
   # The fused GLM with the first intercept for every patient.
@@ -943,11 +995,11 @@ if (do_mutations) {
     mutate(f, "strata_ignored",
            "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
            "for (k in 1:n_rows) out[k] = 0;",
-           include = "strata_functions.stan", reject = one("log_prob"))
+           include = "row_weight_functions.stan", reject = one("log_prob"))
     mutate(f, "strata_equal_weights",
            "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
            "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
-           include = "strata_functions.stan",
+           include = "row_weight_functions.stan",
            # The exact likelihood reads counts; its weights are in the
            # populations alone.
            reject = one(if (grepl("exact", f)) "estimands" else "log_prob"))
@@ -983,11 +1035,11 @@ if (do_mutations) {
   mutate("normal_strata", "strata_ignored",
          "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
          "for (k in 1:n_rows) out[k] = 0;",
-         include = "strata_functions.stan", reject = normal_one("log_prob"))
+         include = "row_weight_functions.stan", reject = normal_one("log_prob"))
   mutate("normal_strata", "strata_equal_weights",
          "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
          "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
-         include = "strata_functions.stan", reject = normal_one("log_prob"))
+         include = "row_weight_functions.stan", reject = normal_one("log_prob"))
   mutate("normal_strata", "strata_model_unweighted", "  if (weighted) {",
          "  if (0) {",
          reject = c(normal_one("log_prob"),

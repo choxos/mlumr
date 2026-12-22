@@ -71,6 +71,13 @@ ord_gap_prior <- function(d, gap) {
   sum(log_prior_positive(as.numeric(gap), d, "aux"))
 }
 
+# The components of the log prior, the cut points' last.
+ord_prior_parts <- function(d, u) {
+  parts <- ord_split(d, u)
+  prior_parts(d, parts, coefficients_of(d, parts),
+              own = c(cut = if (d$n_cat > 2L) ord_gap_prior(d, parts$gap)))
+}
+
 # Terms of the log density at unconstrained point u: the priors, then one
 # entry per patient and per aggregate row. With `jacobian`, the log Jacobian
 # of the positive parameters (every gap, and tau) is added to the prior.
@@ -148,6 +155,11 @@ ord_prior_slope <- function(x, location, scale, dist, df) {
   if (dist == 0L) return(-(x - location) / scale^2)
   if (dist == 1L) return(-(df + 1) * (x - location) /
                            (df * scale^2 + (x - location)^2))
+  # Priors on the log: the slope in log(x), less that of the density's 1 / x.
+  if (dist %in% 3:4) {
+    return((ord_prior_slope(log(x), location, scale, dist - 3L, df) - 1) / x)
+  }
+  if (dist == 5L) return(numeric(length(x)))
   rep(-1 / scale, length(x))
 }
 ord_grad_analytic <- function(d, u, jacobian = FALSE) {

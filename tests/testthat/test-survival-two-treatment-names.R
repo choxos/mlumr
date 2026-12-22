@@ -25,12 +25,17 @@ test_that("two-treatment survival fits store exactly the frozen variables", {
     expect_identical(now$program,
                      if (flexible) "mlumr_survival_mspline" else "mlumr_survival",
                      label = id)
-    # No additions either: the second intercept contrast of the layout
-    # programs is not stored.
-    expect_identical(now$stored_variables, frozen[[id]]$stored_variables,
-                     label = paste0(id, ": stored variables"))
-    expect_identical(now$summary_variables, frozen[[id]]$summary_variables,
-                     label = paste0(id, ": summary variables"))
+    # No additions but the log prior: the second intercept contrast of the
+    # layout programs is not stored.
+    for (what in c("stored_variables", "summary_variables")) {
+      new <- startsWith(now[[what]], "lprior")
+      expect_identical(now[[what]][!new], frozen[[id]][[what]],
+                       label = paste0(id, ": ", what))
+      parts <- length(.lprior_tags(now$program, now$fit$stan_data))
+      expect_identical(now[[what]][new], c(
+        sprintf("lprior_parts[%d]", seq_len(parts)), "lprior"
+      ), label = paste0(id, ": log prior in the ", what))
+    }
   }
 })
 

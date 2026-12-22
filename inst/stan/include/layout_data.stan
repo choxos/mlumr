@@ -22,14 +22,15 @@
   // Priors: one for every intercept and one per slope group. A slope
   // parameter shared by several groups takes its prior from the first of
   // them; the groups that share it are given the same prior for it.
-  // `_dist`: 0 = normal, 1 = student_t; `_df` is read only when dist == 1.
+  // `_dist`: 0 = normal, 1 = student_t, 5 = flat (the codes between them are
+  // for positive parameters); `_df` is read only when dist == 1.
   real prior_intercept_mean;
   real<lower=0> prior_intercept_sd;
-  int<lower=0,upper=1> prior_intercept_dist;
+  int<lower=0,upper=5> prior_intercept_dist;
   real<lower=0> prior_intercept_df;
   array[n_slope] vector[n_cov] prior_slope_mean;
   array[n_slope] vector<lower=0>[n_cov] prior_slope_sd;
-  array[n_slope] int<lower=0,upper=1> prior_slope_dist;
+  array[n_slope] int<lower=0,upper=5> prior_slope_dist;
   array[n_slope] real<lower=0> prior_slope_df;
 
   // Slope map: slope group s uses slope parameter `slope_map[s, c]` for
@@ -53,9 +54,9 @@
   array[n_mu] int<lower=1,upper=n_trt> trt_of_mu;
   real prior_trt_mean;
   real<lower=0> prior_trt_sd;
-  int<lower=0,upper=1> prior_trt_dist;
+  int<lower=0,upper=5> prior_trt_dist;
   real<lower=0> prior_trt_df;
   real prior_het_location;
   real<lower=0> prior_het_scale;
-  int<lower=0,upper=2> prior_het_dist;
+  int<lower=0,upper=4> prior_het_dist;
   real<lower=0> prior_het_df;

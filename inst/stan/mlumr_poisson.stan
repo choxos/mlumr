@@ -37,6 +37,7 @@ functions {
 #include include/binomial2_functions.stan
 #include include/binomial_moments_functions.stan
 #include include/binomial_exact_functions.stan
+#include include/row_weight_functions.stan
 #include include/strata_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
@@ -157,7 +158,7 @@ data {
   // Prior on 1 / sqrt(phi), truncated at zero by the parameter's bound.
   real prior_aux_location;
   real<lower=0> prior_aux_scale;
-  int<lower=0,upper=2> prior_aux_dist;
+  int<lower=0,upper=4> prior_aux_dist;
   real<lower=0> prior_aux_df;
 
   // Row-specific integration points approximate each AgD covariate distribution.
@@ -434,4 +435,12 @@ generated quantities {
         log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
     }
   }
+
+  vector[n_layout_prior + overdispersed] lprior_parts;
+#include include/layout_prior_parts.stan
+  if (overdispersed)
+    lprior_parts[n_layout_prior + 1]
+      = log_prior_sigma(inv_sqrt_phi[1], prior_aux_location, prior_aux_scale,
+                        prior_aux_dist, prior_aux_df);
+  real lprior = sum(lprior_parts);
 }

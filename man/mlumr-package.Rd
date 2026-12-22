@@ -48,6 +48,9 @@ choices.
 The prior constructors \code{\link[=prior_normal]{prior_normal()}}, \code{\link[=prior_student_t]{prior_student_t()}},
 \code{\link[=prior_cauchy]{prior_cauchy()}}, and \code{\link[=prior_exponential]{prior_exponential()}} all plug into \code{\link[=mlumr]{mlumr()}} via
 \code{prior_intercept}, \code{prior_beta}, and (normal family only) \code{prior_sigma}.
+\code{\link[=prior_lognormal]{prior_lognormal()}} and \code{\link[=prior_log_student_t]{prior_log_student_t()}} are for the positive
+parameters, and \code{\link[=prior_flat]{prior_flat()}} for intercepts, treatment differences and
+coefficients that the data determine on their own.
 \code{prior_aux} is the prior of the parametric survival shape or scale
 parameter(s) (Weibull/Gompertz shape, log-normal sdlog, generalized gamma
 shapes; see \code{\link[=default_prior_aux]{default_prior_aux()}}), of the negative binomial dispersion
@@ -55,7 +58,8 @@ shapes; see \code{\link[=default_prior_aux]{default_prior_aux()}}), of the negat
 \code{prior_smooth} is that of the M-spline / piecewise-exponential baseline
 smoothing standard deviation (\code{\link[=default_prior_smooth]{default_prior_smooth()}}), and \code{prior_aux_reg}
 and \code{prior_aux_reg_smooth} those of a shape regression. Hierarchical
-intercepts add \code{prior_trt} and \code{prior_het}, which has no default. The package defaults are generic starting values;
+intercepts add \code{prior_trt} and \code{prior_het}, which has no default.
+The package defaults are generic starting values;
 calibrate them using prior predictive checks and subject-matter knowledge.
 }
 

@@ -148,8 +148,9 @@ prior_cauchy <- function(mean = 0, sd = 2.5, autoscale = FALSE) {
 
 #' Specify an exponential prior
 #'
-#' Exponential prior on a positive scalar. Currently supported for
-#' [`prior_sigma`][mlumr] (normal-family residual SD) only; rejected for
+#' Exponential prior on a positive scalar: the residual SD (`prior_sigma`),
+#' shapes, dispersion and gaps (`prior_aux`, `prior_aux2`), smoothing SDs and
+#' the between-study SD (`prior_het`) of [mlumr()]. Rejected for
 #' unconstrained intercepts and regression coefficients.
 #' `prior_exponential(rate = 1)` has mean 1 and is a reasonable
 #' weakly-informative choice when the outcome is standardized.
@@ -169,6 +170,124 @@ prior_exponential <- function(rate = 1) {
     rate = rate,
     mean = 0,
     sd = 1 / rate,
+    df = NA_real_,
+    autoscale = FALSE
+  )
+}
+
+#' Specify a prior on the log of a positive parameter
+#'
+#' `prior_lognormal()` is a log-normal prior: a normal on the log of the
+#' parameter. `prior_log_student_t()` puts a Student t on the log, whose
+#' heavier tails allow for values far from `exp(meanlog)`. Both are for the
+#' positive parameters: `prior_sigma`, `prior_aux`, `prior_aux2`,
+#' `prior_smooth`, `prior_aux_reg_smooth` and `prior_het` in [mlumr()].
+#' Unlike a half-normal they have no density at zero, so they state that the
+#' parameter is away from zero and roughly where. A log-normal is the usual
+#' form of an empirical prior for a between-study SD, for example
+#' `prior_het = prior_lognormal(meanlog, sdlog)` with values published for
+#' the outcome type.
+#'
+#' Both are refused for the intercepts, treatment differences and regression
+#' coefficients, which can be negative. No argument has a default, since a
+#' location on the log scale has no neutral value. The prior is used as
+#' given, never rescaled by the outcome SD: for `family = "normal"` state
+#' `meanlog` for `sigma` in outcome units.
+#'
+#' A Student t on the log has no finite moments on the parameter's own
+#' scale, however large `df` is, so a few draws can be extremely large where
+#' the data say little.
+#'
+#' @param meanlog Location of the log of the parameter.
+#' @param sdlog Scale of the log of the parameter (positive).
+#' @param df Degrees of freedom of the Student t (positive).
+#'
+#' @return A list with components `distribution` (`"lognormal"` or
+#'   `"log_student_t"`), `mean` and `sd` (`meanlog` and `sdlog`), `df` and
+#'   `autoscale` (always `FALSE`).
+#' @seealso [prior_exponential()], [prior_normal()] and [prior_student_t()]
+#'   for the other priors of a positive parameter.
+#' @export
+#' @examples
+#' # Median 0.2, with 95% of the prior between 0.05 and 0.75
+#' prior_lognormal(meanlog = log(0.2), sdlog = 0.68)
+#' prior_log_student_t(df = 5, meanlog = log(0.2), sdlog = 0.6)
+prior_lognormal <- function(meanlog, sdlog) {
+  .validate_prior_number(meanlog, "meanlog")
+  .validate_prior_number(sdlog, "sdlog", positive = TRUE)
+  list(
+    distribution = "lognormal",
+    mean = meanlog,
+    sd = sdlog,
+    df = NA_real_,
+    autoscale = FALSE
+  )
+}
+
+#' @rdname prior_lognormal
+#' @export
+prior_log_student_t <- function(df, meanlog, sdlog) {
+  .validate_prior_number(df, "df", positive = TRUE)
+  .validate_prior_number(meanlog, "meanlog")
+  .validate_prior_number(sdlog, "sdlog", positive = TRUE)
+  list(
+    distribution = "log_student_t",
+    mean = meanlog,
+    sd = sdlog,
+    df = df,
+    autoscale = FALSE
+  )
+}
+
+#' Specify a flat prior
+#'
+#' An improper uniform prior, which adds nothing to the log density. It is
+#' for the parameters that locate the outcome: `prior_intercept`,
+#' `prior_beta` and `prior_trt` in [mlumr()].
+#'
+#' @section When a flat prior is refused:
+#' With a flat prior the posterior is a distribution only if the data alone
+#' bound the parameter. [mlumr()] refuses the prior before sampling, and says
+#' why, unless the data show that they do:
+#' \itemize{
+#'   \item Scales and shapes, the comparator coefficients of a relaxed
+#'     two-treatment model (`prior_beta_comparator`) and the shape regression
+#'     coefficients never take one. Between-study SDs, smoothing SDs and
+#'     shapes can have an improper posterior under it, and what bounds the
+#'     comparator coefficients is a few aggregate rows.
+#'   \item Every intercept with a flat prior needs its own evidence: events
+#'     and non-events for a binary outcome (patients in the lowest category
+#'     and above it for an ordered one), an event for a count, and an event
+#'     observed from time zero for survival. Under hierarchical intercepts
+#'     that holds for `mu_0` and each treatment difference with a flat prior.
+#'   \item Flat coefficients need patient-level data that determine every one
+#'     of them: for a binary or ordered outcome covariates that do not
+#'     separate the patients with and without the event (checked with the
+#'     \pkg{detectseparation} package, which must be installed); for counts
+#'     and survival enough patients with events, whose covariates are not
+#'     collinear. For a normal outcome with the identity link the aggregate
+#'     rows count as well.
+#'   \item A flat intercept for a binary or ordered outcome needs a
+#'     coefficient prior with light enough tails, and for a survival outcome
+#'     with a shape a shape prior whose moments are finite: normal,
+#'     exponential or log-normal.
+#'   \item A normal outcome with the log link never takes one: its likelihood
+#'     does not vanish as the mean goes to zero.
+#' }
+#' The conditions are sufficient ones, so data can be refused for which the
+#' posterior would be proper. A wide proper prior, such as
+#' `prior_normal(0, 10)`, is then the alternative.
+#'
+#' @return A list with `distribution = "flat"` and the placeholders `mean`,
+#'   `sd`, `df` and `autoscale`.
+#' @export
+#' @examples
+#' prior_flat()
+prior_flat <- function() {
+  list(
+    distribution = "flat",
+    mean = 0,
+    sd = Inf,
     df = NA_real_,
     autoscale = FALSE
   )
@@ -299,12 +418,13 @@ validate_prior <- function(prior, param_name = "parameter") {
   }
   valid_distribution <- is.character(prior$distribution) &&
     length(prior$distribution) == 1L &&
-    prior$distribution %in% c("normal", "student_t", "exponential")
+    prior$distribution %in% names(.prior_dist_codes)
   if (!valid_distribution) {
     msg <- paste0(
       "Unsupported prior distribution '%s' for %s. ",
       "Use prior_normal(), prior_student_t(), prior_cauchy(), ",
-      "or prior_exponential()."
+      "prior_exponential(), prior_lognormal(), prior_log_student_t(), ",
+      "or prior_flat()."
     )
     stop(sprintf(
       msg,
@@ -317,14 +437,69 @@ validate_prior <- function(prior, param_name = "parameter") {
                            param_name = param_name)
     return(invisible(TRUE))
   }
+  if (prior$distribution == "flat") return(invisible(TRUE))
   .validate_prior_number(prior$mean, "mean", param_name = param_name)
   .validate_prior_number(prior$sd, "sd", positive = TRUE,
                          param_name = param_name)
-  if (prior$distribution == "student_t") {
+  if (prior$distribution %in% c("student_t", "log_student_t")) {
     .validate_prior_number(prior$df, "df", positive = TRUE,
                            param_name = param_name)
   }
   invisible(TRUE)
+}
+
+# The codes of the Stan programs (include/priors_functions.stan).
+.prior_dist_codes <- c(normal = 0L, student_t = 1L, exponential = 2L,
+                       lognormal = 3L, log_student_t = 4L, flat = 5L)
+
+#' Refuse a prior of a positive parameter for one that can be negative
+#'
+#' @param prior A validated prior.
+#' @param arg The argument it was passed as.
+#' @param what What it is a prior of, with the reason it is unbounded.
+#' @param flat Whether the parameter takes [prior_flat()].
+#' @noRd
+.refuse_positive_prior <- function(prior, arg, what, flat = TRUE) {
+  dist <- prior$distribution
+  if (dist %in% c("exponential", "lognormal", "log_student_t")) {
+    label <- c(exponential = "exponential", lognormal = "log-normal",
+               log_student_t = "log Student t")[[dist]]
+    stop(arg, " does not support ", label, " priors (", what, "). ",
+         "Use prior_normal(), prior_student_t(), or prior_cauchy().",
+         call. = FALSE)
+  }
+  if (!flat && dist == "flat") .refuse_flat_prior(prior, arg)
+  invisible(prior)
+}
+
+#' Refuse a flat prior where the data cannot show a proper posterior
+#' @noRd
+.refuse_flat_prior <- function(prior, arg) {
+  if (is_single_prior(prior)) prior <- list(prior)
+  flat <- vapply(prior, function(p) identical(p[["distribution"]], "flat"),
+                 logical(1))
+  if (!any(flat)) return(invisible(prior))
+  stop("`", arg, "` cannot be prior_flat(). ",
+       if (arg == "prior_beta_comparator") {
+         paste0("The comparator coefficients are informed by the aggregate ",
+                "rows alone, which cannot be shown to give them a proper ",
+                "posterior; give them a proper prior.")
+       } else if (arg == "prior_aux_reg") {
+         paste0("The shape regression coefficients cannot be shown to have a ",
+                "proper posterior under it; use prior_normal() or ",
+                "prior_student_t().")
+       } else {
+         paste0("A flat prior on a scale or shape can give an improper ",
+                "posterior; use prior_normal(), prior_student_t(), ",
+                "prior_exponential() or prior_lognormal().")
+       }, call. = FALSE)
+}
+
+#' Validate the prior of a positive parameter
+#' @noRd
+.validate_positive_prior <- function(prior, arg) {
+  validate_prior(prior, arg)
+  .refuse_flat_prior(prior, arg)
 }
 
 .validate_prior_number <- function(x, field, positive = FALSE,
@@ -618,22 +793,24 @@ is_single_prior <- function(x) {
 #' Translate a scalar prior spec to the Stan data fields
 #'
 #' Stan scalar-prior fields: `prior_*_mean`, `prior_*_sd`,
-#' `prior_*_dist` (0 = normal, 1 = student_t, 2 = exponential for sigma
-#' only), `prior_*_df` (used only when dist == 1; positive placeholder
-#' otherwise).
+#' `prior_*_dist` (`.prior_dist_codes`), `prior_*_df` (read only for the two
+#' Student t families; positive placeholder otherwise). A flat prior sends
+#' placeholders the programs do not read.
 #'
 #' @param prior A prior list.
 #' @return A list with `mean`, `sd`, `dist`, `df`.
 #' @noRd
 stan_prior_fields <- function(prior) {
   validate_prior(prior)
-  dist_code <- switch(prior$distribution,
-    normal      = 0L,
-    student_t   = 1L,
-    exponential = 2L,
-    stop("Unsupported distribution: ", prior$distribution)
-  )
-  df_value <- if (prior$distribution == "student_t") prior$df else 3
+  dist_code <- .prior_dist_codes[[prior$distribution]]
+  if (prior$distribution == "flat") {
+    return(list(mean = 0, sd = 1, dist = dist_code, df = 3))
+  }
+  df_value <- if (prior$distribution %in% c("student_t", "log_student_t")) {
+    prior$df
+  } else {
+    3
+  }
   # For exponential, Stan interprets `scale` as 1 / rate (see priors_functions.stan).
   location <- if (prior$distribution == "exponential") 0 else prior$mean
   scale    <- if (prior$distribution == "exponential") 1 / prior$rate else prior$sd
@@ -710,9 +887,18 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
          "(mixed normal / student_t is not supported by the Stan dispatch).",
          call. = FALSE)
   }
-  if (dists[[1L]] == "exponential") {
-    stop("Exponential priors are not supported for regression coefficients.",
+  if (!dists[[1L]] %in% c("normal", "student_t", "flat")) {
+    stop(c(exponential = "Exponential", lognormal = "Log-normal",
+           log_student_t = "Log Student t")[[dists[[1L]]]],
+         " priors are not supported for regression coefficients.",
          call. = FALSE)
+  }
+  if (dists[[1L]] == "flat") {
+    # Placeholders, which the programs do not read.
+    return(list(mean = rep(0, n_cov), sd = rep(1, n_cov),
+                dist = .prior_dist_codes[["flat"]], df = 3,
+                autoscale = rep(FALSE, n_cov),
+                autoscale_mode = rep("none", n_cov), sd_y = rep(1, n_cov)))
   }
   dfs <- vapply(prior_list, function(p) if (p$distribution == "student_t") p$df else NA_real_,
                 numeric(1))
@@ -766,7 +952,7 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
     sds <- ifelse(autos, sds / sd_x_safe, sds)
   }
 
-  dist_code <- switch(dists[[1L]], normal = 0L, student_t = 1L)
+  dist_code <- .prior_dist_codes[[dists[[1L]]]]
   df_value <- if (dists[[1L]] == "student_t") dfs[[1L]] else 3
 
   list(
@@ -800,17 +986,17 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
          "between studies rests on it. Give a half-normal, half Student t, ",
          "half Cauchy or exponential prior on the linear predictor scale, ",
          "for example prior_het = prior_normal(0, 0.5), and refit with ",
-         "others to see how far the results move.", call. = FALSE)
+         "others to see how far the results move. A log-normal prior ",
+         "(prior_lognormal()) suits a published one.", call. = FALSE)
   }
   prior_trt <- prior_trt %||% default_prior_trt()
   validate_prior(prior_trt, "trt")
-  if (prior_trt$distribution == "exponential") {
-    stop("prior_trt does not support exponential priors (the treatment ",
-         "differences are unconstrained on the link scale). Use ",
-         "prior_normal(), prior_student_t(), or prior_cauchy().",
-         call. = FALSE)
-  }
+  .refuse_positive_prior(
+    prior_trt, "prior_trt",
+    "the treatment differences are unconstrained on the link scale"
+  )
   validate_prior(prior_het, "het")
+  .refuse_flat_prior(prior_het, "prior_het")
   if (.autoscale_mode(prior_trt) != "none" ||
         .autoscale_mode(prior_het) != "none") {
     warning("`autoscale` on prior_trt or prior_het is ignored; ",
@@ -844,8 +1030,9 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
   }
   trt <- stan_prior_fields(prior_trt)
   het <- stan_prior_fields(prior_het)
-  if (trt$dist > 1L) {
-    stop("`prior_trt` must be a normal or Student t prior.", call. = FALSE)
+  if (!trt$dist %in% .prior_dist_codes[c("normal", "student_t", "flat")]) {
+    stop("`prior_trt` must be a normal, Student t or flat prior.",
+         call. = FALSE)
   }
   list(prior_trt_mean = trt$mean, prior_trt_sd = trt$sd,
        prior_trt_dist = trt$dist, prior_trt_df = trt$df,

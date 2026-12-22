@@ -125,8 +125,11 @@ reference:
   - prior_student_t
   - prior_cauchy
   - prior_exponential
+  - prior_lognormal
+  - prior_flat
   - prior_summary
   - prior_sensitivity
+  - mlumr-priorsense
   - default_prior_intercept
   - default_prior_beta
   - default_prior_trt

@@ -96,6 +96,8 @@
 #' scale of a half normal, half Student t or half Cauchy `prior_het` is its
 #' `sd`, and that of an exponential `prior_het` its mean `1 / rate`, so
 #' `prior_exponential(rate)` at scale `s` becomes `prior_exponential(1 / s)`;
+#' that of a [prior_lognormal()] or [prior_log_student_t()] is its `sdlog`,
+#' with `meanlog` kept. A [prior_flat()] has no scale and is not swept;
 #' `prior_het` is on the linear predictor scale and is used as given. A prior
 #' on a positive parameter such as `tau` is truncated at zero, so with a
 #' location other than zero its `sd` is not the SD of the prior used. Each
@@ -139,7 +141,8 @@
 #'   Side effect: prints a summary table at the end when `verbose = TRUE`,
 #'   which is the default; `verbose = FALSE` returns the same data frame and
 #'   prints nothing.
-#' @seealso [prior_summary()] for a one-shot description of the priors on
+#' @seealso [power-scaling with priorsense][mlumr-priorsense], which needs no
+#'   refit and covers every prior of the model; [prior_summary()] for a one-shot description of the priors on
 #'   a fit; [marginal_effects()] for the posterior summary quantities this
 #'   sweep tracks.
 #' @export
@@ -241,6 +244,8 @@ prior_sensitivity <- function(fit,
   }
   # The comparator prior is swept from the fit's own comparator prior.
   base_beta_cmp <- fit$priors$beta_comparator %||% base_beta
+  .refuse_flat_sweep(if (sweep_beta) base_beta, "prior_beta")
+  .refuse_flat_sweep(if (!is.null(hier$trt)) fit$priors$trt, "prior_trt")
 
   # `...` reaches each refit, so it may carry sampler controls only.
   replay <- .prior_sensitivity_args(fit, base_beta, verbose,
@@ -405,10 +410,24 @@ prior_sensitivity <- function(fit,
   })
 }
 
+#' Refuse to sweep the scale of a flat prior, which has none
+#' @noRd
+.refuse_flat_sweep <- function(prior, arg) {
+  if (is.null(prior)) return(invisible(TRUE))
+  if (is_single_prior(prior)) prior <- list(prior)
+  if (identical(prior[[1L]][["distribution"]], "flat")) {
+    stop("The fit's `", arg, "` is prior_flat(), which has no scale to vary. ",
+         "Set `", arg, "_scales = NULL` to sweep other priors only, or refit ",
+         "with a proper prior and compare.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' Rescale a prior of the between-study SD, preserving its family
 #'
 #' The scale of a half normal, half Student t or half Cauchy prior is its
-#' `sd`; that of an exponential prior is its mean, `1 / rate`. The prior is
+#' `sd`; that of an exponential prior is its mean, `1 / rate`; that of a
+#' log-normal or log Student t prior its `sdlog`. The prior is
 #' used as given, never in outcome units.
 #' @noRd
 .rescale_prior_het <- function(prior, new_scale) {

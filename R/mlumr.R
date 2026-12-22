@@ -108,7 +108,8 @@
 #'   Two categories have no gaps and keep the binary default, so the default
 #'   jumps from `normal(0, 10)` at two categories to this prior at three. A
 #'   prior given is used as given, even one equal to
-#'   [default_prior_intercept()]. See [prior_normal()].
+#'   [default_prior_intercept()]. See [prior_normal()]. [prior_flat()] is
+#'   accepted when the data show that the posterior is proper.
 #' @param prior_beta Prior for regression coefficients. A single prior
 #'   broadcast to all covariates, or a `list` of priors of length `n_cov`
 #'   sharing one family (and, for Student-t, one df). An unnamed list is
@@ -129,10 +130,13 @@
 #'   `model = "relaxed"` on `beta_index`, with `beta_comparator` taking
 #'   `prior_beta_comparator`. For data with more than two treatments or
 #'   studies it is the prior of the slopes of every slope group.
+#'   [prior_flat()], for every covariate at once, is accepted when the
+#'   patient-level data show that the posterior is proper; a two-treatment
+#'   relaxed model then needs a proper `prior_beta_comparator`.
 #' @param prior_beta_comparator Relaxed model only: prior for the
 #'   comparator-arm coefficients `beta_comparator`, with the same
 #'   specification rules as `prior_beta`, names included, and any supported
-#'   family. `NULL`
+#'   family other than [prior_flat()]. `NULL`
 #'   (the default) reuses `prior_beta`. `beta_comparator` is informed only by
 #'   the aggregate likelihood, so a tighter prior here regularizes the
 #'   index-population estimand; see [check_identification()] and
@@ -141,8 +145,9 @@
 #' @param prior_sigma Prior for residual SD (normal family only). Default
 #'   from [default_prior_sigma()], a half-normal (through the Stan
 #'   `<lower=0>` constraint) with scale `2.5 * sd(y)`, the residual SD being
-#'   in outcome units under either link. [prior_exponential()] is also
-#'   supported for sigma.
+#'   in outcome units under either link. [prior_exponential()],
+#'   [prior_lognormal()] and [prior_log_student_t()] are also supported for
+#'   sigma.
 #' @param distribution For `family = "survival"` only: the survival
 #'   distribution. Proportional hazards: `"exponential"`, `"weibull"`
 #'   (default), `"gompertz"` (positive shape, so an increasing hazard).
@@ -154,8 +159,8 @@
 #'   families.
 #' @param prior_aux The prior of the family's auxiliary parameters, which
 #'   differ by family. Each form is a half-normal, half Student t or half
-#'   Cauchy prior (through the parameter's `<lower=0>` constraint) or
-#'   [prior_exponential()].
+#'   Cauchy prior (through the parameter's `<lower=0>` constraint),
+#'   [prior_exponential()], [prior_lognormal()] or [prior_log_student_t()].
 #'   * `family = "survival"`, parametric distributions: the shape or scale
 #'     parameter(s). Default [default_prior_aux()]. The Gompertz shape has
 #'     units of 1 / time, so set this explicitly for a Gompertz baseline and
@@ -399,8 +404,9 @@
 #'   intercept prior.
 #' @param prior_het For `intercepts = "hierarchical"`: the prior of the
 #'   between-study SD `tau` on the linear predictor scale, a half-normal,
-#'   half Student t or half Cauchy prior (through its `<lower=0>` constraint)
-#'   or [prior_exponential()]. Required there, with no default: with each
+#'   half Student t or half Cauchy prior (through its `<lower=0>` constraint),
+#'   [prior_exponential()], [prior_lognormal()] or [prior_log_student_t()].
+#'   Required there, with no default: with each
 #'   study on one treatment, what separates the treatment differences from
 #'   the variation between studies is this prior, and the paper warns that
 #'   inference can be highly sensitive to it. Refit with others to see how
@@ -1041,22 +1047,18 @@ mlumr <- function(data,
   .note_subgroup_tables(data, verbose)
 
   validate_prior(prior_intercept, "intercept")
-  if (prior_intercept$distribution == "exponential") {
-    stop("prior_intercept does not support exponential priors ",
-         "(treatment intercepts are unconstrained on the link scale). ",
-         "Use prior_normal(), prior_student_t(), or prior_cauchy().",
-         call. = FALSE)
-  }
+  .refuse_positive_prior(
+    prior_intercept, "prior_intercept",
+    "treatment intercepts are unconstrained on the link scale"
+  )
   # prior_beta may be a single prior or a list of per-coefficient priors;
   # per-coefficient validation happens inside stan_prior_fields_beta().
   if (is_single_prior(prior_beta)) {
     validate_prior(prior_beta, "beta")
-    if (prior_beta$distribution == "exponential") {
-      stop("prior_beta does not support exponential priors ",
-           "(coefficients are unconstrained on the link scale). ",
-           "Use prior_normal(), prior_student_t(), or prior_cauchy().",
-           call. = FALSE)
-    }
+    .refuse_positive_prior(
+      prior_beta, "prior_beta",
+      "coefficients are unconstrained on the link scale"
+    )
   } else if (!is.list(prior_beta)) {
     stop("`prior_beta` must be a prior list or a list of priors.", call. = FALSE)
   }
@@ -1085,16 +1087,20 @@ mlumr <- function(data,
       prior_beta_comparator <- NULL
     } else if (is_single_prior(prior_beta_comparator)) {
       validate_prior(prior_beta_comparator, "beta_comparator")
-      if (prior_beta_comparator$distribution == "exponential") {
-        stop("prior_beta_comparator does not support exponential priors ",
-             "(coefficients are unconstrained on the link scale). ",
-             "Use prior_normal(), prior_student_t(), or prior_cauchy().",
-             call. = FALSE)
-      }
+      .refuse_positive_prior(
+        prior_beta_comparator, "prior_beta_comparator",
+        "coefficients are unconstrained on the link scale", flat = FALSE
+      )
     } else if (!is.list(prior_beta_comparator)) {
       stop("`prior_beta_comparator` must be a prior list or a list of priors.",
            call. = FALSE)
     }
+  }
+  if (model == "relaxed" && !network) {
+    # The comparator coefficients take `prior_beta` when they have no prior of
+    # their own, and never a flat one.
+    .refuse_flat_prior(prior_beta_comparator %||% prior_beta,
+                       "prior_beta_comparator")
   }
   # Names identify covariates. The fit stores, and a refit replays, the lists
   # in model order.
@@ -1139,9 +1145,9 @@ mlumr <- function(data,
     }
     prior_aux2 <- prior_aux2 %||% prior_aux
     prior_smooth <- prior_smooth %||% default_prior_smooth()
-    validate_prior(prior_aux, "prior_aux")
-    validate_prior(prior_aux2, "prior_aux2")
-    validate_prior(prior_smooth, "prior_smooth")
+    .validate_positive_prior(prior_aux, "prior_aux")
+    .validate_positive_prior(prior_aux2, "prior_aux2")
+    .validate_positive_prior(prior_smooth, "prior_smooth")
     .validate_survival_controls(pred_times, rmst_horizon, mspline_degree,
                                 n_knots, n_rmst_grid,
                                 distribution = distribution,
@@ -1228,7 +1234,7 @@ mlumr <- function(data,
     if (family == "negbinomial") {
       # The one auxiliary parameter is the dispersion, 1 / sqrt(phi).
       prior_aux <- prior_aux %||% default_prior_dispersion()
-      validate_prior(prior_aux, "prior_aux")
+      .validate_positive_prior(prior_aux, "prior_aux")
       if (!is.null(prior_aux2) || !is.null(prior_smooth)) {
         warning("`prior_aux2` / `prior_smooth` are ignored for family = ",
                 "'negbinomial', whose one auxiliary parameter, the ",
@@ -1254,6 +1260,7 @@ mlumr <- function(data,
 
   if (family == "normal") {
     validate_prior(prior_sigma, "sigma")
+    .refuse_flat_prior(prior_sigma, "prior_sigma")
     if (.autoscale_mode(prior_sigma) != "none") {
       warning("`autoscale` on prior_sigma is ignored; ",
               "autoscaling is only applied to prior_beta and ",
@@ -1412,6 +1419,8 @@ mlumr <- function(data,
                                            stan_data$X_int)$ipd
     )
   }
+
+  .check_flat_priors(stan_data, likelihoods, link_info$link)
 
   # Select Stan model. family_config gives the default prefix; the survival
   # family overrides it for the flexible-baseline distributions.

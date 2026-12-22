@@ -16,7 +16,8 @@
 # layout program's variable under the frozen program's name, and the sampler
 # diagnostics (log density, step size, leapfrog steps, divergences, tree
 # depth, energy). The layout program's second `delta_conditional`, the first
-# again, is the one variable with no frozen counterpart. Writes
+# again, and its log prior (`lprior`, `lprior_parts`) are the variables with
+# no frozen counterpart. Writes
 # OUTPUT_DIR/draw-identity.csv; any difference fails the run.
 #
 # The layout program is compiled with the frozen survival_functions.stan in
@@ -108,10 +109,13 @@ model <- function(file, include_dir, dir) {
 }
 
 # The frozen program's name of each flat variable of a layout program for
-# two-treatment data; NA for the duplicate `delta_conditional[2]`.
+# two-treatment data; NA for the duplicate `delta_conditional[2]` and for the
+# stored log prior, `lprior` and `lprior_parts`, which the frozen programs do
+# not report.
 arm <- c("index", "comparator")
 frozen_name <- function(x, relaxed) {
   idx <- function(m) as.integer(m[-1L])
+  if (grepl("^lprior", x)) return(NA_character_)
   rules <- list(
     list("^mu\\[([12])\\]$", function(m) paste0("mu_", arm[idx(m)])),
     list("^beta\\[([12]),([0-9]+)\\]$", function(m) {
@@ -199,7 +203,9 @@ for (case in cases) {
   new_draws <- new$draws[, !is.na(renamed), drop = FALSE]
   names(new_draws) <- renamed[!is.na(renamed)]
   same_names <- setequal(names(old$draws), names(new_draws)) &&
-    identical(dropped, "delta_conditional[2]")
+    identical(grep("^lprior", dropped, value = TRUE, invert = TRUE),
+              "delta_conditional[2]") &&
+    "lprior" %in% dropped
   differ <- if (same_names) {
     names(old$draws)[!vapply(names(old$draws), function(v) {
       identical(old$draws[[v]], new_draws[[v]])

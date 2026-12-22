@@ -269,7 +269,7 @@ test_that("hierarchical priors are required with hierarchical intercepts only", 
   ))
   expect_error(mlumr:::.hierarchical_prior_fields(lay, prior_exponential(1),
                                                   prior_normal(0, 1)),
-               "normal or Student t")
+               "normal, Student t or flat prior")
   # Without hierarchical intercepts the fields are placeholders.
   plain <- mlumr:::.build_layout(.net_data(), model = "spfa")
   expect_identical(mlumr:::.hierarchical_prior_fields(plain)$prior_het_dist, 0L)

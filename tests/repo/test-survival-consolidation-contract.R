@@ -14,7 +14,8 @@
 #   (comments and whitespace aside), except those the incomplete gamma
 #   functions for shapes above 500 changed, which are named below and must
 #   differ. New functions are allowed. The other frozen includes that
-#   production still has are the frozen files, line for line.
+#   production still has are the frozen files, line for line, except the
+#   prior densities and codes, which have since gained families.
 # * mlumr_survival.stan and mlumr_survival_mspline.stan read the layout
 #   through the shared includes and declare none of their fields themselves.
 #
@@ -31,6 +32,10 @@
                "mlumr_survival_mspline_spfa", "mlumr_survival_mspline_relaxed")
 # Read by the frozen programs alone; it left inst/stan with them.
 .retired_includes <- "priors_hyperparameters.stan"
+# Their production copies have more prior families, so they are not compared;
+# the parity gates hold the densities to R's.
+.extended_includes <- c("priors_functions.stan",
+                        "survival_aux_hyperparameters.stan")
 # Compared function by function; the other frozen includes line by line.
 .function_includes <- c("survival_functions.stan",
                         "survival_mspline_functions.stan")
@@ -133,7 +138,8 @@ test_that("the frozen survival programs are not package programs", {
 test_that("the other frozen includes are the production files", {
   includes <- list.files(file.path(.frozen, "include"), pattern = "[.]stan$")
   expect_length(includes, 5L)
-  for (inc in setdiff(includes, c(.function_includes, .retired_includes))) {
+  for (inc in setdiff(includes, c(.function_includes, .retired_includes,
+                                  .extended_includes))) {
     expect_identical(readLines(file.path(.production, "include", inc)),
                      readLines(file.path(.frozen, "include", inc)), info = inc)
   }

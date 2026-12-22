@@ -4,6 +4,8 @@
   // and the GLM takes it as a scalar (0 otherwise).
   int ipd_slope = n_ipd > 0 ? slope_of_mu[mu_ipd[1]] : 0;
   int ipd_mu = n_ipd > 0 ? mu_ipd[1] : 0;
+  // The prior components every program has (layout_prior_parts.stan).
+  int n_layout_prior = 1 + (hierarchical ? 1 + (n_trt > 1) : 0) + (n_cov > 0);
   // Position of each group's slope for each covariate in the coefficient
   // vector, and the covariates whose parameter each group is the first to
   // use (it carries that parameter's prior).

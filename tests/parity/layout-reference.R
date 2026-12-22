@@ -33,7 +33,9 @@ log_mean_exp <- function(x, w = rep(1, length(x))) {
 }
 weighted_mean <- function(x, w = rep(1, length(x))) sum(w * x) / sum(w)
 log_prior <- function(x, location, scale, dist, df) {
-  if (dist == 0L) {
+  if (dist == 5L) {
+    0
+  } else if (dist == 0L) {
     sum(stats::dnorm(x, location, scale, log = TRUE))
   } else {
     sum(stats::dt((x - location) / scale, df, log = TRUE) - log(scale))
@@ -48,7 +50,10 @@ log_prior_positive <- function(x, d, field) {
          stats::dnorm(x, get("location"), get("scale"), log = TRUE),
          stats::dt((x - get("location")) / get("scale"), get("df"),
                    log = TRUE) - log(get("scale")),
-         stats::dexp(x, 1 / get("scale"), log = TRUE))
+         stats::dexp(x, 1 / get("scale"), log = TRUE),
+         stats::dlnorm(x, get("location"), get("scale"), log = TRUE),
+         stats::dt((log(x) - get("location")) / get("scale"), get("df"),
+                   log = TRUE) - log(get("scale")) - log(x))
 }
 slice <- function(a, i) {
   d <- dim(a)
@@ -131,6 +136,26 @@ log_prior_slopes <- function(d, co) {
                                prior[4L])
   }
   total
+}
+# The log prior density by component, as the programs report it
+# (`lprior_parts`): the components every program has, then `own`, the
+# program's. The standard normal innovations are in none of them.
+prior_parts <- function(d, parts, co, own = numeric(0)) {
+  center <- function(x) {
+    log_prior(x, d$prior_intercept_mean, d$prior_intercept_sd,
+              d$prior_intercept_dist, d$prior_intercept_df)
+  }
+  shared <- if (hierarchical(d)) {
+    c(intercept = center(parts$mu_0),
+      trt = if (d$n_trt > 1L) {
+        log_prior(parts$d_trt, d$prior_trt_mean, d$prior_trt_sd,
+                  d$prior_trt_dist, d$prior_trt_df)
+      },
+      het = log_prior_positive(parts$tau, d, "het"))
+  } else {
+    c(intercept = center(co$mu))
+  }
+  c(shared, slope = if (d$n_cov > 0L) log_prior_slopes(d, co), own)
 }
 # Linear predictor of covariate rows X under intercept a.
 eta_under <- function(d, co, a, X) {

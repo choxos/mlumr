@@ -36,12 +36,7 @@
 functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
-#include include/binary_functions.stan
-#include include/binomial2_functions.stan
-#include include/binomial_moments_functions.stan
-#include include/binomial_exact_functions.stan
-#include include/strata_functions.stan
-#include include/count_functions.stan
+#include include/row_weight_functions.stan
 #include include/layout_functions.stan
 #include include/ordered_functions.stan
 }
@@ -85,11 +80,12 @@ data {
   // Prior of the gaps of each set: the anchored conditional Dirichlet (1),
   // or independent priors on the gaps (0) of the family `prior_aux_dist`
   // (0 = half-normal, 1 = half Student t, 2 = exponential with rate
-  // 1 / scale), which are read only then.
+  // 1 / scale, 3 = lognormal, 4 = Student t on the log), which are read only
+  // then.
   int<lower=0,upper=1> prior_gap_dirichlet;
   real prior_aux_location;
   real<lower=0> prior_aux_scale;
-  int<lower=0,upper=2> prior_aux_dist;
+  int<lower=0,upper=4> prior_aux_dist;
   real<lower=0> prior_aux_df;
 
 #include include/estimand_data.stan
@@ -293,4 +289,22 @@ generated quantities {
     log_lik_agd[k] = ordered_row_lpmf(r_agd[k] | reported[k], eta_int,
                                       log_w_int[k], cut[t], cut_gap[t], link);
   }
+
+  vector[n_layout_prior + (n_cat > 2)] lprior_parts;
+#include include/layout_prior_parts.stan
+  if (n_cat > 2) {
+    int k = n_layout_prior + 1;
+    lprior_parts[k] = 0;
+    for (t in 1:n_set) {
+      if (prior_gap_dirichlet) {
+        lprior_parts[k] += ordered_dirichlet_gap_lpdf(cut_gap[t] | link);
+      } else {
+        for (g in 1:(n_cat - 2))
+          lprior_parts[k] += log_prior_sigma(cut_gap[t][g], prior_aux_location,
+                                             prior_aux_scale, prior_aux_dist,
+                                             prior_aux_df);
+      }
+    }
+  }
+  real lprior = sum(lprior_parts);
 }

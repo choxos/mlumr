@@ -1,17 +1,5 @@
-// Binary inverse-link dispatcher.
-// link_code: 1 = logit, 2 = probit, 3 = complementary log-log.
-real inv_link_binary(real eta, int link_code) {
-  if (link_code == 1) return inv_logit(eta);
-  else if (link_code == 2) return Phi(eta);
-  else return inv_cloglog(eta);
-}
-
-vector inv_link_binary_vec(vector eta, int link_code) {
-  int N = num_elements(eta);
-  vector[N] result;
-  for (i in 1:N) result[i] = inv_link_binary(eta[i], link_code);
-  return result;
-}
+// Binary outcomes by link. link_code: 1 = logit, 2 = probit,
+// 3 = complementary log-log.
 
 // Exact log event and non-event probabilities. Likelihoods use these helpers
 // so extreme predictors are not changed by natural-scale probability bounds.

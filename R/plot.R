@@ -981,7 +981,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   if (!is.null(res) && !is.na(idx) && idx >= 1L && idx <= length(res$mean)) {
     # Post-autoscaling: the prior the sampler saw.
     return(list(
-      prior = list(distribution = if (isTRUE(res$dist == 1L)) "student_t" else "normal",
+      prior = list(distribution = names(.prior_dist_codes)[res$dist + 1L],
                    mean = res$mean[idx], sd = res$sd[idx], df = res$df),
       lower = -Inf
     ))
@@ -1003,10 +1003,17 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
     student_t = function(z) stats::dt((z - m) / sd, df = df) / sd,
     cauchy = function(z) stats::dcauchy(z, location = m, scale = sd),
     exponential = function(z) stats::dexp(z, rate = pr$rate %||% (1 / sd)),
+    lognormal = function(z) stats::dlnorm(z, m, sd),
+    log_student_t = function(z) {
+      ifelse(z > 0, stats::dt((log(pmax(z, 0)) - m) / sd, df = df) / (sd * z), 0)
+    },
     NULL
   )
   if (is.null(base)) return(NULL)
-  if (!is.finite(lower) || identical(dist, "exponential")) return(base)
+  if (!is.finite(lower) ||
+        dist %in% c("exponential", "lognormal", "log_student_t")) {
+    return(base)
+  }
   # A <lower=0> declaration truncates and renormalizes the prior.
   mass <- switch(
     dist,
@@ -1039,6 +1046,8 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
     student_t = function(pp) m + sd * stats::qt(pp, df = df),
     cauchy = function(pp) stats::qcauchy(pp, location = m, scale = sd),
     exponential = function(pp) stats::qexp(pp, rate = rate),
+    lognormal = function(pp) stats::qlnorm(pp, m, sd),
+    log_student_t = function(pp) exp(m + sd * stats::qt(pp, df = df)),
     NULL
   )
   pfun <- switch(
@@ -1047,6 +1056,8 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
     student_t = function(x) stats::pt((x - m) / sd, df = df),
     cauchy = function(x) stats::pcauchy(x, location = m, scale = sd),
     exponential = function(x) stats::pexp(x, rate = rate),
+    lognormal = function(x) stats::plnorm(x, m, sd),
+    log_student_t = function(x) stats::pt((log(x) - m) / sd, df = df),
     NULL
   )
   if (is.null(qfun) || is.null(pfun)) return(c(Inf, -Inf))
@@ -1172,6 +1183,10 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
     v <- as.numeric(draws[[p]])
     r <- resolved[[p]]
     fun <- .prior_density_fun(r$prior, r$lower)
+    if (identical(r$prior$distribution, "flat")) {
+      stop("The prior of `", p, "` is flat (improper), so it has no density ",
+           "to draw.", call. = FALSE)
+    }
     if (is.null(fun)) {
       stop("The prior recorded for `", p, "` has no density this function can ",
            "draw.", call. = FALSE)

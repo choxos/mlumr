@@ -913,6 +913,7 @@ print.mlumr_psis_loo <- function(x, ...) {
 #' version for <task><off>."; `moves` names what reads the draws.
 #' @noRd
 .loo_mm_use <- function() {
+  if (!is.null(.program_use$words)) return(.program_use$words)
   caller <- .program_use$caller
   if (is.null(caller)) {
     return(list(lead = "calculate_loo() cannot use moment matching for this fit: ",

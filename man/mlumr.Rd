@@ -91,7 +91,8 @@ profile of a typical study is at most 0.05 for every \code{C} from 3 to 10.
 Two categories have no gaps and keep the binary default, so the default
 jumps from \code{normal(0, 10)} at two categories to this prior at three. A
 prior given is used as given, even one equal to
-\code{\link[=default_prior_intercept]{default_prior_intercept()}}. See \code{\link[=prior_normal]{prior_normal()}}.}
+\code{\link[=default_prior_intercept]{default_prior_intercept()}}. See \code{\link[=prior_normal]{prior_normal()}}. \code{\link[=prior_flat]{prior_flat()}} is
+accepted when the data show that the posterior is proper.}
 
 \item{prior_beta}{Prior for regression coefficients. A single prior
 broadcast to all covariates, or a \code{list} of priors of length \code{n_cov}
@@ -112,13 +113,17 @@ together, from a prior on the effect per covariate SD; see
 \code{model = "spfa"} this is the prior on the shared \code{beta}; for
 \code{model = "relaxed"} on \code{beta_index}, with \code{beta_comparator} taking
 \code{prior_beta_comparator}. For data with more than two treatments or
-studies it is the prior of the slopes of every slope group.}
+studies it is the prior of the slopes of every slope group.
+\code{\link[=prior_flat]{prior_flat()}}, for every covariate at once, is accepted when the
+patient-level data show that the posterior is proper; a two-treatment
+relaxed model then needs a proper \code{prior_beta_comparator}.}
 
 \item{prior_sigma}{Prior for residual SD (normal family only). Default
 from \code{\link[=default_prior_sigma]{default_prior_sigma()}}, a half-normal (through the Stan
 \verb{<lower=0>} constraint) with scale \code{2.5 * sd(y)}, the residual SD being
-in outcome units under either link. \code{\link[=prior_exponential]{prior_exponential()}} is also
-supported for sigma.}
+in outcome units under either link. \code{\link[=prior_exponential]{prior_exponential()}},
+\code{\link[=prior_lognormal]{prior_lognormal()}} and \code{\link[=prior_log_student_t]{prior_log_student_t()}} are also supported for
+sigma.}
 
 \item{distribution}{For \code{family = "survival"} only: the survival
 distribution. Proportional hazards: \code{"exponential"}, \code{"weibull"}
@@ -132,8 +137,8 @@ families.}
 
 \item{prior_aux}{The prior of the family's auxiliary parameters, which
 differ by family. Each form is a half-normal, half Student t or half
-Cauchy prior (through the parameter's \verb{<lower=0>} constraint) or
-\code{\link[=prior_exponential]{prior_exponential()}}.
+Cauchy prior (through the parameter's \verb{<lower=0>} constraint),
+\code{\link[=prior_exponential]{prior_exponential()}}, \code{\link[=prior_lognormal]{prior_lognormal()}} or \code{\link[=prior_log_student_t]{prior_log_student_t()}}.
 \itemize{
 \item \code{family = "survival"}, parametric distributions: the shape or scale
 parameter(s). Default \code{\link[=default_prior_aux]{default_prior_aux()}}. The Gompertz shape has
@@ -290,7 +295,7 @@ Stan sampler progress is still controlled by \code{refresh}.}
 \item{prior_beta_comparator}{Relaxed model only: prior for the
 comparator-arm coefficients \code{beta_comparator}, with the same
 specification rules as \code{prior_beta}, names included, and any supported
-family. \code{NULL}
+family other than \code{\link[=prior_flat]{prior_flat()}}. \code{NULL}
 (the default) reuses \code{prior_beta}. \code{beta_comparator} is informed only by
 the aggregate likelihood, so a tighter prior here regularizes the
 index-population estimand; see \code{\link[=check_identification]{check_identification()}} and
@@ -432,8 +437,9 @@ intercept prior.}
 
 \item{prior_het}{For \code{intercepts = "hierarchical"}: the prior of the
 between-study SD \code{tau} on the linear predictor scale, a half-normal,
-half Student t or half Cauchy prior (through its \verb{<lower=0>} constraint)
-or \code{\link[=prior_exponential]{prior_exponential()}}. Required there, with no default: with each
+half Student t or half Cauchy prior (through its \verb{<lower=0>} constraint),
+\code{\link[=prior_exponential]{prior_exponential()}}, \code{\link[=prior_lognormal]{prior_lognormal()}} or \code{\link[=prior_log_student_t]{prior_log_student_t()}}.
+Required there, with no default: with each
 study on one treatment, what separates the treatment differences from
 the variation between studies is this prior, and the paper warns that
 inference can be highly sensitive to it. Refit with others to see how

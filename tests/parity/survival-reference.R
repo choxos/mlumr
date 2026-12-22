@@ -298,6 +298,33 @@ point_shapes <- function(d, parts, g, X) {
 
 # ---- log density -------------------------------------------------------------
 
+# The components of the log prior, the program's own last: the shapes, the
+# second shapes and the shape regression, or for a flexible baseline the
+# smoothing SDs and those of the shape regression.
+survival_prior_parts <- function(d, parts, co) {
+  n <- n_aux_cov(d)
+  if (is_mspline(d)) {
+    own <- c(
+      smooth = sum(log_prior_positive(parts$sigma_smooth, d, "sigma_smooth")),
+      aux_reg = if (n) {
+        sum(log_prior_positive(parts$sigma_beta_aux, d, "aux_reg_smooth"))
+      }
+    )
+  } else {
+    own <- c(
+      aux = if (nonexp(d)) sum(log_prior_positive(parts$aux, d, "aux")),
+      aux2 = if (is_gengamma(d)) sum(log_prior_positive(parts$aux2, d, "aux2")),
+      aux_reg = if (n) {
+        log_prior(c(parts$beta_aux, if (is_gengamma(d)) parts$beta_aux2),
+                  d$prior_aux_reg_location / d$aux_cov_sd,
+                  d$prior_aux_reg_scale / d$aux_cov_sd, d$prior_aux_reg_dist,
+                  d$prior_aux_reg_df)
+      }
+    )
+  }
+  prior_parts(d, parts, co, own)
+}
+
 # Terms of the log density at unconstrained point u: the priors, then one
 # entry per patient and per aggregate row (pseudo-individual or tied group of
 # them, before its multiplicity).
@@ -667,6 +694,8 @@ layout_outputs <- function(d, u) {
     rmst_diff = est$rmst_diff,
     log_lik_ipd = est$log_lik_ipd, log_lik_agd = est$log_lik_agd
   )
+  out$lprior_parts <- unname(survival_prior_parts(d, parts, co))
+  out$lprior <- sum(out$lprior_parts)
   if (is_mspline(d)) {
     out$u_lscoef <- parts$u_lscoef
     out$sigma_smooth <- parts$sigma_smooth

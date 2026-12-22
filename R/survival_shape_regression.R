@@ -138,7 +138,7 @@
       "flexible baseline takes `prior_aux_reg_smooth`"
     ))
     prior <- prior_aux_reg_smooth %||% default_prior_aux_reg_smooth()
-    validate_prior(prior, "prior_aux_reg_smooth")
+    .validate_positive_prior(prior, "prior_aux_reg_smooth")
     return(list(aux_reg = NULL, aux_reg_smooth = prior))
   }
   drop(prior_aux_reg_smooth, "prior_aux_reg_smooth", paste0(
@@ -151,12 +151,11 @@
          "coefficient takes.", call. = FALSE)
   }
   validate_prior(prior, "prior_aux_reg")
-  if (prior$distribution == "exponential") {
-    stop("`prior_aux_reg` does not support exponential priors (the ",
-         "coefficients are unconstrained on the log scale of the shape). Use ",
-         "prior_normal(), prior_student_t(), or prior_cauchy().",
-         call. = FALSE)
-  }
+  .refuse_positive_prior(
+    prior, "`prior_aux_reg`",
+    "the coefficients are unconstrained on the log scale of the shape"
+  )
+  .refuse_flat_prior(prior, "prior_aux_reg")
   if (.autoscale_mode(prior) != "none") {
     warning("`autoscale` on prior_aux_reg is ignored: the prior is already ",
             "on the effect of one IPD SD of each covariate.", call. = FALSE)

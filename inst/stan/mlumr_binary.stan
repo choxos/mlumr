@@ -42,6 +42,7 @@ functions {
 #include include/binomial2_functions.stan
 #include include/binomial_moments_functions.stan
 #include include/binomial_exact_functions.stan
+#include include/row_weight_functions.stan
 #include include/strata_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
@@ -508,4 +509,8 @@ generated quantities {
     log_lik_joint[g] = joint_law(eta_cell, cell_in[g], link, C_joint, base_joint,
                                  pos_joint[g], len_joint[g], den_joint[g]);
   }
+
+  vector[n_layout_prior] lprior_parts;
+#include include/layout_prior_parts.stan
+  real lprior = sum(lprior_parts);
 }

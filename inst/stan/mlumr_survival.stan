@@ -29,7 +29,6 @@
 
 functions {
 #include include/priors_functions.stan
-#include include/numerical_functions.stan
 #include include/survival_functions.stan
 #include include/survival_shape_functions.stan
 #include include/layout_functions.stan
@@ -515,4 +514,36 @@ generated quantities {
                                   agd_start_time, agd_delay_time, agd_status,
                                   agd_arm, mu_agd, aux_of_mu, aux2_of_mu,
                                   reuse_arm_eta);
+
+  vector[n_layout_prior + nonexp + is_gengamma + (n_aux_cov > 0)] lprior_parts;
+#include include/layout_prior_parts.stan
+  // The shapes, the second shapes, then the shape regression.
+  if (nonexp) {
+    int k = n_layout_prior + 1;
+    lprior_parts[k] = 0;
+    for (g in 1:n_aux_group)
+      lprior_parts[k] += log_prior_sigma(aux_raw[1, g], prior_aux_location,
+                                         prior_aux_scale, prior_aux_dist,
+                                         prior_aux_df);
+    if (is_gengamma) {
+      k += 1;
+      lprior_parts[k] = 0;
+      for (g in 1:n_aux_group)
+        lprior_parts[k] += log_prior_sigma(aux2_raw[1, g], prior_aux2_location,
+                                           prior_aux2_scale, prior_aux2_dist,
+                                           prior_aux2_df);
+    }
+    if (n_aux_cov > 0) {
+      k += 1;
+      lprior_parts[k] = log_prior_vector(beta_aux, prior_aux_reg_mean,
+                                         prior_aux_reg_sd, prior_aux_reg_dist,
+                                         prior_aux_reg_df);
+      if (is_gengamma)
+        lprior_parts[k] += log_prior_vector(beta_aux2, prior_aux_reg_mean,
+                                            prior_aux_reg_sd,
+                                            prior_aux_reg_dist,
+                                            prior_aux_reg_df);
+    }
+  }
+  real lprior = sum(lprior_parts);
 }
