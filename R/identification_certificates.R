@@ -287,7 +287,7 @@
       tol <- max(dim(b)) * .Machine$double.eps * max(c(d, 0))
       v <- if (length(s$d) < ncol(b)) {
         full_v <- qr.Q(qr(s$v), complete = TRUE)
-        full_v[, -seq_len(sum(s$d > tol)), drop = FALSE]
+        full_v[, seq_len(ncol(b)) > sum(s$d > tol), drop = FALSE]
       } else {
         s$v[, d <= tol, drop = FALSE]
       }
