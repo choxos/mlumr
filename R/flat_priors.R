@@ -47,6 +47,7 @@
   location <- .flat_location(d, flat, hierarchical)
   if (ncol(location$design)) .check_flat_location(d, flat, likelihoods, location)
   if (flat[["prior_beta"]]) .check_flat_slopes(d, likelihoods, location$design)
+  if (!is.null(d$n_scoef)) .check_flat_baseline(d, flat, location$design)
   invisible(TRUE)
 }
 
@@ -187,7 +188,8 @@
 # A survival likelihood integrated over a linear predictor grows as a power of
 # the shape, so the shape prior must have finite moments. The lognormal SD and
 # the generalized gamma's first parameter are scales, whose large values lower
-# the likelihood; the exponentials and the flexible baselines have no shape.
+# the likelihood; the exponentials have no shape, and the smoothing SDs of the
+# flexible baselines are read by `.check_flat_baseline()`.
 .check_flat_shape_priors <- function(d, flat) {
   if (is.null(d$dist)) return(invisible(TRUE))
   heavy <- function(field) {
@@ -210,17 +212,95 @@
   }
 }
 
-.check_flat_slopes <- function(d, likelihoods, location) {
-  groups <- which(as.vector(d$prior_slope_dist) == .prior_dist_codes[["flat"]])
-  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
-  slopes <- sort(unique(as.vector(map[groups, ])))
-  # The slope parameters' columns for rows X of the intercepts mu.
-  design <- function(X, mu) {
-    out <- matrix(0, nrow(X), d$n_slope_par)
-    g <- as.vector(d$slope_of_mu)[mu]
-    for (j in seq_len(d$n_cov)) out[cbind(seq_along(mu), map[g, j])] <- X[, j]
-    out[, slopes, drop = FALSE]
+# A flexible baseline has a hazard of M(t)'w and a cumulative hazard of I(t)'w,
+# with log(w) a random walk of the smoothing SD. An exact event integrates over
+# its location to M(t)'w / I(t)'w, which is bounded. An event in an interval
+# integrates to the log of the ratio of the cumulative hazards at its ends,
+# which grows linearly in the SD: each flat direction that only such events
+# bound costs the smoothing prior of their shape group one finite moment. An
+# event at an internal knot of a piecewise exponential has the hazard of the
+# next piece, which M(t)'w / I(t)'w does not bound unless the arm is observed
+# in that piece.
+.check_flat_baseline <- function(d, flat, location) {
+  args <- names(which(flat))
+  held <- matrix(FALSE, d$n_mu, d$n_scoef)
+  open <- held
+  exact <- interval <- numeric()
+  mu_ipd <- as.vector(d$mu_ipd)
+  S <- .flat_slope_design(d, matrix(d$X_ipd, length(mu_ipd), d$n_cov), mu_ipd)
+  for (side in c("ipd", "agd")) {
+    get <- function(field) d[[paste0(side, "_", field)]]
+    basis <- function(prefix, suffix = "") {
+      matrix(d[[paste0(prefix, "_", side, suffix)]], ncol = d$n_scoef)
+    }
+    mu <- as.vector(d[[paste0("mu_", side)]])
+    if (side == "agd") mu <- mu[as.vector(d$agd_arm)]
+    status <- as.vector(get("status"))
+    seen <- basis("ib")
+    seen[status == 3L, ] <- basis("ib", "_start")[status == 3L, ]
+    seen[status == 2L, ] <- 0
+    next_piece <- status == 1L & basis("b") > 0 & basis("ib") <= 0
+    for (m in unique(mu)) {
+      held[m, ] <- held[m, ] | colSums(seen[mu == m, , drop = FALSE] > 0) > 0
+      open[m, ] <- open[m, ] | colSums(next_piece[mu == m, , drop = FALSE]) > 0
+    }
+    event <- .flat_survival_events(d, side)
+    exact <- c(exact, mu[event & status == 1L])
+    interval <- c(interval, mu[event & status == 3L])
+    if (side == "ipd") {
+      rows <- event & status == 1L
+      groups <- as.vector(d$aux_group_of_mu)[mu[event & status == 3L]]
+    }
   }
+  if (any(open & !held & rowSums(location != 0) > 0)) {
+    .stop_flat(args, "the last event of an arm falls on an internal knot of ",
+               "the piecewise exponential baseline, whose next piece it ",
+               "leaves without an upper bound. Moving the knot with `knots` ",
+               "is another way")
+  }
+  rank_of <- function(mu) .flat_rank(location[mu, , drop = FALSE])
+  short <- function(k, field) {
+    code <- d[[paste0(field, "_dist")]]
+    k > 0 && (code == .prior_dist_codes[["log_student_t"]] ||
+                (code == .prior_dist_codes[["student_t"]] &&
+                   d[[paste0(field, "_df")]] <= k))
+  }
+  # The flat coefficients that patients with exact events leave open.
+  L <- location[mu_ipd[rows], , drop = FALSE]
+  S <- S[rows, , drop = FALSE]
+  slopes <- ncol(S) - (.flat_rank(cbind(L, S)) - .flat_rank(L))
+  of_group <- function(mu, g) mu[as.vector(d$aux_group_of_mu)[mu] == g]
+  cost <- vapply(seq_len(d$n_aux_group), function(g) {
+    rank_of(c(exact, of_group(interval, g))) - rank_of(exact) +
+      if (g %in% groups) slopes else 0
+  }, 0)
+  bad <- c(
+    prior_smooth = short(max(cost), "prior_sigma_smooth"),
+    prior_aux_reg_smooth = isTRUE(d$n_aux_cov > 0L) &&
+      short(ncol(location) - rank_of(exact) + slopes, "prior_aux_reg_smooth")
+  )
+  if (any(bad)) {
+    .stop_flat(args, "only events in intervals bound ", max(cost),
+               " of the parameters with a flat prior, so ",
+               .and_list(paste0("`", names(which(bad)), "`")),
+               " needs as many finite moments, which a Student t has ",
+               "below its degrees of freedom")
+  }
+}
+
+# The columns of the slope parameters with a flat prior, for rows X of the
+# intercepts mu.
+.flat_slope_design <- function(d, X, mu) {
+  flat <- as.vector(d$prior_slope_dist) == .prior_dist_codes[["flat"]]
+  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  out <- matrix(0, nrow(X), d$n_slope_par)
+  g <- as.vector(d$slope_of_mu)[mu]
+  for (j in seq_len(d$n_cov)) out[cbind(seq_along(mu), map[g, j])] <- X[, j]
+  out[, sort(unique(as.vector(map[which(flat), ]))), drop = FALSE]
+}
+
+.check_flat_slopes <- function(d, likelihoods, location) {
+  design <- function(X, mu) .flat_slope_design(d, X, mu)
   kind <- .flat_kind(likelihoods$ipd)
   mu <- as.vector(d$mu_ipd)
   S <- design(matrix(d$X_ipd, length(mu), d$n_cov), mu)
@@ -279,7 +359,42 @@
                 normal = "the patients and aggregate rows"),
          " do not determine every coefficient")
   }
+  if (kind == "count" && .flat_kind(likelihoods$agd) == "binary") {
+    .check_flat_slope_moments(d, L, S[use, , drop = FALSE], location,
+                              mu[use])
+  }
   invisible(TRUE)
+}
+
+# A flat location that only aggregate events and non-events bound costs a
+# finite moment of the coefficients (see above). Where patients with counts
+# determine flat coefficients only given the other locations, the coefficients
+# move linearly with those, whose priors then pay: a Student t of `mu_0`, the
+# treatment differences or the between-study SD needs that many moments.
+.check_flat_slope_moments <- function(d, L, S, location, mu) {
+  cost <- ncol(location) - .flat_rank(L)
+  if (cost < 1L || !isTRUE(d$hierarchical == 1L)) return(invisible(TRUE))
+  heavy <- function(field) {
+    code <- d[[paste0("prior_", field, "_dist")]]
+    code == .prior_dist_codes[["log_student_t"]] ||
+      (code == .prior_dist_codes[["student_t"]] &&
+         d[[paste0("prior_", field, "_df")]] <= cost)
+  }
+  few <- c(prior_intercept = heavy("intercept"),
+           prior_trt = d$n_trt > 1L && heavy("trt"), prior_het = heavy("het"))
+  if (!any(few)) return(invisible(TRUE))
+  free <- if (few[["prior_het"]]) diag(1, d$n_mu) else
+    .flat_location(d, few, TRUE)$design
+  L <- cbind(L, free[mu, , drop = FALSE])
+  if (.flat_rank(cbind(L, S)) < .flat_rank(L) + ncol(S)) {
+    .stop_flat("prior_beta",
+               "the patients with at least one event determine the ",
+               "coefficients only given the intercepts, and the binary ",
+               "aggregate rows need ", cost, " finite moment",
+               if (cost > 1L) "s", " of ",
+               .and_list(paste0("`", names(which(few)), "`")),
+               ", which a Student t has below its degrees of freedom")
+  }
 }
 
 # The rank of a design whose columns may be in any units.
