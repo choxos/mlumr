@@ -247,7 +247,11 @@ test_that("the mirror needs one mean per intercept and slopes of the group alone
                     c(1, 1), rbind(complete, complete))
   tab <- .oid_table(dat)$table
   c_rows <- tab[tab$label %in% "C", ]
-  expect_true(c_rows$identified[c_rows$covariate == "z"])
+  # The means separate z's slope at zero slopes only; x's slope is not
+  # identified on the same rows, so no subset certifies z's away from zero.
+  expect_true(is.na(c_rows$identified[c_rows$covariate == "z"]))
+  expect_match(c_rows$reason[c_rows$covariate == "z"],
+               "no subset of the rows certifies", fixed = TRUE)
   expect_true(is.na(c_rows$identified[c_rows$covariate == "x"]))
   expect_false(grepl("mirror", c_rows$reason[c_rows$covariate == "x"]))
   # One row of C, x relaxed and z shared: z varies within the row with a

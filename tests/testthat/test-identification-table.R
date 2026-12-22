@@ -117,7 +117,13 @@ test_that("a slope the realized means do not separate is not established", {
                                        intercepts = "study")
   tab <- mlumr:::.identification_table(dat, skeleton)
   c_rows <- tab$label %in% "C"
-  expect_identical(tab$identified[c_rows], c(NA, TRUE))
+  # The row means separate x's slope at zero slopes while b's slope is not
+  # identified on the same rows: no subset certifies x's slope away from
+  # zero (two rows of this shape can lose it there), so it is not
+  # established either.
+  expect_identical(tab$identified[c_rows], c(NA, NA))
   expect_match(tab$reason[c_rows][[1L]],
                "means of the rows' integration points do not", fixed = TRUE)
+  expect_match(tab$reason[c_rows][[2L]], "no subset of the rows certifies",
+               fixed = TRUE)
 })

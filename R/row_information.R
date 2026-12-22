@@ -78,6 +78,23 @@
          .strata_keys(data), agd[[".subgroup"]] %||% "")
 }
 
+#' One key per aggregate row from its declared law, as the likelihood reads it
+#'
+#' The declared counterpart of `.agd_row_keys()`: the declared summaries,
+#' strata and subgroup condition of `.agd_declared_keys()`, and for binary
+#' rows paired with counts the follow-up time of a row whose covariates can
+#' vary, so that rows whose likelihoods differ before [add_integration()]
+#' get different keys, as they do after it.
+#' @noRd
+.agd_declared_row_keys <- function(data, covs = data$covariates) {
+  key <- .agd_declared_keys(data)
+  t <- data$agd$data[[".follow_up"]]
+  if (!.agd_rows_timed(data) || is.null(t)) return(key)
+  vary <- apply(.agd_row_spread(data, NULL)[, covs, drop = FALSE], 1L, any)
+  ifelse(vary, paste(key, sprintf("%.17g", as.numeric(t)), sep = "\r\r"),
+         key)
+}
+
 #' Aggregate rows that may inform a slope beyond their means
 #'
 #' Called for the aggregate rows of a slope parameter's groups. A row that

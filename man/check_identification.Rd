@@ -230,6 +230,38 @@ different follow-up times. \code{\link[=mlumr]{mlumr()}} fits such a layout with
 the identity link of the normal family the row means are what the
 likelihood reads, so there a parameter is either identified or not.
 
+Outside survival data, an identified parameter also needs a certificate
+that the identification holds away from zero slopes: the row means
+separate a slope at zero slopes, but when another slope of the same rows
+is not identified, the two can move together elsewhere (two binary rows
+of one intercept whose \code{x} spreads differ and whose \code{z} values differ
+separate the \code{z} slope at zero and not at any other value). The
+certificates are: the patients' rows alone identify it; the patients
+with the rows of its slope groups, or its block (the rows and parameters
+joined to it), have full rank at zero slopes, every parameter they reach
+included; or on those rows the rank without the slope, bounded by the
+rows' integration points, cannot exceed its value at zero. A slope the
+means separate at zero with no certificate is not established. Under the
+identity link of the normal family the information is the linear system
+of the row means at every value, so there the means decide alone.
+Identified means that the likelihood separates the slope locally at zero
+slopes and at almost every other value. It does not promise
+identification at every value (at exceptional values a slope can lose
+it), that no distant value fits as well, or that the data estimate the
+slope precisely.
+
+Not identified is an exact statement. A numerical rank only proposes an
+alias; it is confirmed on the stored values (the patients' covariates,
+the integration points or, before \code{\link[=add_integration]{add_integration()}}, the declared
+summaries) with exact arithmetic: rational weights on the slopes, or a
+null direction built from an exactly nonzero minor, under which every
+row is exactly explained by the intercepts and cut points. A slope the
+rows separate only at the scale of rounding is not established, with a
+sentence saying so. Before \code{\link[=add_integration]{add_integration()}} the declared summaries
+stand for the points as a whole: each row's mean and that mean moved by
+its SD in each covariate that can vary, so a covariate without spread of
+its own can still be separated through the spread of another.
+
 Without integration points the verdict is for the declared summaries:
 the check cannot know what a grid will realize. A grid with few points
 can realize less variation than declared, in particular for a rare binary

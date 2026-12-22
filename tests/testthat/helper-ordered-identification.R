@@ -234,9 +234,11 @@
 
 # The source frames of combined ordered data with normal covariates (and an
 # optional binary covariate `z`), and the data rebuilt from them: as binary
-# data at two categories (`binary = TRUE`), or with the rows of each source
-# in reverse order (`reverse = TRUE`).
-.oi_rebuild <- function(dat, binary = FALSE, reverse = FALSE) {
+# data at two categories (`binary = TRUE`, or `family` "binomial",
+# "poisson", "negbinomial" or "normal", with the same rows and covariates),
+# or with the rows of each source in reverse order (`reverse = TRUE`).
+.oi_rebuild <- function(dat, binary = FALSE, reverse = FALSE,
+                        family = if (binary) "binomial" else "ordered") {
   covs <- dat$covariates
   n_cat <- length(dat$categories)
   ipd <- dat$ipd$data
@@ -258,7 +260,33 @@
     frame <- frame[rev(seq_len(nrow(frame))), , drop = FALSE]
     counts <- counts[rev(seq_len(nrow(counts))), , drop = FALSE]
   }
-  if (binary) {
+  if (family %in% c("poisson", "negbinomial", "normal")) {
+    n <- rowSums(counts)
+    ipd$E <- 1
+    if (family == "normal") {
+      ipd$y <- match(ipd$y, dat$categories) + 0.5
+      frame$m <- 1 + seq_len(nrow(frame)) / 10
+      frame$se <- 0.2
+      frame$n <- n
+      ipd_set <- set_ipd(ipd, "trt", "y", covs, family = "normal",
+                         study = "study")
+      agd_set <- set_agd(frame, "trt", family = "normal", outcome_n = "n",
+                         outcome_mean = "m", outcome_se = "se",
+                         cov_means = paste0(covs, "_mean"), cov_sds = sds,
+                         cov_types = types, study = "study")
+    } else {
+      ipd$y <- match(ipd$y, dat$categories) - 1L
+      frame$n <- n
+      frame$r <- counts[, 2L]
+      frame$E <- n
+      ipd_set <- set_ipd(ipd, "trt", "y", covs, family = family,
+                         study = "study", exposure = "E")
+      agd_set <- set_agd(frame, "trt", family = family, outcome_n = "n",
+                         outcome_r = "r", outcome_E = "E",
+                         cov_means = paste0(covs, "_mean"), cov_sds = sds,
+                         cov_types = types, study = "study")
+    }
+  } else if (binary || family == "binomial") {
     ipd$y <- as.integer(ipd$y == dat$categories[[2L]])
     frame$n <- rowSums(counts)
     frame$r <- counts[, 2L]
@@ -289,4 +317,77 @@
     list(combine_data(ipd_set, agd_set),
          n_int = dim(dat$integration_points)[[2L]], verbose = FALSE), ds
   ))))
+}
+
+# The information of mean-type aggregate rows and patients: a row of points
+# x_i reports m = mean h(eta_i), whose gradient is mean h'(eta_i) (e(mu) +
+# x_i); a patient is a row of one point. h' is the logistic density
+# (binomial, logit), exp (Poisson and the negative binomial mean, log link)
+# or 1 (normal, identity). For the negative binomial this is the mean's
+# information alone, a lower bound of the row's.
+.oi_mean_jacobian <- function(data, layout, family, mu, beta) {
+  covs <- data$covariates
+  map <- layout$slope_map
+  n_mu <- layout$n_mu
+  h1 <- switch(family,
+               binomial = function(e) stats::plogis(e) * stats::plogis(-e),
+               poisson = , negbinomial = function(e) exp(e),
+               normal = function(e) 1 + 0 * e)
+  grad <- function(x, a) {
+    g <- layout$slope_of_mu[[a]]
+    eta <- mu[[a]] + drop(x %*% beta[map[g, ]])
+    w <- h1(eta)
+    out <- numeric(n_mu + layout$n_slope_par)
+    out[[a]] <- mean(w)
+    for (j in seq_along(covs)) {
+      out[n_mu + map[g, j]] <- out[n_mu + map[g, j]] + mean(w * x[, j])
+    }
+    out
+  }
+  x_ipd <- as.matrix(data$ipd$data[, covs, drop = FALSE])
+  x_int <- data$integration_points
+  rbind(
+    t(vapply(seq_len(nrow(x_ipd)), function(i) {
+      grad(x_ipd[i, , drop = FALSE], layout$mu_ipd[[i]])
+    }, numeric(n_mu + layout$n_slope_par))),
+    t(vapply(seq_len(dim(x_int)[[1L]]), function(r) {
+      grad(matrix(x_int[r, , ], dim(x_int)[[2L]], length(covs)),
+           layout$mu_agd[[r]])
+    }, numeric(n_mu + layout$n_slope_par)))
+  )
+}
+
+# The oracle's verdict per slope for a mean-type family, as `.oi_oracle()`.
+.oi_mean_oracle <- function(data, layout, family, n_draws = 3L) {
+  n_par <- layout$n_slope_par
+  at <- function(zero) {
+    mu <- stats::rnorm(layout$n_mu, 0, 0.5)
+    beta <- if (zero) rep(0, n_par) else
+      sample(c(-1, 1), n_par, TRUE) * stats::runif(n_par, 0.4, 1.2)
+    .oi_identified(.oi_mean_jacobian(data, layout, family, mu, beta), n_par)
+  }
+  zero <- at(TRUE)
+  g <- matrix(vapply(seq_len(n_draws), function(i) at(FALSE)$identified,
+                     logical(n_par)), n_par)
+  ifelse(zero$identified & apply(g, 1L, all), "TRUE",
+         ifelse(!zero$identified & apply(g, 1L, all), "shape",
+                ifelse(!apply(g, 1L, any), "FALSE", "mixed")))
+}
+
+# The verdicts of a layout with and without the certificates of the slope
+# verdicts (without them: the rule as it was before them).
+.oi_verdicts <- function(data, layout, link = NULL) {
+  design <- .identification_design(data, layout, link)
+  new <- .identification_table(data, layout, link, design)
+  old_design <- design
+  old_design$verdicts <- NULL
+  if (!is.null(old_design$ordered$aliased_numeric)) {
+    old_design$ordered$aliased <- old_design$ordered$aliased_numeric
+  }
+  old <- .identification_table(data, layout, link, old_design)
+  flat <- function(v) ifelse(is.na(v), "NA", as.character(v))
+  data.frame(parameter = new$parameter, old = flat(old$identified),
+             new = flat(new$identified),
+             mirror = grepl("mirror image", new$reason),
+             stringsAsFactors = FALSE)
 }
