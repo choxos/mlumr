@@ -717,7 +717,8 @@
               estimate), call = NULL)
             ))
           } else {
-            .refuse_ipd_bound(a, b, src$label, inv, tab, both_discrete, target)
+            .refuse_ipd_bound(a, b, src$label, inv, tab, both_discrete, target,
+                              .exclusive_indicators(sources, a, b))
           }
         }
         per[[s]]$latent[a, b] <- per[[s]]$latent[b, a] <- estimate
@@ -779,21 +780,43 @@
 .capitalize <- function(x) paste0(toupper(substr(x, 1L, 1L)), substring(x, 2L))
 
 
-#' Refuse an estimate from the patient-level data at a bound
+#' Whether two covariates look like indicators of one categorical variable
+#'
+#' Both 0 or 1 in every source, never 1 together, and both 0 in some row: two
+#' indicators that leave no row at 0 are one binary covariate.
 #' @noRd
-.refuse_ipd_bound <- function(a, b, label, inv, tab, both_discrete, target) {
+.exclusive_indicators <- function(sources, a, b) {
+  x <- unlist(lapply(sources, function(src) src$x[[a]]))
+  y <- unlist(lapply(sources, function(src) src$x[[b]]))
+  all(c(x, y) %in% 0:1) && !any(x == 1 & y == 1) && any(x == 0 & y == 0)
+}
+
+
+#' Refuse an estimate from the patient-level data at a bound
+#' @param exclusive `.exclusive_indicators()`: name categorical() first.
+#' @noRd
+.refuse_ipd_bound <- function(a, b, label, inv, tab, both_discrete, target,
+                              exclusive) {
   at <- if (inv$status == "lower" ||
               (inv$status == "infeasible" && target < 0)) -1 else 1
   stop(sprintf(paste0(
     "The correlation of `%s` and `%s` in %s (%.4g) places their copula ",
     "correlation at %d or indistinguishably near it (attainable interval ",
-    "[%.4g, %.4g]), where it is not identified%s. Remedies: %sgive the ",
+    "[%.4g, %.4g]), where it is not identified%s. Remedies: %s%sgive the ",
     "correlation in `cor` with `cor_margins`, or a latent matrix with ",
     "`cor_adjust = \"none\"`; or use `cor_mapping = \"legacy\"` for the maps ",
     "of earlier versions."
   ), a, b, label, target, as.integer(at), inv$interval[[1L]],
   inv$interval[[2L]],
   if (both_discrete) paste0(": ", .table_text(tab, a, b)) else "",
+  if (exclusive) {
+    sprintf(paste0("the two are never 1 together; if they are indicators of ",
+                   "one categorical variable, declare them as one with ",
+                   "categorical(), listing `%s`, `%s` and any other ",
+                   "indicators of it; otherwise, "), a, b)
+  } else {
+    ""
+  },
   if (both_discrete) {
     paste0("`cor_repair = \"regularize\"` estimates it from the table with ",
            "one half added to every cell; ")
