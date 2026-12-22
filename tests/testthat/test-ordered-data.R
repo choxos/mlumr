@@ -87,7 +87,7 @@ test_that("set_ipd() refuses ordered outcomes it cannot read, by message", {
   expect_error(set_ipd(df, "trt", "y", "x", family = "ordered",
                        study = "study", categories = .ord_cats,
                        exposure = "E"),
-               "does not use it")
+               "`exposure` is not read for ordered family")
   df$b <- rbinom(nrow(df), 1, 0.5)
   expect_error(set_ipd(df, "trt", "b", "x", study = "study",
                        categories = .ord_cats),

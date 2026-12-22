@@ -24,7 +24,8 @@
 #'   `"negbinomial"` (counts with more variation than the Poisson allows; see
 #'   the details of [set_agd()]), `"survival"` (time-to-event), or
 #'   `"ordered"` (ordered categories; see "Ordered categorical outcomes" in
-#'   [set_agd()])
+#'   [set_agd()]). An argument that names an outcome column the family does
+#'   not read is refused.
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional; required when
@@ -109,6 +110,16 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   family <- match.arg(family)
   .validate_follow_up_family(follow_up, family)
   .ordered_args_family(family, categories, FALSE)
+  .refuse_unread_args(
+    family,
+    given = list(outcome = outcome, exposure = exposure, Surv = Surv,
+                 time = time, status = status, entry_time = entry_time),
+    read = switch(family,
+      survival = c("Surv", "time", "status", "entry_time"),
+      poisson = , negbinomial = c("outcome", "exposure"),
+      "outcome"
+    )
+  )
 
   if (inherits(data, c("mids", "mlumr_imputations"))) {
     return(.set_ipd_imputations(imputations(data), treatment, outcome,
@@ -132,10 +143,6 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   if (is.null(outcome)) {
     stop("`outcome` is required for binomial, normal, poisson, ",
          "negbinomial and ordered families", call. = FALSE)
-  }
-  if (family == "ordered" && !is.null(exposure)) {
-    stop("`exposure` is the time at risk of counts; family = \"ordered\" ",
-         "does not use it.", call. = FALSE)
   }
   .validate_non_empty_data(data, "IPD")
 
@@ -192,6 +199,27 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   if (!is.null(follow_up)) out$follow_up <- follow_up
   class(out) <- c("mlumr_ipd", "list")
   out
+}
+
+#' Refuse the outcome arguments a family does not read
+#'
+#' Such a column would not enter the model, and a missing value in it would
+#' still drop its row.
+#' @param family The outcome family.
+#' @param given The arguments as given, by name; `NULL` for one left out.
+#' @param read Names of those the family reads.
+#' @noRd
+.refuse_unread_args <- function(family, given, read) {
+  given <- names(given)[!vapply(given, is.null, logical(1))]
+  unread <- setdiff(given, read)
+  if (length(unread)) {
+    several <- length(unread) > 1L
+    stop(sprintf("%s %s not read for %s family; leave %s out.",
+                 paste0("`", unread, "`", collapse = " and "),
+                 if (several) "are" else "is", family,
+                 if (several) "them" else "it"), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 #' Required source columns for IPD setup
@@ -582,7 +610,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   `"negbinomial"`, or `"ordered"` (counts of ordered categories; see
 #'   "Ordered categorical outcomes" below). Time-to-event comparator data go
 #'   to [set_agd_surv()] instead, which takes reconstructed pseudo-IPD rather
-#'   than a scalar outcome summary.
+#'   than a scalar outcome summary. An argument that names an outcome
+#'   column the family does not read is refused; `outcome_n` is read for all.
 #' @param outcome_n Column name for sample size. Required for binomial and
 #'   for negbinomial, where the variation of a row's total count depends on
 #'   how many patients it sums over. For normal, required when a study has
@@ -1035,6 +1064,16 @@ set_agd <- function(data, treatment,
 
   .validate_agd_outcome_args(family, outcome_n, outcome_r, outcome_mean,
                              outcome_se, outcome_E, categories)
+  .refuse_unread_args(
+    family,
+    given = list(outcome_r = outcome_r, outcome_mean = outcome_mean,
+                 outcome_se = outcome_se, outcome_E = outcome_E),
+    read = switch(family,
+      normal = c("outcome_mean", "outcome_se"),
+      poisson = , negbinomial = c("outcome_r", "outcome_E"),
+      "outcome_r"
+    )
+  )
   categories <- if (family == "ordered") .ordered_categories(categories)
   spec <- .agd_covariate_spec(cov_means, cov_sds, cov_types)
   cov_sds <- spec$cov_sds
@@ -1172,15 +1211,6 @@ set_agd <- function(data, treatment,
       stop("`outcome_r` and `categories` are required for ordered family: ",
            "one count column per category, and the categories from lowest ",
            "to highest.", call. = FALSE)
-    }
-    given <- c(outcome_mean = !is.null(outcome_mean),
-               outcome_se = !is.null(outcome_se),
-               outcome_E = !is.null(outcome_E))
-    if (any(given)) {
-      stop(sprintf("%s %s not read for ordered family; leave %s out.",
-                   paste0("`", names(given)[given], "`", collapse = " and "),
-                   if (sum(given) > 1L) "are" else "is",
-                   if (sum(given) > 1L) "them" else "it"), call. = FALSE)
     }
     return(invisible(TRUE))
   }

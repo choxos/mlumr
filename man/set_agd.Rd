@@ -40,7 +40,8 @@ Missing or empty labels are refused.}
 \code{"negbinomial"}, or \code{"ordered"} (counts of ordered categories; see
 "Ordered categorical outcomes" below). Time-to-event comparator data go
 to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes reconstructed pseudo-IPD rather
-than a scalar outcome summary.}
+than a scalar outcome summary. An argument that names an outcome
+column the family does not read is refused; \code{outcome_n} is read for all.}
 
 \item{outcome_n}{Column name for sample size. Required for binomial and
 for negbinomial, where the variation of a row's total count depends on

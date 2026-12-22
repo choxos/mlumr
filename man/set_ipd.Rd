@@ -45,7 +45,8 @@ unadjusted comparison.}
 \code{"negbinomial"} (counts with more variation than the Poisson allows; see
 the details of \code{\link[=set_agd]{set_agd()}}), \code{"survival"} (time-to-event), or
 \code{"ordered"} (ordered categories; see "Ordered categorical outcomes" in
-\code{\link[=set_agd]{set_agd()}})}
+\code{\link[=set_agd]{set_agd()}}). An argument that names an outcome column the family does
+not read is refused.}
 
 \item{exposure}{Column name for exposure/time-at-risk (required when
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
