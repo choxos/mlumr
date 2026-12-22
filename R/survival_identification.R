@@ -729,6 +729,260 @@
   "collinear"
 }
 
+#' Do the reported times leave too few numbers for a survival slope?
+#'
+#' The design rank judges a slope as if every curve gave its location. A
+#' curve gives numbers only at the times it reports: an arm censored at one
+#' time gives one, whatever its size, and a baseline shape or another slope
+#' can use it up. The likelihood depends on the parameters through the
+#' distinct reports alone (one covariate profile or arm at one time, status
+#' and entry), so its information has at most their number of dimensions, at
+#' every value of the parameters. A patient, or an arm without covariate
+#' spread, gives one linear predictor; a second report of it gives the
+#' shape, which is then counted as known. The intercepts, shapes and slopes
+#' are assigned to numbers of the intercepts they enter, one each; a slope
+#' that some largest assignment leaves out cannot be claimed.
+#'
+#' Slopes that alias each other over the points of an intercept (its
+#' patients and every point of its arms) move its reports in fewer
+#' directions than they are many, so the intercept holds only slopes whose
+#' columns are independent there. An alias counts when
+#' `.exact_design_alias()` confirms it on the stored values, as for the
+#' verdict itself; one of the arms' means alone, which their spread breaks,
+#' is none. The size of the assignment stays an upper bound on the rank of
+#' the information: a report is a function of the linear predictors at the
+#' points of its intercept, so its derivatives are combinations of the rows
+#' of that intercept's design. Unknowns whose columns are independent over
+#' all reports have a nonzero minor, which expands by intercept into
+#' products of minors; one of these is nonzero, and it assigns to each
+#' intercept unknowns that are independent there, no more than its reports.
+#' Leaving an unconfirmed alias out only raises the bound.
+#'
+#' An intercept all of whose reports say only that the event came after (or
+#' before) one time gives the survival at that time alone. Under an
+#' accelerated failure time distribution that is a function of
+#' `(log(t) - eta) / sigma`, so `sigma` can grow with the slopes and
+#' `log(t) - mu` at an unchanged likelihood, however many patients there
+#' are. The check does not know the distribution of data, so unless the
+#' other intercepts can settle the shape, such an intercept is set aside:
+#' the rows of the others must separate the slope.
+#'
+#' The count bounds the rank at every value. At zero slopes the rank can be
+#' lower: reports of one time, status and entry then all move the shape and
+#' the intercept in one ratio, so patients who report one time cannot spare
+#' the report an arm of the same intercept needs. The location rule has no
+#' shape, so the slope must also be separated with the shape of its reports
+#' at zero slopes beside the locations (`.zero_slope_shape()`).
+#'
+#' A shape group counts as one unknown, a lower bound for the distributions
+#' with more (the generalized gamma and the flexible baselines). The counts
+#' are of stored values, with no tolerance and no draw.
+#' @param design From `.identification_design()`.
+#' @param p The slope parameter.
+#' @param aux_by,baseline As for `.identification_table()`.
+#' @return `TRUE` when the slope cannot be claimed.
+#' @noRd
+.survival_reports_short <- function(data, layout, design, p, aux_by,
+                                    baseline = NULL) {
+  covs <- data$covariates
+  text <- function(d) {
+    do.call(paste, c(lapply(unname(as.list(d)), function(v) {
+      sprintf("%.17g", as.numeric(v) + 0)
+    }), sep = "\r"))
+  }
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  agd <- data$agd$data
+  arm <- match(pseudo[[".arm"]], agd[[".arm"]])
+  spread <- .agd_row_spread(data)
+  x_int <- data$integration_points
+  # One key per covariate law: a patient's and a constant arm's its value.
+  law <- if (is.null(x_int)) .agd_declared_row_keys(data) else
+    .agd_row_keys(data)
+  flat <- !apply(spread, 1L, any)
+  if (!is.null(x_int) && any(flat)) {
+    law[flat] <- text(as.data.frame(matrix(x_int[flat, 1L, ],
+                                           ncol = length(covs))))
+  }
+  columns <- c(".time", ".start_time", ".delay_time", ".status")
+  obs <- data.frame(
+    row = c(seq_along(layout$mu_ipd), length(layout$mu_ipd) + arm),
+    mu = c(layout$mu_ipd, layout$mu_agd[arm]),
+    law = c(if (length(ipd)) text(ipd[covs]), law[arm]),
+    flat = c(rep(TRUE, length(layout$mu_ipd)), flat[arm]),
+    rbind(ipd[columns], pseudo[columns])
+  )
+  obs <- obs[!duplicated(obs[-1L]), ]
+  again <- duplicated(obs[c("mu", "law")])
+  n <- tabulate(obs$mu[!(obs$flat & again)], layout$n_mu)
+  # The points of each intercept, spread into the slope parameters. Before
+  # integration an arm is its means and one step along each covariate that
+  # varies within it.
+  pts <- .survival_arm_points(data, layout)
+  if (is.null(x_int) && length(layout$mu_agd)) {
+    means <- .agd_declared_means(data)
+    pts <- lapply(seq_len(nrow(means)), function(r) {
+      steps <- diag(length(covs))[spread[r, ], , drop = FALSE]
+      sweep(rbind(0, steps), 2L, means[r, ], "+")
+    })
+  }
+  at <- .survival_point_rows(data, layout, pts)
+  slope <- seq_len(layout$n_slope_par)
+  designs <- lapply(seq_len(layout$n_mu), function(a) {
+    unique(at$raw[at$g == a, , drop = FALSE])
+  })
+  varies <- function(raw) apply(raw, 2L, function(v) any(v != v[1L]))
+  slopes <- t(vapply(designs, varies, logical(length(slope))))
+  slopes <- matrix(slopes, layout$n_mu)
+  # Are these unknowns independent over the points of intercept `a`?
+  seen <- new.env()
+  independent <- function(a, set) {
+    set <- sort(intersect(set, slope))
+    if (length(set) < 2L) return(TRUE)
+    key <- paste(c(a, set), collapse = " ")
+    if (is.null(seen[[key]])) {
+      raw <- designs[[a]][, set, drop = FALSE]
+      one <- rep(1L, nrow(raw))
+      d <- c(list(raw = raw, g = one), .within_group_design(raw, one))
+      seen[[key]] <- .design_rank(d$x, d$tol) == length(set) ||
+        all(vapply(seq_along(set), function(q) {
+          .exact_design_alias(d, q) == "weak"
+        }, logical(1)))
+    }
+    seen[[key]]
+  }
+  # Which intercepts' numbers each unknown enters.
+  enters <- cbind(slopes, diag(layout$n_mu) == 1)
+  claims <- function(enters, n, q) {
+    without <- enters
+    without[, q] <- FALSE
+    .match_reports(enters, n, independent) >
+      .match_reports(without, n, independent)
+  }
+  if (identical(baseline, "none")) return(!claims(enters, n, p))
+  of_mu <- .survival_shape_groups(data, layout, aux_by)$of_mu
+  shape <- .zero_slope_shape(obs) * outer(of_mu[obs$mu], unique(of_mu), "==")
+  zero <- .within_group_design(cbind(design$z[obs$row, , drop = FALSE],
+                                     shape), obs$mu)
+  if (!.identified_on(zero$x, p, zero$tol) ||
+        !.column_separated(zero$x, p)) {
+    return(TRUE)
+  }
+  known <- of_mu[obs$mu[obs$flat & again]]
+  free <- setdiff(of_mu, known)
+  enters <- cbind(enters, outer(of_mu, free, "=="))
+  one_time <- vapply(seq_len(layout$n_mu), function(a) {
+    d <- obs[obs$mu == a, ]
+    all(d[[".status"]] %in% c(0, 2)) && all(d[[".delay_time"]] == 0) &&
+      length(unique(d[[".time"]])) == 1L
+  }, logical(1))
+  loose <- of_mu %in% free & one_time
+  if (any(loose)) {
+    others <- replace(n, loose, 0L)
+    settled <- vapply(seq_along(free), function(s) {
+      claims(enters, others, ncol(enters) - length(free) + s)
+    }, logical(1))
+    loose <- loose & !of_mu %in% free[settled]
+  }
+  if (any(loose)) {
+    rest <- design$z[!loose[design$mu], , drop = FALSE]
+    if (!nrow(rest) || !.identified_on(rest, p, design$tol) ||
+          !.column_separated(rest, p)) {
+      return(TRUE)
+    }
+    n[loose] <- 0L
+  }
+  !claims(enters, n, p)
+}
+
+#' The shape a report informs at zero slopes, per unit of its intercept
+#'
+#' The derivative of a report's log likelihood in the log shape over that in
+#' the intercept, for a Weibull baseline with shape 1 whose cumulative
+#' hazard at the last time is 1/2. At zero slopes the information of the
+#' reports has the rank of their covariate means beside this column, within
+#' the intercepts. Separation at one baseline is separation at almost
+#' every one, since the derivatives are analytic in the baseline.
+#' @param obs Reports, with `.time`, `.start_time`, `.delay_time`, `.status`.
+#' @noRd
+.zero_slope_shape <- function(obs) {
+  t <- obs[[".time"]]
+  entry <- obs[[".delay_time"]]
+  status <- obs[[".status"]]
+  rate <- 1 / (2 * max(t))
+  # The cumulative hazard and its derivative in the log shape.
+  haz <- function(u) rate * u
+  dhaz <- function(u) ifelse(u > 0, rate * u * log(pmax(u, 1e-300)), 0)
+  # An event in (from, t]: `from` is the entry of a left-censored time.
+  from <- ifelse(status == 3, obs[[".start_time"]], entry)
+  w <- 1 / expm1(haz(t) - haz(from))
+  part <- function(h, event) {
+    ifelse(status == 0, h(entry) - h(t),
+           ifelse(status == 1, event + h(entry) - h(t),
+                  h(entry) - h(from) + (h(t) - h(from)) * w))
+  }
+  part(dhaz, 1 + log(t)) / part(haz, 1)
+}
+
+#' The reason of a slope the reported times cannot settle
+#' @param slope From `.slope_words()`.
+#' @noRd
+.few_reports_reason <- function(slope) {
+  sprintf(paste(
+    "The arms' locations separate %s, but they report too few distinct times",
+    "to settle it together with the intercepts, the baseline shape and the",
+    "other slopes; check how the slope and the transported treatment effect",
+    "change under other priors."
+  ), slope)
+}
+
+#' The size of a largest assignment of unknowns to reports
+#'
+#' Each unknown goes to one intercept it enters; an intercept holds no more
+#' unknowns than it has reports, and only `independent` ones. Unknowns are
+#' added one at a time along a shortest chain of moves, which gives a
+#' largest assignment (matroid partition).
+#' @param enters Logical, intercepts by unknowns.
+#' @param n The reports of each intercept.
+#' @param independent A function of an intercept and a set of unknowns.
+#' @noRd
+.match_reports <- function(enters, n, independent = function(a, set) TRUE) {
+  owner <- integer(ncol(enters))
+  fits <- function(a, set) length(set) <= n[[a]] && independent(a, set)
+  for (q in seq_along(owner)) {
+    from <- integer(length(owner))
+    queue <- q
+    done <- FALSE
+    while (length(queue) && !done) {
+      u <- queue[[1L]]
+      queue <- queue[-1L]
+      for (a in setdiff(which(enters[, u]), owner[[u]])) {
+        held <- which(owner == a)
+        if (fits(a, c(held, u))) {
+          # Move the chain that led here, one place each.
+          to <- a
+          repeat {
+            left <- owner[[u]]
+            owner[[u]] <- to
+            if (u == q) break
+            to <- left
+            u <- from[[u]]
+          }
+          done <- TRUE
+          break
+        }
+        for (o in held) {
+          if (from[[o]] == 0L && fits(a, c(setdiff(held, o), u))) {
+            from[[o]] <- u
+            queue <- c(queue, o)
+          }
+        }
+      }
+    }
+  }
+  sum(owner > 0L)
+}
+
 #' Is a survival slope that the table finds aliased aliased exactly?
 #'
 #' The point system of the likelihood: each patient, and each point of
@@ -740,20 +994,33 @@
 #' @return `TRUE` when confirmed.
 #' @noRd
 .survival_slope_alias_exact <- function(data, layout, p) {
-  covs <- data$covariates
+  at <- .survival_point_rows(data, layout, .survival_arm_points(data, layout))
+  d <- c(at, .within_group_design(at$raw, at$g))
+  .exact_design_alias(d, p) != "weak"
+}
+
+#' The integration points of each reconstructed arm that carry weight
+#' @return A list of matrices, empty before [add_integration()].
+#' @noRd
+.survival_arm_points <- function(data, layout) {
   x_int <- data$integration_points
   n_agd <- length(layout$mu_agd)
-  pts <- if (n_agd && length(dim(x_int)) == 3L) {
-    n_int <- dim(x_int)[[2L]]
-    pw <- .point_weights(data$integration_counts) %||%
-      matrix(1 / n_int, n_agd, n_int)
-    lapply(seq_len(n_agd), function(k) {
-      m <- matrix(x_int[k, , ], n_int, length(covs))
-      m[pw[k, ] > 0, , drop = FALSE]
-    })
-  } else {
-    list()
-  }
+  if (!n_agd || length(dim(x_int)) != 3L) return(list())
+  n_int <- dim(x_int)[[2L]]
+  pw <- .point_weights(data$integration_counts) %||%
+    matrix(1 / n_int, n_agd, n_int)
+  lapply(seq_len(n_agd), function(k) {
+    m <- matrix(x_int[k, , ], n_int, length(data$covariates))
+    m[pw[k, ] > 0, , drop = FALSE]
+  })
+}
+
+#' Patients and arm points spread into the slope parameters of their group
+#' @param pts The points of each arm, or an empty list.
+#' @return A list: `raw`, one row per point, and `g`, its intercept.
+#' @noRd
+.survival_point_rows <- function(data, layout, pts) {
+  covs <- data$covariates
   x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]),
              do.call(rbind, c(list(matrix(0, 0L, length(covs))), pts)))
   storage.mode(x) <- "double"
@@ -764,8 +1031,7 @@
   for (c in seq_along(covs)) {
     raw[cbind(seq_len(nrow(x)), layout$slope_map[group, c])] <- x[, c]
   }
-  d <- c(list(raw = raw, g = mu), .within_group_design(raw, mu))
-  .exact_design_alias(d, p) != "weak"
+  list(raw = raw, g = mu)
 }
 
 #' Stop when a shape regression coefficient is not identified
