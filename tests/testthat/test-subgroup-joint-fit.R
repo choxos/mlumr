@@ -641,3 +641,38 @@ test_that("a simulated joint cohort recovers its coefficients", {
     expect_lt(z, 3, label = nm)
   }
 })
+
+test_that("joint cohorts alone, without patients, reach the program", {
+  # No patient and no ordinary row: the design holds the cells only.
+  rows <- data.frame(
+    study = rep(c("SA", "SB"), each = 5), trt = rep(c("A", "B"), each = 5),
+    sub = rep(c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"), 2),
+    n = rep(c(200, 100, 100, 120, 80), 2), r = rep(c(60, 20, 40, 30, 30), 2),
+    x1_mean = 0, x1_sd = 1, x2_mean = 0.4
+  )
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"), study = "study",
+                 subgroup = "sub", subgroup_method = "joint")
+  dat <- suppressWarnings(add_integration(
+    combine_data(agd = agd), n_int = 16L, verbose = FALSE, cor = diag(2),
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  raw <- .jf_stan(dat)
+  rotated <- .jf_stan(dat, qr = TRUE)
+  expect_identical(c(raw$n_ipd, raw$n_agd_rows, raw$G), c(0L, 0L, 2L))
+  for (g in 1:2) for (c in 1:4) {
+    expect_identical(unname(raw$Xq_cell[g, c, , ]),
+                     unname(cbind(g == 1, g == 2, raw$X_cell[g, c, , ])))
+    expect_equal(rotated$Xq_cell[g, c, , ] %*% solve(rotated$R_inv),
+                 raw$Xq_cell[g, c, , ], tolerance = 1e-10,
+                 ignore_attr = TRUE)
+  }
+  # The message that opens the fit counts the cohorts.
+  expect_message(
+    .mlumr_log_fit_start("m", "binomial", "logit", raw, "rstan",
+                         list(value = 2026L, source = "user"), TRUE),
+    "AgD cohorts of two tables: 2, total n = 400"
+  )
+})

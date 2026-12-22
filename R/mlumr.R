@@ -2593,6 +2593,9 @@ mlumr <- function(data,
     design <- rbind(design, d_cell)
   }
   n_rows <- nrow(design)
+  # The rows of the cells come last. A logical index: `-seq_len(0)` would take
+  # no row where every arm is a joint cohort and there are no patients.
+  in_cells <- seq_len(n_rows) > n_ipd + n_agd * n_int
 
   if (qr) {
     # A thin QR inverts R, so the design needs full column rank; a constant
@@ -2635,11 +2638,11 @@ mlumr <- function(data,
     }
     xq_ipd <- q_mat[seq_len(n_ipd), , drop = FALSE]
     xq_int_flat <- q_mat[n_ipd + seq_len(n_agd * n_int), , drop = FALSE]
-    xq_cell_flat <- q_mat[-seq_len(n_ipd + n_agd * n_int), , drop = FALSE]
+    xq_cell_flat <- q_mat[in_cells, , drop = FALSE]
   } else {
     xq_ipd <- d_ipd
     xq_int_flat <- d_int
-    xq_cell_flat <- design[-seq_len(n_ipd + n_agd * n_int), , drop = FALSE]
+    xq_cell_flat <- design[in_cells, , drop = FALSE]
     r_inv <- diag(nB)
   }
   # Reshape the AgD design rows back to [n_agd, n_int, nB] (inverse of the
@@ -3776,6 +3779,12 @@ mlumr <- function(data,
     mlumr_message(sprintf("  AgD: %d rows, total n = %d",
                           stan_data$n_agd_rows, sum(stan_data$n_agd)),
                   verbose = verbose)
+    # The cohorts of two tables are not among the rows.
+    if (isTRUE(stan_data$G > 0L)) {
+      mlumr_message(sprintf("  AgD cohorts of two tables: %d, total n = %d",
+                            stan_data$G, sum(stan_data$H[, 1L])),
+                    verbose = verbose)
+    }
   } else if (family == "normal") {
     mlumr_message(sprintf("  AgD: %d rows", stan_data$n_agd_rows),
                   verbose = verbose)
