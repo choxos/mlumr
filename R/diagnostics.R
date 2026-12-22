@@ -918,9 +918,10 @@ calculate_loo <- function(object,
 #' `elpd_i = log(sum_k w_k exp(elpd_loo_i,k))`, with `elpd_loo_i,k` the
 #' PSIS-LOO term of node `k`. The in-sample term is mixed the same way,
 #' `lpd_i = log(sum_k w_k exp(lpd_i,k))`, and `p_loo_i = lpd_i - elpd_i`.
-#' The Pareto k of each unit is the largest of the three nodes'; each
-#' node's are kept in the attribute `pareto_k_nodes`, and the node objects
-#' in `node_loo`.
+#' The Pareto k of each unit is the largest of the three nodes' and its
+#' effective size the smallest; each node's k are kept in the attribute
+#' `pareto_k_nodes`, and the node objects, with their smoothed weights, in
+#' `node_loo`.
 #' @noRd
 .joint_pooled_loo <- function(object, unit, ...) {
   nodes <- object$joint_pool$nodes
@@ -959,6 +960,13 @@ calculate_loo <- function(object,
     out$pointwise[, "influence_pareto_k"] <- apply(k_nodes, 1L, max)
   }
   out$diagnostics$pareto_k <- apply(k_nodes, 1L, max)
+  for (f in intersect(c("n_eff", "r_eff"), names(out$diagnostics))) {
+    out$diagnostics[[f]] <- do.call(pmin, lapply(per, function(l) {
+      l$diagnostics[[f]]
+    }))
+  }
+  # Smoothed weights belong to one node's draws; the mixture has none.
+  out["psis_object"] <- list(NULL)
   est <- function(x) c(sum(x), sqrt(n * stats::var(x)))
   out$estimates["elpd_loo", 1:2] <- est(elpd)
   out$estimates["p_loo", 1:2] <- est(lpd - elpd)
@@ -1606,6 +1614,9 @@ calculate_waic <- function(object,
 #' Implementations that subtract the sum of the squared weighted errors in
 #' the numerator, as `loo_R2()` in rstanarm does, give a value that differs
 #' from this one by a term of order `1 / n`.
+#' For a fit pooled over an estimated latent correlation the leave-one-out
+#' means are computed within each of its three fits and averaged at their
+#' fixed weights, as [calculate_loo()] averages their densities.
 #'
 #' Only the index patients enter: the aggregate rows have no patient-level
 #' outcomes, so both functions say so in a message (and refuse a fit
@@ -1721,14 +1732,10 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
          "variance to explain. `bayes_R2()` does not use the observed ",
          "outcomes and is still defined.", call. = FALSE)
   }
-  inp <- .loo_ipd_log_lik(object, n, "loo_R2()")
-  log_lik <- inp$log_lik
-  r_eff <- inp$r_eff
-  psis <- loo::psis(-log_lik, r_eff = r_eff)
-  e_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)
+  e_loo <- .loo_ipd_means(object, fitted$mu, "loo_R2()")
   # psis() warns on the k of the ratios alone; the k of each mean also
   # reflects the tails of the fitted means. The threshold is loo's own.
-  k_max <- min(1 - 1 / log10(nrow(log_lik)), 0.7)
+  k_max <- e_loo$k_max
   high <- sum(e_loo$pareto_k > k_max, na.rm = TRUE)
   if (high > 0L) {
     msg <- paste0("The Pareto k of the leave-one-out mean is above %.2f for ",
@@ -1743,6 +1750,37 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   w <- w / rowSums(w)
   .r_squared_result(.loo_r2_from_weights(fitted$y, mu_loo, w), "loo_R2",
                     summary, probs)
+}
+
+#' The patients' leave-one-out means
+#'
+#' `loo::E_loo()` of the fitted means `mu`. A fit pooled over the nodes of
+#' an estimated correlation holds one posterior per node, so the weights are
+#' smoothed within each node and the nodes' means are mixed at the rule's
+#' weights, as `.joint_pooled_loo()` mixes their densities: weights over the
+#' stacked draws would shift the nodes' shares by their fit to each patient.
+#' @param ... Passed to `loo::psis()`.
+#' @return A list: `value`, `pareto_k` (the largest over the nodes) and
+#'   `k_max`, loo's threshold (the smallest over the nodes).
+#' @noRd
+.loo_ipd_means <- function(object, mu, caller, ...) {
+  pool <- object$joint_pool
+  if (!is.null(pool)) {
+    per <- lapply(pool$fits, function(f) {
+      f$joint_pool <- NULL
+      mu_k <- suppressMessages(.ipd_fitted_means(f, aux = FALSE))$mu
+      .loo_ipd_means(f, mu_k, caller, ...)
+    })
+    get <- function(nm) do.call(cbind, lapply(per, `[[`, nm))
+    return(list(value = as.vector(get("value") %*% pool$nodes$weight),
+                pareto_k = apply(get("pareto_k"), 1L, max),
+                k_max = min(get("k_max"))))
+  }
+  inp <- .loo_ipd_log_lik(object, ncol(mu), caller)
+  psis <- loo::psis(-inp$log_lik, r_eff = inp$r_eff, ...)
+  e <- loo::E_loo(mu, psis, log_ratios = -inp$log_lik)
+  list(value = e$value, pareto_k = e$pareto_k,
+       k_max = min(1 - 1 / log10(nrow(mu)), 0.7))
 }
 
 #' The patients' pointwise log likelihood and its relative efficiency
@@ -1787,8 +1825,9 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
 #' studies the patients of every patient-level study enter together.
 #' Accuracy and balanced accuracy are for binary outcomes only. Like
 #' [loo_R2()] it stops where the posterior without a patient is not shown to
-#' be proper. A fit to
-#' multiply imputed data is refused, as by [loo_R2()].
+#' be proper, and refuses a fit to multiply imputed data. A fit pooled over an
+#' estimated latent correlation is read as [loo_R2()] reads it: the
+#' leave-one-out means of its three fits are averaged at their fixed weights.
 #' @param x An `mlumr_fit` object of the binomial, normal, Poisson or
 #'   negative binomial family.
 #' @param ... Passed to [loo::loo_predictive_metric()] (for example
@@ -1816,6 +1855,19 @@ loo_predictive_metric.mlumr_fit <- function(x, ...,
       "loo_predictive_metric(metric = \"%s\") is for binary outcomes; this ",
       "fit's patients are read as %s. Use \"mae\", \"rmse\" or \"mse\"."
     ), metric, x$likelihood[["ipd"]] %||% x$family), call. = FALSE)
+  }
+  if (!is.null(x$joint_pool)) {
+    # loo's function averages draws under one posterior's weights. Given the
+    # mixed means as draws that do not vary, any weights return them.
+    means <- .loo_ipd_means(x, fitted$mu, "loo_predictive_metric()", ...)
+    x <- x$joint_pool$fits[[2L]]
+    fitted$mu <- matrix(means$value, nrow(x$draws), length(means$value),
+                        byrow = TRUE)
+    inp <- .loo_ipd_log_lik(x, ncol(fitted$mu), "loo_predictive_metric()")
+    return(suppressWarnings(loo::loo_predictive_metric(
+      fitted$mu, fitted$y, inp$log_lik, ..., metric = metric,
+      r_eff = inp$r_eff
+    )))
   }
   inp <- .loo_ipd_log_lik(x, ncol(fitted$mu), "loo_predictive_metric()")
   loo::loo_predictive_metric(fitted$mu, fitted$y, inp$log_lik, ...,
