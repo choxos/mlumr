@@ -12,7 +12,7 @@
       "@type": "Dataset",
       "@id": "./",
       "name": "mlumr: Multilevel Unanchored Meta-Regression for Indirect Treatment Comparisons",
-      "description": "Bayesian multilevel unanchored meta-regression (ML-UMR) for indirect treatment comparisons of disconnected single-arm evidence, synthesizing individual patient data (IPD) and aggregate data (AgD) for binary, continuous, count, and survival outcomes.",
+      "description": "Bayesian multilevel unanchored meta-regression (ML-UMR) for indirect treatment comparisons of disconnected single-arm evidence, synthesizing individual patient data (IPD) and aggregate data (AgD) for binary, continuous, count, ordered categorical, and survival outcomes.",
       "datePublished": "2026-07-24",
       "license": { "@id": "https://spdx.org/licenses/GPL-3.0-only.html" },
       "author": [

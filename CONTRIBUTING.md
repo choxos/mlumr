@@ -76,7 +76,7 @@ the CRAN commit.
   documentation, and the `NEWS.md` bullet together in the same pull request.
 
 Between releases the integration branch carries a development version
-(`0.1.0.9000`), so add `NEWS.md` entries as the work lands rather than
+(such as `0.2.2.9000`), so add `NEWS.md` entries as the work lands rather than
 reconstructing them later. The development version is set in the first commit
 on a new pre-release branch, immediately after the release it follows, so no
 development commit carries a released version number. It is not bumped as work
@@ -137,6 +137,36 @@ For release-impacting changes, run:
 R CMD build .
 R CMD check --as-cran mlumr_*.tar.gz
 ```
+
+### What runs in continuous integration
+
+`.github/workflows/R-CMD-check.yaml` and `test-coverage.yaml` define the checks.
+
+Every pull request into `main` or a `pre-release/` branch runs:
+
+- `R CMD check --as-cran` on Ubuntu, Windows and macOS with the release version
+  of R, without the tests marked `skip_on_cran()`;
+- the full test suite with the Stan tests, the repository checks in
+  `tests/repo`, and a sampling test of three survival models through rstan;
+- the Stan export parity check;
+- the survival, layout and ordered parity gates, without their mutation
+  controls;
+- test coverage.
+
+A pull request that changes `inst/stan`, `tests/parity`, `src` or the check
+workflow also runs the mutation controls of the three gates, which show that
+each gate can fail, and the survival reuse gate. On any other pull request
+those jobs show as skipped.
+
+The weekly run (Monday, 06:00 UTC) runs all of the above except test coverage,
+the mutation controls and the reuse gate included. GitHub runs a schedule on
+the default branch only, so it checks `main`, not a pre-release branch. Start
+the workflow by hand to run the same jobs on another branch; a run started by
+hand also checks R devel and the previous R release on Ubuntu, and is needed
+before a CRAN submission.
+
+A push to `main` runs the Stan export parity check, the Ubuntu
+`R CMD check` and test coverage, and builds the website.
 
 When a change touches Stan models, survival handling, posterior summaries, or
 integration behavior, add or update tests that verify the statistical output or
