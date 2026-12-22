@@ -29,8 +29,9 @@ test_that("a slope only category shape informs stays refused far from zero", {
     tab <- .identification_table(dat, lay, "logit")
     c_row <- tab$label %in% "C"
     what <- paste("location", loc, "spread", s)
-    expect_false(tab$identified[c_row], label = what)
-    expect_match(tab$reason[c_row], "mirror image", label = what)
+    expect_true(is.na(tab$identified[c_row]), label = what)
+    expect_identical(nrow(.mirror_symmetries(dat, lay, "logit")), 1L,
+                     label = what)
     expect_error(.build_layout(dat, model = "relaxed", link = "logit",
                                cutpoints = "shared"), "mirror image",
                  label = what)

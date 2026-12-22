@@ -537,12 +537,11 @@
 #' `TRUE` stays only with a certificate of `.true_certificates()`, except
 #' under the identity link of the normal family, whose information is the
 #' linear system of the row means at every parameter value. `FALSE` from a
-#' numerical alias stays only when the alias is confirmed exactly; a mirror
-#' is not an alias and is left as it is. Otherwise the slope is not
-#' established, with the reason.
+#' numerical alias stays only when the alias is confirmed exactly.
+#' Otherwise the slope is not established, with the reason.
 #' @return A list: `identified` and `reason`.
 #' @noRd
-.certified_verdict <- function(sys, p, identified, reason, mirror, slope) {
+.certified_verdict <- function(sys, p, identified, reason, slope) {
   if (isTRUE(identified) && !sys$identity && is.na(sys$cert(p))) {
     return(list(identified = NA, reason = sprintf(paste(
       "The row means separate %s at zero slopes, but other slopes of the",
@@ -553,7 +552,7 @@
       "treatment effect change under other priors or a shared slope."
     ), slope)))
   }
-  if (isFALSE(identified) && !mirror && sys$alias(p) != "alias") {
+  if (isFALSE(identified) && sys$alias(p) != "alias") {
     return(list(identified = NA, reason = .rounding_scale_reason(slope)))
   }
   list(identified = identified, reason = reason)

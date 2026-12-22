@@ -573,8 +573,9 @@ one free are refused before sampling.}
 studies: the findings of \code{\link[=check_identification]{check_identification()}} a fit may proceed
 with, as a sensitivity analysis. \code{"set"}: slopes not identified as a set
 (the aggregate rows of a slope group without patients report fewer
-numbers than the unknowns they must determine); \code{"mirror"}: slopes of
-ordered data with an exact mirror image. By default (\code{character()})
+numbers than the unknowns they must determine); \code{"mirror"}: slopes with an
+exact mirror image that can transport differently. Both may be given.
+By default (\code{character()})
 such layouts are refused. With one of them the fit proceeds with a
 warning naming the finding, and the finding stays on the fit
 (\code{fit$layout}) and in \code{summary()}. A slope the data alias exactly is

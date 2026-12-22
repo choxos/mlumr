@@ -2,7 +2,8 @@
 # the expected Fisher information, on random layouts (seed 2026). Identified
 # slopes must have full information at zero slopes and at generic values;
 # slopes not identified must have deficient information at every generic
-# value (a mirror of ordered data is a finding, not an alias). The full
+# value. A mirror image is a finding beside the verdicts: its slopes have no
+# information at zero slopes, so none of them is identified there. The full
 # grid is a script beside the step's report; this is its reduced form.
 helpers <- c("helper-ordered-identification.R",
              "helper-identification-certificates.R")
@@ -35,14 +36,15 @@ test_that("the verdicts agree with the information in every family", {
       tab <- .identification_table(d, lay, link)
       rule <- ifelse(is.na(tab$identified), "NA",
                      as.character(tab$identified))
-      mirror <- grepl("mirror image", tab$reason)
+      mirror <- tab$parameter %in%
+        unlist(.mirror_symmetries(d, lay, link)$parameters)
       orc <- if (fam == "ordered") .oi_oracle(d, lay, "logit")$verdict else
         .oi_mean_oracle(d, lay, fam)
       lab <- paste(i, fam)
       expect_true(all(orc[rule == "TRUE"] == "TRUE"), label = lab)
       if (fam != "negbinomial") {
-        expect_true(all(orc[rule == "FALSE" & !mirror] == "FALSE"),
-                    label = lab)
+        expect_true(all(orc[rule == "FALSE"] == "FALSE"), label = lab)
+        expect_true(all(orc[mirror] != "TRUE"), label = lab)
       }
     }
   }

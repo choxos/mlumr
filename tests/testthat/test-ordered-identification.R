@@ -7,17 +7,24 @@
                        link = "logit", model = "relaxed") {
   lay <- .layout_skeleton(dat, model = model, intercepts = intercepts,
                           cutpoints = cutpoints)
-  list(table = .identification_table(dat, lay, link), layout = lay)
+  list(table = .identification_table(dat, lay, link), layout = lay,
+       symmetries = .mirror_symmetries(dat, lay, link))
 }
 
-# The verdict of treatment C's slope, and the oracle's.
+# The verdict of treatment C's slope, the oracle's, and the scope of its
+# mirror image that mlumr() refuses (`NULL` without one).
 .oid_c <- function(dat, ..., link = "logit") {
   got <- .oid_table(dat, ..., link = link)
   p <- got$table$parameter[got$table$label %in% "C"]
   set.seed(2026)
   oracle <- .oi_oracle(dat, got$layout, link)$verdict[[p]]
   list(identified = got$table$identified[[p]],
-       reason = got$table$reason[[p]], oracle = oracle)
+       reason = got$table$reason[[p]], oracle = oracle,
+       mirror = {
+         sym <- .refused_symmetries(got$symmetries)
+         sym <- sym[sym$label %in% "C", ]
+         if (nrow(sym)) sym$scope
+       })
 }
 
 test_that("a dichotomized row alone in its intercept is one mean constraint", {
@@ -36,15 +43,11 @@ test_that("two dichotomies at different cuts of one distribution are two constra
                      cov = cov)
     v <- .oid_c(dat)
     expect_identical(v$oracle, "shape", label = cov)
-    if (cov == "binary") {
-      # A binary covariate of mean 0.3 is not symmetric: not established.
-      expect_true(is.na(v$identified))
-      expect_match(v$reason, "shape of their category counts")
-    } else {
-      # Normal: the slope and its mirror image fit alike, refused.
-      expect_false(v$identified)
-      expect_match(v$reason, "mirror image")
-    }
+    expect_true(is.na(v$identified), label = cov)
+    expect_match(v$reason, "shape of their category counts", label = cov)
+    # A binary covariate of mean 0.3 is not symmetric; under a normal one
+    # the slope and its mirror image fit alike.
+    expect_identical(is.null(v$mirror), cov == "binary", label = cov)
   }
   # The same rows at one cut give one constraint, absorbed.
   one <- .oid_data(c("C", "C"), c("S3", "S3"), c(0.3, 0.3),
@@ -84,7 +87,7 @@ test_that("a complete row informs its slope through category shape only", {
   skewed <- .oid_data("C", "S3", 1.4, complete, cov = "gamma")
   v <- .oid_c(skewed)
   expect_true(is.na(v$identified))
-  expect_false(grepl("mirror", v$reason))
+  expect_null(v$mirror)
   expect_identical(v$oracle, "shape")
 })
 
@@ -94,17 +97,17 @@ test_that("a symmetric covariate gives an exact mirror, refused unless asked for
                     list(cov = "binary", mean = 0.5))) {
     dat <- .oid_data("C", "S3", spec$mean, complete, cov = spec$cov)
     v <- .oid_c(dat)
-    expect_false(v$identified, label = spec$cov)
-    expect_match(v$reason, "mirror image", label = spec$cov)
-    # Locally the information is of full rank: only the mirror is exact.
+    expect_type(v$mirror, "character")
+    # Locally the information is of full rank away from zero, so the slope
+    # keeps its rank verdict beside the finding.
+    expect_true(is.na(v$identified), label = spec$cov)
     expect_identical(v$oracle, "shape", label = spec$cov)
     # Allowing the mirror changes the decision to fit, never the finding.
     lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study",
                             cutpoints = "shared",
                             allow_unidentified = "mirror")
-    tab <- .identification_table(dat, lay, "logit")
-    expect_false(tab$identified[tab$label %in% "C"], label = spec$cov)
-    expect_match(v$reason, "mirror image", label = spec$cov)
+    expect_identical(.mirror_symmetries(dat, lay, "logit")$scope, v$mirror,
+                     label = spec$cov)
   }
   # A grid symmetric to the last bit: the mirror leaves every reported
   # probability equal and moves a category probability in a population of
@@ -171,7 +174,7 @@ test_that("the mirror needs one mean per intercept and slopes of the group alone
   expect_match(c_rows$reason[c_rows$covariate == "z"],
                "no subset of the rows certifies", fixed = TRUE)
   expect_true(is.na(c_rows$identified[c_rows$covariate == "x"]))
-  expect_false(grepl("mirror", c_rows$reason[c_rows$covariate == "x"]))
+  expect_identical(nrow(.oid_table(dat)$symmetries), 0L)
   # One row of C, x relaxed and z shared: z varies within the row with a
   # slope the patients' groups share, so no mirror.
   one <- .oid_data2("C", "S3", 0.3, -0.2, 1, complete)
@@ -181,9 +184,9 @@ test_that("the mirror needs one mean per intercept and slopes of the group alone
   x_c <- tab[tab$label %in% "C" & tab$covariate == "x", ]
   expect_true(is.na(x_c$identified))
   expect_match(x_c$reason, "shape of their category counts")
+  expect_identical(nrow(.mirror_symmetries(one, lay, "logit")), 0L)
   # Both relaxed: the mirror flips both slopes of C.
-  both <- .oid_table(one)$table
-  expect_true(all(both$identified[both$label %in% "C"] %in% FALSE))
+  expect_identical(.oid_table(one)$symmetries$covariates, "x, z")
   # Patients of C whose x varies and z does not: they identify C's x slope
   # and leave its z slope to the row, but the mirror would flip the x slope
   # their outcomes read, so no mirror.
@@ -217,6 +220,7 @@ test_that("the mirror needs one mean per intercept and slopes of the group alone
   c_rows <- tab[tab$label %in% "C", ]
   expect_true(c_rows$identified[c_rows$covariate == "x"])
   expect_true(is.na(c_rows$identified[c_rows$covariate == "z"]))
+  expect_identical(nrow(.oid_table(with_ipd)$symmetries), 0L)
   # A trichotomized row: two numbers, but the group has patients, so the
   # count statement does not apply.
   tri <- .oid_table(with_patients(c(12, 15, NA, 14)))$table
@@ -240,13 +244,14 @@ test_that("rows of one intercept on different distributions at one cut are row d
   expect_match(x_c$reason, "differing integration points")
   expect_false(grepl("category counts", x_c$reason))
   expect_false(.oid_c(dat)$identified)
-  # One normal covariate, one mean, other SDs: no category shape, so no
-  # mirror refusal, as for a binary outcome.
+  # One normal covariate, one mean, other SDs: no category shape, and a
+  # mirror image all the same, as for a binary outcome.
   spread <- .oid_data(c("C", "C"), c("S3", "S3"), c(0.3, 0.3), counts,
                       x_sd = c(0.6, 1.4))
   v <- .oid_c(spread)
   expect_true(is.na(v$identified))
   expect_match(v$reason, "differing integration points")
+  expect_type(v$mirror, "character")
 })
 
 test_that("a mirror that moves no population is not refused", {
@@ -257,12 +262,12 @@ test_that("a mirror that moves no population is not refused", {
                    rbind(c(12, 15, 9, 14), c(20, NA, 15, NA)), ipd_x = ipd_x)
   v <- .oid_c(dat)
   expect_true(is.na(v$identified))
-  expect_false(grepl("mirror", v$reason))
+  expect_null(v$mirror)
   # Another mean in one population, and the mirror is refused.
   moved <- .oid_data(c("C", "D"), c("S3", "S4"), c(0.25, 0.5),
                      rbind(c(12, 15, 9, 14), c(20, NA, 15, NA)),
                      ipd_x = ipd_x)
-  expect_false(.oid_c(moved)$identified)
+  expect_type(.oid_c(moved)$mirror, "character")
 })
 
 test_that("an intercept with patients does not absorb its rows' constraints", {
@@ -341,15 +346,15 @@ test_that("the verdicts agree with the expected Fisher information", {
     if (!is.null(.ordered_layout_graph(dat, lay, cp)$message)) next
     tab <- .identification_table(dat, lay, link)
     or <- .oi_oracle(dat, lay, link)
-    mirror <- grepl("mirror image", tab$reason)
     rule <- ifelse(is.na(tab$identified), "NA", as.character(tab$identified))
     lab <- sprintf("layout %d", i)
     # Identified: full rank at zero slopes and at generic values.
     expect_true(all(or$verdict[rule == "TRUE"] == "TRUE"), label = lab)
     # Aliased: deficient at generic values.
-    expect_true(all(or$verdict[rule == "FALSE" & !mirror] == "FALSE"),
-                label = lab)
-    # Not established, or a mirror: deficient at zero slopes.
+    expect_true(all(or$verdict[rule == "FALSE"] == "FALSE"), label = lab)
+    # Not established, or with a mirror image: deficient at zero slopes.
+    mirror <- tab$parameter %in%
+      unlist(.mirror_symmetries(dat, lay, link)$parameters)
     expect_true(all(or$verdict[rule == "NA" | mirror] %in%
                       c("shape", "FALSE")), label = lab)
     # The rank decisions have a wide margin.
@@ -496,8 +501,9 @@ test_that("mlumr() runs the same rule before fitting", {
                "allow_unidentified = \"mirror\"", fixed = TRUE)
   expect_warning(mirrored <- suppressMessages(.several_fit(
     sym, model = "relaxed", allow_unidentified = "mirror"
-  )), "Fitted although not identified")
-  expect_false(mirrored$layout$identification$identified[[3L]])
+  )), "Fitted although these slopes have an exact mirror image")
+  expect_true(is.na(mirrored$layout$identification$identified[[3L]]))
+  expect_identical(nrow(mirrored$layout$symmetries), 1L)
   expect_identical(mirrored$allow_unidentified, "mirror")
   # One dichotomy alone in its intercept: refused.
   one <- .oid_data("C", "S3", 0.3, c(20, NA, 15, NA))
@@ -552,8 +558,7 @@ test_that("logistic and uniform margins are symmetric too", {
   complete <- c(12, 15, 9, 14)
   for (cov in c("logis", "unif")) {
     v <- .oid_c(.oid_data("C", "S3", 0.3, complete, cov = cov))
-    expect_false(v$identified, label = cov)
-    expect_match(v$reason, "mirror image", label = cov)
+    expect_type(v$mirror, "character")
   }
 })
 
@@ -566,9 +571,8 @@ test_that("the mirror map leaves every kept unit's probabilities equal", {
   dat <- .oid_data2(c("C", "C"), c("S3", "S4"), c(0.3, -0.2), c(0.1, 0.4),
                     c(1, 1.3), rbind(complete, complete))
   got <- .oid_table(dat)
-  c_rows <- got$table[got$table$label %in% "C", ]
-  expect_true(all(c_rows$identified %in% FALSE))
-  expect_true(all(grepl("mirror image", c_rows$reason)))
+  expect_identical(got$symmetries$covariates, "x, z")
+  expect_identical(nrow(got$symmetries$centers[[1L]]), 2L)
   lay <- got$layout
   gap <- c(0.8, 1.1)
   beta <- c(0.7, -0.5)
@@ -682,9 +686,7 @@ test_that("the mirror reads its center from the declared law", {
     n_int = 32L, verbose = FALSE,
     x = distr(stats::qnorm, mean = 2 * x_mean, sd = x_sd)
   )))
-  v <- .oid_c(dat)
-  expect_false(v$identified)
-  expect_match(v$reason, "mirror image")
+  expect_type(.oid_c(dat)$mirror, "character")
 })
 
 test_that("a group with fewer kept constraints than unknowns says so", {
@@ -790,7 +792,7 @@ test_that("a constraint a cut point absorbed voids the mirror", {
   dat <- .oid_data(c("C", "C", "C"), c("S3", "S3", "S3"), c(0, 0, 1),
                    counts, x_sd = c(1, 2, 1))
   v <- .oid_c(dat, intercepts = "treatment", cutpoints = "treatment")
-  expect_false(grepl("mirror", v$reason))
+  expect_null(v$mirror)
   expect_true(is.na(v$identified))
   # The arithmetic of the counterexample, at a fixed intercept 0.3.
   q <- function(pts, mu, b, ck) mean(stats::plogis(mu + b * pts - ck))
@@ -806,7 +808,7 @@ test_that("a constraint a cut point absorbed voids the mirror", {
 test_that("a mirror finding says whether the grid is symmetric too", {
   complete <- c(12, 15, 9, 14)
   binary <- .oid_c(.oid_data("C", "S3", 0.5, complete, cov = "binary"))
-  expect_match(binary$reason, "in the declared law and on the integration")
+  expect_identical(binary$mirror, "declared law and grid")
   # The ranked construction reads a normal margin at its midpoint
   # quantiles, symmetric about the center for any number of points; the
   # stored points agree with their reflection up to rounding (to the last
@@ -815,8 +817,7 @@ test_that("a mirror finding says whether the grid is symmetric too", {
   for (spec in list(list(m = 0, n = 32L), list(m = 0.3, n = 32L),
                     list(m = 0, n = 7L))) {
     v <- .oid_c(.oid_data("C", "S3", spec$m, complete, n_int = spec$n))
-    expect_false(v$identified)
-    expect_match(v$reason, "in the declared law and on the integration")
+    expect_identical(v$mirror, "declared law and grid")
   }
   # A grid symmetric to the last bit, with one point moved by about one
   # unit in its last place as another platform's arithmetic can: still
@@ -827,39 +828,38 @@ test_that("a mirror finding says whether the grid is symmetric too", {
   dat$integration_points[r, k, 1L] <- dat$integration_points[r, k, 1L] *
     (1 + .Machine$double.eps)
   v <- .oid_c(dat)
-  expect_match(v$reason, "in the declared law and on the integration")
+  expect_identical(v$mirror, "declared law and grid")
   # The construction of mlumr 0.2.2 reads Sobol points 1 to n without the
   # origin, which are not symmetric: a finding about the declared law, and
   # the message says the grid differs.
   v <- .oid_c(.oid_data("C", "S3", 0.3, complete, construction = "legacy"))
-  expect_false(v$identified)
-  expect_match(v$reason, "not exactly symmetric")
+  expect_identical(v$mirror, "declared law")
 })
 
 test_that("a grid is symmetric when its reflection matches up to rounding", {
   x <- matrix(stats::qnorm((seq_len(8L) - 0.5) / 8), ncol = 1L)
-  expect_true(.ordered_grid_reflects(x, 1L, 0))
+  expect_true(.grid_reflects(x, 1L, 0))
   # Rounding: a few units in the last place.
   nudged <- x * (1 + 4 * .Machine$double.eps)
-  expect_true(.ordered_grid_reflects(nudged, 1L, 0))
+  expect_true(.grid_reflects(nudged, 1L, 0))
   # About a center of 100, the reflection 200 - x rounds at that scale.
-  expect_true(.ordered_grid_reflects(x + 100, 1L, 100))
+  expect_true(.grid_reflects(x + 100, 1L, 100))
   # One point moved by a thousandth of the spacing is not rounding.
   moved <- x
   moved[8L, 1L] <- moved[8L, 1L] + 1e-3 * diff(x[7:8, 1L])
-  expect_false(.ordered_grid_reflects(moved, 1L, 0))
+  expect_false(.grid_reflects(moved, 1L, 0))
   # Repeated points count with their multiplicity.
-  expect_true(.ordered_grid_reflects(matrix(c(-1, -1, 1, 1)), 1L, 0))
-  expect_false(.ordered_grid_reflects(matrix(c(-1, -1, -1, 1)), 1L, 0))
+  expect_true(.grid_reflects(matrix(c(-1, -1, 1, 1)), 1L, 0))
+  expect_false(.grid_reflects(matrix(c(-1, -1, -1, 1)), 1L, 0))
   # Two columns reflected together: central symmetry of the pairs, not of
   # each margin alone.
   pairs <- cbind(c(-1, 1, -2, 2), c(-2, 2, 1, -1))
-  expect_true(.ordered_grid_reflects(pairs, 1:2, c(0, 0)))
+  expect_true(.grid_reflects(pairs, 1:2, c(0, 0)))
   skew <- cbind(c(-1, 1, -2, 2), c(-2, 1, 2, -1))
-  expect_false(.ordered_grid_reflects(skew, 1:2, c(0, 0)))
+  expect_false(.grid_reflects(skew, 1:2, c(0, 0)))
   # A column left alone must match as it is.
-  expect_true(.ordered_grid_reflects(cbind(c(-1, 1), c(3, 3)), 1L, c(0, 3)))
-  expect_false(.ordered_grid_reflects(cbind(c(-1, 1), c(3, 4)), 1L, c(0, 3)))
+  expect_true(.grid_reflects(cbind(c(-1, 1), c(3, 3)), 1L, c(0, 3)))
+  expect_false(.grid_reflects(cbind(c(-1, 1), c(3, 4)), 1L, c(0, 3)))
 })
 
 test_that("the count spends one unknown per independent nuisance direction", {

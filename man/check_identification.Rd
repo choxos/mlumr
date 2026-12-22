@@ -126,7 +126,11 @@ the fields that differ), and warns when there are any.
 Data of the second shape and their fits add \code{deficient_sets}, one row
 per set of slopes not identified as a set (\code{set}, \code{group}, \code{label},
 \code{parameters}, \code{covariates}, \code{rows}, \code{observables}, \code{nuisance_rank},
-\code{slopes}, \code{deficiency} and \code{proof}), and \code{allow_unidentified}.
+\code{slopes}, \code{deficiency} and \code{proof}); \code{symmetries}, one row per group
+of slopes with a mirror image (\code{group}, \code{label}, \code{covariates},
+\code{transformation}, \code{scope}, \code{transport}, \code{witness}, \code{peeled},
+\code{parameters}, \code{centers}, a matrix of the center of each reflected
+covariate by intercept, and \code{rows}); and \code{allow_unidentified}.
 
 Ordered data and fits add \code{family} (\code{"ordered"}), \code{cutpoints} and
 \code{boundaries}, a list of \code{table}, one row per cut point set and boundary
@@ -301,19 +305,18 @@ stand for the points as a whole: each row's mean and that mean moved by
 its SD in each covariate that can vary, so a covariate without spread of
 its own can still be separated through the spread of another.
 
-Without integration points the verdict is for the declared summaries:
-the check cannot know what a grid will realize. A grid with few points
-can realize less variation than declared, in particular for a rare binary
+Without integration points the verdict is for the declared summaries: the
+check cannot know what a grid will realize. A grid with few points can
+realize less variation than declared, in particular for a rare binary
 covariate, whose points can all be 0; a slope whose covariate takes one
 value over the points of the rows that would inform it is then not
-identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that
-describes the fit, except for the mirror of ordered data (section
-Ordered categorical data), which is a finding about the declared law
-and says whether the fit's points share it. The rows of a subgroup table, and the three margins of
-an arm declared with \code{subgroup_method = "joint"}, have no declared means
-of their own: their profiles are those of the arm's distribution given
-each condition, which \code{\link[=add_integration]{add_integration()}} builds, so such data are
-refused until then.
+identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that describes
+the fit; a mirror image (section Slopes with a mirror image) is a finding
+about the declared law and says whether the fit's points share it. The rows
+of a subgroup table, and the three margins of an arm declared with
+\code{subgroup_method = "joint"}, have no declared means of their own: their
+profiles are those of the arm's distribution given each condition, which
+\code{\link[=add_integration]{add_integration()}} builds, so such data are refused until then.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is
@@ -357,6 +360,54 @@ geometry verdict. For a fit to multiply imputed data the interactions are
 summarized from the mixed draws of every imputation, and the sources come
 from the first imputation, with a note naming any imputation whose sources
 differ.
+}
+
+\section{Slopes with a mirror image}{
+
+The check also reports slopes the data cannot tell from their negatives
+(\code{symmetries}), in every family. In a slope group without patients let
+\code{F} be the covariates that vary within its aggregate rows, and let their
+joint law in every row of intercept \code{a} be symmetric about one center
+\code{m_a}. Then replacing the slopes \code{beta_F} by \code{-beta_F} and \code{mu_a} by
+\verb{mu_a + 2 m_a' beta_F} leaves the law of the linear predictor over every
+row unchanged, and with it everything an aggregate row reports: its mean
+outcome, variance, category probabilities, or survival curve, under any
+link, dispersion, cut points or baseline shape. A population whose mean of
+\code{F} is not \code{m_a} can have another mean outcome at the two, so the
+transported answer can depend on a sign the data do not give.
+
+The check certifies this from the declared distributions of
+\code{\link[=add_integration]{add_integration()}}: normal, logistic or uniform margins, a binary
+covariate of probability 1/2, or a row given as strata whose table is
+symmetric (\code{\link[=set_strata]{set_strata()}}), with exactly one center per intercept (a
+covariate constant in a row must be constant at the center). All of \code{F}
+is reflected together: the Gaussian copula with symmetric margins is
+symmetric under reflecting every coordinate, whatever the correlations,
+and not under reflecting a part of them, so a covariate whose slope
+another group shares must not vary within the rows. Nor may a covariate of
+a shape regression, on which the curve depends outside the linear
+predictor. A row alone in its intercept that is read through its mean is
+set aside, since the intercept solves it again (\code{peeled}); a constraint of
+ordered rows that a cut point absorbed voids the certificate, since the
+cut point could need a value out of order. Rows of a subgroup table, joint
+arms and categorical indicators are not certified. The check is
+sufficient, not necessary: slopes it does not certify may still have a
+mirror image. Under the identity link of the normal family such slopes are
+aliased outright, so none is reported.
+
+The per-slope verdicts are unchanged by the finding: the rows can separate
+the slope locally around either image. \code{scope} says whether the stored
+integration points, on which the fit computes its likelihood, are
+symmetric too, up to the rounding of their computation (then the two fit
+alike) or not (then nearly alike, by integration error, which is no
+evidence for a sign). \code{transport} is \code{"can change"} when a study
+population has another mean of a reflected covariate, the first of which
+is \code{witness}, and \code{"not shown"} otherwise. \code{\link[=mlumr]{mlumr()}} refuses a layout with
+an image that can change transport unless \code{allow_unidentified} includes
+\code{"mirror"}; with it the fit proceeds with a warning, and the finding stays
+on the fit and in \code{summary()}. The posterior of such a fit can have two
+modes that the chains do not move between: the share of chains in each is
+not its posterior probability, so report the transported answers of both.
 }
 
 \section{Survival data}{
@@ -461,49 +512,23 @@ left with one constraint. An intercept without patients whose rows
 report one boundary on one distribution is the common case: its rows
 give one mean constraint, which the intercept absorbs.
 
-Otherwise the slope is not established (\code{NA}). A row that keeps two or
-more boundaries may inform it through the shape of its category counts
-(role \code{"category shapes"}, basis \code{"aggregate category shapes"}), which
-depends on the spread of the linear predictor over the row's points.
-That information vanishes as the slope goes to 0; for normal covariates
-it reads only the variance of the linear predictor; and for covariates
-distributed symmetrically about the row's mean it does not give the
-sign. When the rows of a slope group without patients keep fewer numbers
-than the unknowns they must determine (its own slopes whose covariates
-vary, and its intercepts and the free cut points only they reach,
-counted by the rank of their incidence), the reason says so with both
-counts: the information is short by at least their difference at every
-value of the parameters, and the slopes cannot be determined together.
-At a singular value they can still be unique, so this is a statement
-about the information and about the set, not about which slope.
+Otherwise the slope is not established (\code{NA}). A row that keeps two or more
+boundaries may inform it through the shape of its category counts (role
+\code{"category shapes"}, basis \code{"aggregate category shapes"}), which depends on
+the spread of the linear predictor over the row's points. That information
+vanishes as the slope goes to 0; for normal covariates it reads only the
+variance of the linear predictor; and for covariates distributed
+symmetrically about the row's mean it does not give the sign (section
+Slopes with a mirror image). When the rows of a slope group without
+patients keep fewer numbers than the unknowns they must determine (its own
+slopes whose covariates vary, and its intercepts and the free cut points
+only they reach, counted by the rank of their incidence), the reason says
+so with both counts: the information is short by at least their difference
+at every value of the parameters, and the slopes cannot be determined
+together. At a singular value they can still be unique, so this is a
+statement about the information and about the set, not about which slope.
 
-A mirror is reported as not identified. When the rows of a slope group
-without patients inform its own slopes through category shape, every
-covariate varying within them has a slope of that group alone, the
-declared distributions of those covariates are symmetric about the
-rows' centers (normal, logistic or uniform margins, or a binary
-covariate of mean 1/2), the rows of each intercept share one center,
-and no constraint of the group was absorbed by a cut point, then the
-slopes and their mirror image, with the intercepts moved, give the same
-likelihood and can transport differently to a population of another
-mean. Every varying covariate is reflected at once, so the joint law is
-needed, not only the margins: the Gaussian copula of \code{\link[=add_integration]{add_integration()}}
-with symmetric margins is symmetric under reflecting all coordinates
-together, whatever their correlations, and a covariate whose slope
-another group shares is required not to vary, since reflecting part of
-a correlated vector is not a symmetry. A cut point that absorbed a
-constraint could need a value out of order after the reflection, so
-such groups get no certificate. The finding is about the declared law;
-the reason says whether the stored integration points, on which the fit
-computes its likelihood, are symmetric too, up to the rounding of their
-computation (then the two fit alike) or not (then nearly alike, by
-integration error, which is no evidence for a sign). This is the one finding that reads the declared
-law rather than the points, so it is judged after \code{\link[=add_integration]{add_integration()}}
-only. \code{\link[=mlumr]{mlumr()}} refuses such a layout; with
-\code{allow_unidentified = "mirror"} it fits it with a warning as a
-sensitivity analysis, and the finding stays as it is. The check is
-sufficient, not necessary: a slope it does not certify may still have a
-mirror image. With two categories the check is that of a binary
+With two categories the check is that of a binary
 outcome. Subgroup tables and strata do not take ordered rows yet
 (\code{\link[=set_agd]{set_agd()}}, \code{\link[=set_strata]{set_strata()}}).
 }

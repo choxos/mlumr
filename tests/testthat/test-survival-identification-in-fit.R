@@ -130,10 +130,11 @@ test_that("a survival slope is refused only on an exact alias", {
   b <- tab[tab$label %in% "B" & tab$covariate == "x1", ]
   expect_true(is.na(b$identified))
   expect_match(b$reason, "close to an alias, which the stored values do not")
-  # Centering would merge those points, so the fit keeps the origin.
+  # Centering would merge those points, so the fit keeps the origin. The
+  # normal covariate of B and C also has a mirror image.
   got <- warnings_of(suppressMessages(mocked_fit(
     near, model = "relaxed", relax = "x1", distribution = "weibull",
-    center = FALSE
+    center = FALSE, allow_unidentified = "mirror"
   )))
   expect_true(any(grepl("close to an alias", got$warnings)))
 })
