@@ -785,16 +785,16 @@
 #' points) of an estimand: the fitted mean `m_c = mean(c)`, the finer mean
 #' with the draws as they are `m_i = mean(f)` and reweighted
 #' `m_f = sum(w f)`. The shift is `m_f - m_c`, its integral part
-#' `m_i - m_c` and its posterior part `m_f - m_i`. Its Monte Carlo variance
-#' is that of the mean of `S w (f - m_f) - (c - m_c)` over the draws, the
-#' linearized error of the difference (`.resolution_mc_error()`); that of
-#' the finer mean alone, of `S w (f - m_f)`.
+#' `m_i - m_c` and its posterior part `m_f - m_i`. The Monte Carlo variance
+#' of the finer mean is that of the mean of `S w (f - m_f)` over the draws
+#' (`.resolution_mc_error()`); that of the shift is
+#' `.resolution_shift_error()`'s.
 #' An estimand that is not finite at some draw, in the fitted or the finer
 #' reading (a median not reached, a ratio over zero, a link at its
 #' boundary), has none of these: its row is `NA` but for `undefined`, the
 #' number of such draws.
 #' @return A data frame, one row per estimand: `mean`, `var`, `fine_mean`,
-#'   `integral_mean`, `shift`, `mcse`, `fine_mcse`, `undefined`.
+#'   `integral_mean`, `fine_mcse`, `undefined`.
 #' @noRd
 .resolution_shift <- function(coarse, fine, w, chain_id = NULL) {
   S <- nrow(coarse)
@@ -806,19 +806,46 @@
     undefined <- sum(!is.finite(c_j) | !is.finite(f_j))
     if (undefined > 0L) {
       return(c(mean = NA_real_, var = NA_real_, fine_mean = NA_real_,
-               integral_mean = NA_real_, shift = NA_real_, mcse = NA_real_,
-               fine_mcse = NA_real_, undefined = undefined))
+               integral_mean = NA_real_, fine_mcse = NA_real_,
+               undefined = undefined))
     }
     m_c <- mean(c_j)
-    m_i <- mean(f_j)
     m_f <- sum(w * f_j)
-    psi <- S * w * (f_j - m_f)
     c(mean = m_c, var = stats::var(c_j), fine_mean = m_f,
-      integral_mean = m_i, shift = m_f - m_c,
-      mcse = .resolution_mc_error(psi - (c_j - m_c), chain_id),
-      fine_mcse = .resolution_mc_error(psi, chain_id), undefined = 0)
+      integral_mean = mean(f_j),
+      fine_mcse = .resolution_mc_error(S * w * (f_j - m_f), chain_id),
+      undefined = 0)
   })
   as.data.frame(do.call(rbind, out))
+}
+
+
+#' The Monte Carlo error of the standardized shift from one part's draws
+#'
+#' The shift is `D = (M_f - M) / s`, with `M` and `s` the mean and the SD of
+#' the fitted mixture. A draw moves `D` through the difference of the means
+#' and through `s`, whose variance is estimated from the same draws: the
+#' linearized term of a draw of this part is
+#' `(S w (f - m_f) - (c - m_c)) / s - D / (2 s^2) (q - mean(q))` with
+#' `q = (c - M)^2`. The derivative of the variance in `M` is zero.
+#' @param part The part's `.resolution_shift()`.
+#' @param mean,sd,shift `M`, `s` and `D`, one per estimand; `NA` for an
+#'   estimand without a posterior SD.
+#' @return One number per estimand, in fitted posterior SDs.
+#' @noRd
+.resolution_shift_error <- function(coarse, fine, w, chain_id, part, mean, sd,
+                                    shift) {
+  S <- nrow(coarse)
+  chain_id <- if (length(chain_id) == S && !anyNA(chain_id)) chain_id else
+    rep(1L, S)
+  vapply(seq_len(ncol(coarse)), function(j) {
+    if (is.na(shift[[j]])) return(NA_real_)
+    z <- (coarse[, j] - mean[[j]]) / sd[[j]]
+    x <- (S * w * (fine[, j] - part$fine_mean[[j]]) -
+            (coarse[, j] - part$mean[[j]])) / sd[[j]]
+    .resolution_mc_error(x - shift[[j]] / 2 * (z^2 - base::mean(z^2)),
+                         chain_id)
+  }, numeric(1))
 }
 
 
@@ -869,6 +896,7 @@
                                k_threshold = NULL, min_ess = 100) {
   comp_rows <- list()
   parts <- list()
+  weights <- list()
   for (i in seq_along(components)) {
     cmp <- components[[i]]
     S <- length(cmp$lr)
@@ -879,6 +907,7 @@
     converged <- is.na(rhat) || rhat <= 1.05
     sh <- .resolution_shift(cmp$coarse, cmp$fine, wt$w, cmp$chain_id)
     parts[[i]] <- sh
+    weights[[i]] <- wt$w
     comp_rows[[i]] <- data.frame(
       component = cmp$label %||% "fit", proportion = proportions[[i]],
       n_int = cmp$n_int, n_int_fine = cmp$n_fine, draws = S,
@@ -895,29 +924,38 @@
   v_c <- as_mat(get("var"))
   m_f <- as_mat(get("fine_mean"))
   m_i <- as_mat(get("integral_mean"))
-  se <- as_mat(get("mcse"))
   se_f <- as_mat(get("fine_mcse"))
   undefined <- rowSums(as_mat(get("undefined")))
   mean_c <- drop(m_c %*% p)
   sd_c <- sqrt(drop((v_c + (m_c - mean_c)^2) %*% p))
   mean_f <- drop(m_f %*% p)
   mean_i <- drop(m_i %*% p)
+  defined <- undefined == 0
+  # An estimand that does not vary over the draws, but for the rounding of
+  # its mean, has no posterior SD and no Monte Carlo error; it is within
+  # tolerance when it does not move, and beyond it when it does.
+  still <- defined & !is.na(sd_c) & sd_c <= 1e-12 * abs(mean_c)
+  scale <- ifelse(defined & !still & !is.na(sd_c), sd_c, NA_real_)
+  in_sd <- function(move) {
+    move[still] <- ifelse(abs(move) <= 1e-12 * abs(mean_c), 0,
+                          sign(move) * Inf)[still]
+    move[!still] <- (move / scale)[!still]
+    move
+  }
+  shift <- in_sd(mean_f - mean_c)
+  integral <- in_sd(mean_i - mean_c)
+  posterior <- in_sd(mean_f - mean_i)
   # The parts are sampled at the fit's one seed, so their errors can move
   # together: the sum bounds the error whatever their correlation.
-  mcse <- drop(se %*% p)
   fine_mcse <- drop(se_f %*% p)
-  defined <- undefined == 0
-  # An estimand that does not vary over the draws has no posterior SD; it
-  # is within tolerance when it does not move.
-  still <- defined & !is.na(sd_c) & sd_c == 0
-  scale <- ifelse(defined & !is.na(sd_c) & sd_c > 0, sd_c, NA_real_)
-  shift <- (mean_f - mean_c) / scale
-  mcse_sd <- mcse / scale
-  shift[still] <- ifelse(abs(mean_f - mean_c)[still] <= 1e-12, 0, Inf)
+  se <- as_mat(vapply(seq_along(components), function(i) {
+    cmp <- components[[i]]
+    .resolution_shift_error(cmp$coarse, cmp$fine, weights[[i]], cmp$chain_id,
+                            parts[[i]], mean_c, scale,
+                            ifelse(still, NA_real_, shift))
+  }, numeric(length(shift))))
+  mcse_sd <- drop(se %*% p)
   mcse_sd[still] <- 0
-  integral <- (mean_i - mean_c) / scale
-  integral[still] <- shift[still]
-  posterior <- shift - integral
   judged <- !is.na(shift) & !is.na(mcse_sd)
   band_lo <- ifelse(judged, abs(shift) - 2 * mcse_sd, NA_real_)
   band_hi <- ifelse(judged, abs(shift) + 2 * mcse_sd, NA_real_)
@@ -1145,7 +1183,10 @@
 #' `(m_f - m) / sd`: its integral part `(m_i - m) / sd` is the move of the
 #' estimand's own integral, and its posterior part `(m_f - m_i) / sd` the
 #' move of the posterior. An estimand of the patients' own population has no
-#' integral part.
+#' integral part. The Monte Carlo error of the shift holds that of the
+#' means and that of `sd`, which is estimated from the same draws. An
+#' estimand that does not vary over the draws has no `sd`: its shift is 0
+#' when it does not move and infinite when it does.
 #'
 #' **Verdicts.** A shift counts as within or beyond tolerance only when it
 #' is clear of `tolerance` by twice its Monte Carlo error, and is otherwise

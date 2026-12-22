@@ -176,6 +176,44 @@ test_that("parts that hold the same draws give the error of one of them", {
   expect_identical(four$verdict, single$verdict)
 })
 
+test_that("the error of a shift holds that of the posterior SD", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  S <- 400L
+  # Independent draws whose integral moves every one by the same amount: the
+  # difference of the means has no error, and D = 1 / sd has the error of
+  # the SD, whose variance is D^2 / (2 S) for normal draws.
+  move <- function(x, D) {
+    cmp <- .rc_toy(S = length(x))
+    cmp$lr <- rep(0, length(x))
+    cmp$coarse <- cbind(x)
+    cmp$fine <- cbind(x + D)
+    cmp
+  }
+  assess <- function(cmp) {
+    .resolution_assess(list(cmp), 1, tolerance = 0.05)$estimands
+  }
+  runs <- vapply(1:100, function(i) {
+    est <- assess(move(stats::rnorm(S), 1))
+    c(est$shift, est$mcse)
+  }, numeric(2))
+  expect_equal(mean(runs[2L, ]), sqrt(1 / (2 * S)), tolerance = 0.05)
+  covered <- mean(abs(runs[1L, ] - 1) <= stats::qnorm(0.975) * runs[2L, ])
+  expect_gt(covered, 0.95 - 4 * sqrt(0.95 * 0.05 / 100))
+  # An estimand without a posterior SD keeps numbers that add up.
+  flat <- move(rep(0.1, S), 0.2)
+  est <- assess(flat)
+  expect_identical(c(est$shift, est$integral, est$posterior, est$mcse),
+                   c(Inf, Inf, 0, 0))
+  expect_identical(est$verdict, "beyond tolerance")
+  # A constant of three parts, whose weighted mean is only its rounding away.
+  still <- move(rep(0.1, S), 0)
+  est <- .resolution_assess(rep(list(still), 3L), c(1, 4, 1) / 6,
+                            tolerance = 0.05)$estimands
+  expect_identical(c(est$shift, est$mcse), c(0, 0))
+  expect_identical(est$verdict, "within tolerance")
+})
+
 test_that("the overall verdict is the worst and says what to do", {
   est <- data.frame(verdict = c("within tolerance", "beyond tolerance"))
   comp <- data.frame(trusted = TRUE)
