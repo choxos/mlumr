@@ -1002,7 +1002,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   outcome_mean = "mean_score",
 #'   outcome_se = "se_score",
 #'   outcome_n = "n_total",
-#'   cov_means = c("age_mean", "sex_prop")
+#'   cov_means = c("age_mean", "sex_prop"),
+#'   cov_sds = c("age_sd", NA)
 #' )
 #'
 #' # Count outcome
@@ -1012,7 +1013,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   family = "poisson",
 #'   outcome_r = "n_events",
 #'   outcome_E = "person_years",
-#'   cov_means = c("age_mean", "sex_prop")
+#'   cov_means = c("age_mean", "sex_prop"),
+#'   cov_sds = c("age_sd", NA)
 #' )
 #' }
 set_agd <- function(data, treatment,
