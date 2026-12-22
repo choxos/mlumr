@@ -303,6 +303,9 @@ test_that("binary patients paired with counts take the penalty", {
   expect_identical(res$family, "poisson")
   expect_identical(res$penalty, "firth")
   expect_true(is.finite(res$estimate) && is.finite(res$se))
+  if (requireNamespace("detectseparation", quietly = TRUE)) {
+    expect_identical(res$separation$status, "separated")
+  }
   # The fitted model carries the offset, and glm() refits its null model.
   fit <- res$glm_fit
   expect_equal(unname(fit$offset), log(frames$ipd$fu))
@@ -396,6 +399,20 @@ test_that("the penalty is refused where there is no binary outcome model", {
   # Count patients beside binary rows: the outcome model is a count model.
   refused(.mixed_data("poisson", "binomial"),
           "family = 'poisson' is not binary")
+  # Ordered data with three categories.
+  frame <- .pen_frame()
+  frame$cat <- c("low", "mid", "high")[1L + frame$y + (frame$x1 > 1)]
+  agd <- data.frame(trt = "B", low = 90, mid = 40, high = 20, x1_mean = 0.2,
+                    x1_sd = 1, x2_mean = 0.15)
+  cats <- c("low", "mid", "high")
+  refused(.pen_points(combine_data(
+    set_ipd(frame, "trt", "cat", c("x1", "x2"), family = "ordered",
+            categories = cats),
+    set_agd(agd, "trt", family = "ordered", outcome_r = cats,
+            categories = cats, cov_means = c("x1_mean", "x2_mean"),
+            cov_sds = c("x1_sd", NA), cov_types = c("continuous", "binary"))
+  )), "more than two categories is a cumulative link model")
+  refused(.agd_only_sim("binomial")$data, "aggregate sources only")
   expect_error(stc(.pen_data(), penalty = "ridge"), "should be one of")
 })
 

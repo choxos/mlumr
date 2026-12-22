@@ -440,8 +440,12 @@
 #' logit, probit and complementary log-log links that this estimate is finite
 #' whenever the design has full rank. Their model has no offset; with the
 #' follow-up offset of binary patients paired with counts the finiteness was
-#' checked numerically only. Collinear covariates are refused as without the
-#' penalty. The penalty is never chosen for you: the refusal names it.
+#' checked numerically only. In a small data set the penalized likelihood can
+#' have several local maxima, mostly under the complementary log-log link; the
+#' fit is started from several points and keeps the highest maximum it
+#' reaches, which is not proof that there is no higher one. Collinear
+#' covariates are refused as without the penalty. The penalty is never chosen
+#' for you: the refusal names it.
 #'
 #' The penalty also draws the predicted probabilities toward 1/2 (logit and
 #' probit) or about 0.8 (complementary log-log), and the standardized risk is
@@ -462,22 +466,23 @@
 #' [prior_sensitivity()].
 #'
 #' The intervals are the delta-method ones, with the inverse expected
-#' information at the estimate as the covariance. In simulations of eight
-#' designs (30 to 200 patients, true standardized risks from 0.01 to 0.62, all
+#' information at the estimate as the covariance. In simulations of nine
+#' designs (30 to 200 patients, true standardized risks from 0.01 to 0.63, all
 #' three links, 2000 samples each) the 95% intervals of the link-scale effect,
 #' the risk difference and the standardized risk covered the truth in 94% to
 #' 99% of all samples. In the samples that were separated they can fall short:
-#' in the six designs that gave such samples at a risk of 5% or more, the
-#' interval of the risk difference covered in 89% to 93% of them. With 150
+#' in the seven designs that gave such samples at a risk of 5% or more, the
+#' interval of the risk difference covered in 89% to 96% of them. With 150
 #' patients, four covariates and a risk of 5%, the risk of the separated
 #' samples was underestimated by 0.017 on average, and every interval of the
 #' risk difference that missed lay below the truth. With 30 patients and a
 #' strong covariate the interval of the standardized risk covered in 87% of the
-#' 78 separated samples. With a risk of 1% in 60 patients the intervals were
-#' wide and covered in 97% to 99% of all samples.
+#' 78 separated samples; with a stronger one, in 96% of 721. With a risk of 1%
+#' in 60 patients the intervals were wide and covered in 97% to 99% of all
+#' samples.
 #'
 #' In the samples that were not separated the root mean squared errors of the
-#' three quantities were at most 1% above those of maximum likelihood, and
+#' three quantities were at most 2% above those of maximum likelihood, and
 #' mostly below. The second estimate of the intercept is what keeps a low risk
 #' low: without it the standardized risk was 0.070 on average where the truth
 #' was 0.053, and 0.025 where it was 0.010. It has a price: the root mean
