@@ -60,7 +60,11 @@ probabilities (binomial), means
 (normal), or rates (count). For \code{"link"}: the fitted link applied to the
 population-standardized response mean, \code{g(E[g^{-1}(eta)])}. This is the
 marginal link-scale prediction used by G-computation; it is generally not
-the mean conditional linear predictor \code{E[eta]}.}
+the mean conditional linear predictor \code{E[eta]}. For an ordered fit:
+\code{"response"} (default, the probability of each category),
+\code{"cumulative"} (the probability of at least each category above the
+first), \code{"link"} (the fitted link of that probability) or \code{"score"}
+(the mean of \code{scores}); see "Ordered categorical outcomes" in Details.}
 
 \item{summary}{Return summary statistics (\code{TRUE}) or full posterior draws (\code{FALSE})}
 

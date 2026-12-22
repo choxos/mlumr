@@ -15,7 +15,15 @@
 #' @param effect Which effect measure. For binomial: `"all"`, `"link_effect"`,
 #'   `"rd"`, or `"rr"`. For normal: `"all"` or `"md"`. For a count: `"all"`
 #'   or `"rr"`. The legacy value `"lor"` is accepted as an alias for
-#'   `"link_effect"` when the fitted link is logit.
+#'   `"link_effect"` when the fitted link is logit. For an ordered fit:
+#'   `"all"`, `"link_effect"`, `"rd"` and `"rr"` of the exceedance at each
+#'   cut, or `"rd_category"`; `"lor"` as for the binomial. The link effect
+#'   is one value per contrast and profile, `eta_A(x) - eta_B(x)`, when the
+#'   treatments share their cut points and the intercepts are fixed or drawn
+#'   (every `study_effect` but `"mean"`), since it is then the same at every
+#'   cut; otherwise it is given at each cut, `g(Q_A(k)) - g(Q_B(k))` at the
+#'   profile, which with a cut point set per treatment includes the
+#'   difference of the two sets' cut points.
 #'
 #'   For **survival**, `exp(eta_index - eta_comparator)` is a conditional
 #'   hazard ratio (`"hr"`, proportional-hazards distributions) or time ratio
@@ -169,7 +177,6 @@ conditional_effects <- function(object,
                                 study_effect = c("typical", "mean",
                                                  "observed"),
                                 at_time = NULL) {
-  .refuse_ordered_fit(object, "conditional_effects")
   .refuse_dots("conditional_effects", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), environment()))
@@ -182,6 +189,16 @@ conditional_effects <- function(object,
   family <- object$family %||% "binomial"
   cfg_family <- get_family_config(family)
   lnk <- object$link %||% cfg_family$link_default
+  if (identical(family, "ordered")) {
+    if (!is.null(at_time)) {
+      stop("`at_time` applies to the hazard ratio of a survival fit; an ",
+           "ordered fit has no time axis.", call. = FALSE)
+    }
+    return(.conditional_effects_ordered(
+      object, newdata, effect, summary, probs, pool, weights,
+      if (!missing(study_effect)) study_effect
+    ))
+  }
   # The effects of marginal_effects() at each profile.
   if (.is_network_data(object$data) && identical(family, "survival")) {
     return(.conditional_network_survival(
@@ -579,7 +596,11 @@ conditional_effects <- function(object,
 #'   required.
 #' @param type `"response"` for probabilities, means, or rates; `"link"` for
 #'   the fitted linear-predictor scale. `NULL`, the default, resolves to
-#'   `"response"` for binomial, normal and count fits. For survival fits,
+#'   `"response"` for binomial, normal and count fits. For an ordered fit:
+#'   `"response"` (each category's probability at the profile),
+#'   `"cumulative"` (the probability of at least each category above the
+#'   first) or `"link"` (exactly `eta(x) - c_k` at each cut for a fixed or
+#'   drawn intercept). For survival fits,
 #'   `"survival"` (the default) for the conditional survival probability
 #'   S(t | x), `"hazard"` for the hazard h(t | x) or `"cumhaz"` for the
 #'   cumulative hazard H(t | x), at each fitted prediction time; other types
@@ -653,7 +674,6 @@ conditional_predict <- function(object,
                                 study_effect = c("typical", "mean", "new",
                                                  "new_shared", "observed"),
                                 seed = 2026) {
-  .refuse_ordered_fit(object, "conditional_predict")
   .refuse_dots("conditional_predict", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_predict, match.call(), environment()))
@@ -679,6 +699,12 @@ conditional_predict <- function(object,
       population = NULL, chosen = FALSE, type = type, probs = probs,
       times = NULL, study_effect = if (!missing(study_effect)) study_effect,
       seed = if (!missing(seed)) seed
+    ))
+  }
+  if (identical(object$family, "ordered")) {
+    return(.conditional_predict_ordered(
+      object, newdata, type, summary, probs,
+      if (!missing(study_effect)) study_effect, if (!missing(seed)) seed
     ))
   }
   if (.is_network_data(object$data)) {

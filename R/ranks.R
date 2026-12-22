@@ -52,6 +52,14 @@
 #'   matches it, with a warning for a time outside the fitted times.
 #' @param summary Return summaries (`TRUE`) or the draws (`FALSE`).
 #' @param probs Quantiles for the summaries.
+#' @param cut For an ordered fit: the cut the treatments are ranked at,
+#'   named by the category it starts (`"moderate"` ranks on the probability
+#'   of at least moderate) or by its label (`"at least moderate"`). Required
+#'   when the order can differ between cuts; see Ordered outcomes in
+#'   Details.
+#' @param scores For an ordered fit, instead of `cut`: one number per
+#'   category; the treatments are ranked on the mean score. No scores are
+#'   assumed.
 #' @param cumulative Return the probability of each rank or better
 #'   (`TRUE`) instead of the probability of each rank (`FALSE`, default).
 #'
@@ -89,6 +97,20 @@
 #' over treatments can exceed one, and those of a skipped rank fall short. A
 #' draw in which any score is missing has no ranks; the summaries drop it
 #' and say so.
+#'
+#' **Ordered outcomes.** An ordered fit is ranked on one scalar per
+#' treatment: the probability of at least the category that starts `cut`,
+#' `Q(k)` of [predict.mlumr_fit()] (scored on its log odds, with arms pooled
+#' on `effect` among `"lor"`, `"rd"` and `"rr"`), or the mean of `scores`
+#' (arms pooled on that mean). Where every treatment has one unit, the
+#' slopes are shared (`model = "spfa"`) and so are the cut points, each
+#' exceedance orders the treatments as their intercepts do, at every cut
+#' and in every draw, so `cut` may be left out and the ranks are those of
+#' every cut. The result's `reading` attribute says what was ranked, and
+#' the rank plots name it in their caption. Otherwise, or where the arms of a
+#' treatment are pooled, the order can differ between cuts and a rank
+#' without `cut` or `scores` is refused. With two categories the ranks are
+#' those of the binary fit of the same data.
 #'
 #' **SUCRA.** For each draw, `SUCRA_k = (K - R_k) / (K - 1)` for `K`
 #' treatments and rank `R_k`: one for the best, zero for the worst. Its
@@ -165,8 +187,8 @@ posterior_ranks <- function(object, lower_better, population = NULL,
                             times = NULL, summary = TRUE,
                             probs = c(0.025, 0.5, 0.975),
                             baseline = NULL, baseline_trt = NULL,
-                            baseline_type = c("response", "link")) {
-  .refuse_ordered_fit(object, "posterior_ranks")
+                            baseline_type = c("response", "link"),
+                            cut = NULL, scores = NULL) {
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )
@@ -180,14 +202,14 @@ posterior_ranks <- function(object, lower_better, population = NULL,
     seed <- NULL
   }
   r <- .ranks_of(object, lower_better, population, newdata, effect, weights,
-                 study_effect, seed, type, times)
+                 study_effect, seed, type, times, cut, scores)
   k <- length(attr(r, "treatments"))
   m <- as.matrix(r)
   sucra <- (k - m) / (k - 1)
   colnames(sucra) <- sub("^rank", "sucra", colnames(m))
   draws <- cbind(as.data.frame(m, optional = TRUE),
                  as.data.frame(sucra, optional = TRUE))
-  keep <- c("lower_better", "effect", "weights", "imputation")
+  keep <- c("lower_better", "effect", "weights", "imputation", "reading")
   for (nm in keep) attr(draws, nm) <- attr(r, nm)
   attr(draws, "calibration") <- cal$calibration
   if (!summary) return(draws)
@@ -218,8 +240,8 @@ posterior_rank_probs <- function(object, lower_better, population = NULL,
                                  seed = NULL, type = NULL, times = NULL,
                                  cumulative = FALSE, baseline = NULL,
                                  baseline_trt = NULL,
-                                 baseline_type = c("response", "link")) {
-  .refuse_ordered_fit(object, "posterior_rank_probs")
+                                 baseline_type = c("response", "link"),
+                                 cut = NULL, scores = NULL) {
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )
@@ -232,7 +254,7 @@ posterior_rank_probs <- function(object, lower_better, population = NULL,
     seed <- NULL
   }
   r <- .ranks_of(object, lower_better, population, newdata, effect, weights,
-                 study_effect, seed, type, times)
+                 study_effect, seed, type, times, cut, scores)
   .warn_dropped_draws(r)
   k <- length(attr(r, "treatments"))
   p <- vapply(seq_len(k), function(j) colMeans(r == j, na.rm = TRUE),
@@ -289,6 +311,11 @@ print.mlumr_rank_probs <- print.mlumr_ranks
 .rank_calibration <- function(object, newdata, baseline, baseline_trt,
                               baseline_type, seed, study_effect, probs,
                               summary) {
+  if (identical(object$family, "ordered") &&
+        (!is.null(baseline) || !is.null(baseline_trt) ||
+           !is.null(baseline_type))) {
+    .refuse_ordered_baseline(sub("^.*::", "", deparse(sys.call(-1L)[[1L]])))
+  }
   if (is.null(baseline)) {
     extra <- c(if (!is.null(baseline_trt)) "`baseline_trt`",
                if (!is.null(baseline_type)) "`baseline_type`")
@@ -349,11 +376,12 @@ print.mlumr_rank_probs <- print.mlumr_ranks
 #'   `effect`, `weights`, and `imputation` for an imputed fit.
 #' @noRd
 .ranks_of <- function(object, lower_better, population, newdata, effect,
-                      weights, study_effect, seed, type, times) {
+                      weights, study_effect, seed, type, times, cut = NULL,
+                      scores = NULL) {
   if (inherits(object, "mlumr_mi_fit")) {
     parts <- .mi_lapply(object$fits, function(f) {
       .ranks_of(f, lower_better, population, newdata, effect, weights,
-                study_effect, seed, type, times)
+                study_effect, seed, type, times, cut, scores)
     })
     first <- parts[[1L]]
     shape <- function(d) {
@@ -378,8 +406,21 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   if (!inherits(object, "mlumr_fit")) {
     stop("`object` must be an mlumr_fit object.", call. = FALSE)
   }
-  scores <- if (.is_network_data(object$data) &&
-                  identical(object$family, "survival")) {
+  ordered <- identical(object$family, "ordered")
+  if (!ordered && (!is.null(cut) || !is.null(scores))) {
+    stop("`cut` and `scores` apply to fits of ordered categorical outcomes.",
+         call. = FALSE)
+  }
+  if (ordered && (!is.null(type) || !is.null(times))) {
+    stop("`type` and `times` apply to survival fits; an ordered fit is ",
+         "ranked on the exceedance at one cut (`cut`) or a mean score ",
+         "(`scores`).", call. = FALSE)
+  }
+  scores <- if (ordered) {
+    .ordered_rank_scores(object, population, newdata, effect, weights,
+                         study_effect, seed, cut, scores)
+  } else if (.is_network_data(object$data) &&
+               identical(object$family, "survival")) {
     .network_survival_rank_scores(object, population, newdata, effect,
                                   weights, study_effect, seed, type, times)
   } else if (.is_network_data(object$data)) {

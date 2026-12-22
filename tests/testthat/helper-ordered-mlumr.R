@@ -81,3 +81,96 @@
     g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = ordered)
   )))
 }
+
+# The program bound to a fit's Stan data, without sampling.
+.om_instance <- function(model_name, stan_data) {
+  withCallingHandlers(
+    rstan::sampling(stanmodels[[model_name]], data = stan_data, chains = 0),
+    message = function(m) {
+      if (grepl("sampling not done", conditionMessage(m), fixed = TRUE)) {
+        invokeRestart("muffleMessage")
+      }
+    }
+  )
+}
+
+# A mocked fit whose draws are the program's own at `S` points of its
+# unconstrained space: every parameter and generated quantity as a sampled
+# fit stores them, so a reader can be checked against the program on the
+# same draws. `points` gives the points instead.
+.om_gq_fit <- function(dat, ..., S = 40L, sd = 0.4, seed = 2026,
+                       points = NULL) {
+  got <- .om_fit(dat, ...)
+  fit <- got$fit
+  inst <- .om_instance(got$model_name, got$stan_data)
+  if (is.null(points)) {
+    n_par <- rstan::get_num_upars(inst)
+    points <- withr::with_seed(seed, matrix(stats::rnorm(S * n_par, 0, sd),
+                                            S))
+  }
+  vars <- setdiff(.program_variable_names(got$model_name, got$stan_data),
+                  "lp__")
+  values <- t(apply(points, 1L, function(u) {
+    unlist(rstan::constrain_pars(inst, u), use.names = FALSE)
+  }))
+  colnames(values) <- vars
+  fit$draws <- as.data.frame(values, optional = TRUE)
+  fit$chain_ids <- rep(1:2, length.out = nrow(points))
+  fit$points <- points
+  fit
+}
+
+# Ordered data of two categories and their binary twin, `mild` the event.
+.om_two_category_pair <- function() {
+  counts <- matrix(c(20, 15, 11, 9, 25, 30, 14, 10), 4L)
+  dat <- .om_data(2L, agd = counts)
+  ipd_df <- dat$ipd$data
+  ipd_df$y <- as.integer(ipd_df$.outcome == 2L)
+  ipd_df$trt <- as.character(ipd_df$.trt)
+  ipd_df$study <- as.character(ipd_df$.study)
+  agd_df <- data.frame(trt = c("B", "C", "C", "A"),
+                       study = c("S2", "S3", "S5", "S6"),
+                       n = rowSums(counts), r = counts[, 2L],
+                       x_mean = c(0.2, -0.1, 0, 0.1), x_sd = 1)
+  binary <- suppressWarnings(add_integration(
+    combine_data(
+      set_ipd(ipd_df, "trt", "y", "x", study = "study"),
+      set_agd(agd_df, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+    ),
+    n_int = 32, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  ))
+  list(ordered = dat, binary = binary)
+}
+
+# R/ordered.R's category probabilities of one intercept over target rows,
+# draw by draw: the reference the readers are checked against. `a` and
+# `beta` are draws; `set` the cut point set; `x` the centered rows and `w`
+# their weights; `shift` a residual added to the intercept.
+.om_mirror <- function(fit, a, beta, set, x, w) {
+  n_cat <- length(fit$categories)
+  d <- fit$draws
+  t(vapply(seq_len(nrow(d)), function(s) {
+    gap <- vapply(seq_len(n_cat - 2L), function(g) {
+      d[[sprintf("cut_gap[%d,%d]", set, g)]][[s]]
+    }, numeric(1))
+    eta <- a[[s]] + drop(x %*% beta[s, ])
+    .ordered_log_category_mass(eta, gap, fit$link, w)$log_mass
+  }, numeric(n_cat)))
+}
+
+# The rows of a study population of a fit as the program reads them.
+.om_population_rows <- function(fit, pop) {
+  sd <- fit$stan_data
+  ipd <- which(fit$layout$pop_ipd == pop)
+  if (length(ipd)) {
+    return(list(x = matrix(sd$X_ipd[ipd, ], ncol = sd$n_cov),
+                w = rep(1, length(ipd))))
+  }
+  rows <- which(fit$layout$pop_agd == pop)
+  x <- do.call(rbind, lapply(rows, function(k) {
+    matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+  }))
+  list(x = x, w = rep(sd$n_agd[rows], each = sd$n_int))
+}

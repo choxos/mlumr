@@ -17,6 +17,7 @@
   baseline = NULL,
   baseline_trt = NULL,
   baseline_type = c("response", "link"),
+  scores = NULL,
   ...
 )
 }
@@ -42,7 +43,11 @@ probabilities (binomial), means
 (normal), or rates (count). For \code{"link"}: the fitted link applied to the
 population-standardized response mean, \code{g(E[g^{-1}(eta)])}. This is the
 marginal link-scale prediction used by G-computation; it is generally not
-the mean conditional linear predictor \code{E[eta]}.}
+the mean conditional linear predictor \code{E[eta]}. For an ordered fit:
+\code{"response"} (default, the probability of each category),
+\code{"cumulative"} (the probability of at least each category above the
+first), \code{"link"} (the fitted link of that probability) or \code{"score"}
+(the mean of \code{scores}); see "Ordered categorical outcomes" in Details.}
 
 \item{summary}{Return summary statistics (\code{TRUE}) or full posterior draws (\code{FALSE})}
 
@@ -125,6 +130,10 @@ treatment label, or for a treatment with several arms one arm, named as
 \item{baseline_type}{\code{"response"} (default): \code{baseline} is a probability
 (binomial), mean (normal) or rate (count). \code{"link"}: it is the fitted
 link of that marginal mean (log odds, log mean, log rate).}
+
+\item{scores}{For an ordered fit with \code{type = "score"}: one number per
+category, in the order of the categories (or named by them). There is
+no default: the mean score is defined only by the scores given.}
 
 \item{...}{Additional arguments (unused)}
 }
@@ -235,6 +244,37 @@ refused. Survival fits are not calibrated. Every draw must calibrate: a
 baseline draw outside the outcome's range or at its endpoint, a fit draw
 that is not finite, or a shift that cannot be resolved stops the call,
 with the count of draws for each reason.
+
+\strong{Ordered categorical outcomes.} For a fit of \code{family = "ordered"} with
+categories \verb{1, ..., C}, the exceedance of intercept or treatment \code{a} at
+cut \code{k} in target population P is \code{Q_a(k) = E_P[F(eta_a(x) - c_k)]}, the
+probability of at least category \code{k + 1}, with \code{F} the inverse link and
+\code{c_k} the cut points of \code{a}'s set (\code{c_1 = 0}); the probability of
+category \code{j} is \code{pi_a(j) = Q_a(j - 1) - Q_a(j)}, \code{Q_a(0) = 1} and
+\code{Q_a(C) = 0}. Each category's probability is averaged over the target's
+rows on the log scale, as the program forms it, and the exceedances are
+sums of the category probabilities, so in every draw the category
+probabilities are nonnegative and sum to one and the exceedances fall
+from cut to cut. A row of \code{type = "response"} has the category in its
+\code{category} column, one of \code{"cumulative"} or \code{"link"} the cut in its \code{cut}
+column, labeled \code{"at least <category>"}; the variable names end with the
+same label (\verb{p[S1 (A), S1, at least moderate]}). The populations,
+\code{newdata}, \code{study_effect} and \code{seed} are those of the other families;
+with \code{study_effect = "mean"} each category is averaged over the
+between-study distribution (in closed form under the probit link, by the
+quadrature of the binary family under the logit and cloglog links, whose
+nodes depend on the between-study SD only and so are the same at every
+cut; an exceedance that the rule's refinement of a small tail moves above
+the one before it, by less than the rule's error, is put back in order),
+and a new study draws one residual per draw and treatment, shared by
+every cut. An ordered estimand at cut \code{k} is the binary estimand of the
+dichotomy "at least category \code{k + 1}": with two categories every function
+returns what it returns for the binary fit of the same data.
+\code{type = "score"} gives \verb{sum_j s_j pi_a(j)} for the \code{scores} \code{s} given;
+no scores are assumed. Calibration to an external baseline (\code{baseline})
+is refused: an ordered baseline is a distribution over the categories,
+and calibrating one intercept can match one exceedance but not the
+others. \code{times} is refused.
 
 \strong{Marginalization on non-identity links.} For \code{type = "response"} the
 reported values are \code{E[g^{-1}(eta)]}, the population-average prediction

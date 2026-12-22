@@ -25,7 +25,11 @@ required.}
 
 \item{type}{\code{"response"} for probabilities, means, or rates; \code{"link"} for
 the fitted linear-predictor scale. \code{NULL}, the default, resolves to
-\code{"response"} for binomial, normal and count fits. For survival fits,
+\code{"response"} for binomial, normal and count fits. For an ordered fit:
+\code{"response"} (each category's probability at the profile),
+\code{"cumulative"} (the probability of at least each category above the
+first) or \code{"link"} (exactly \code{eta(x) - c_k} at each cut for a fixed or
+drawn intercept). For survival fits,
 \code{"survival"} (the default) for the conditional survival probability
 S(t | x), \code{"hazard"} for the hazard h(t | x) or \code{"cumhaz"} for the
 cumulative hazard H(t | x), at each fitted prediction time; other types

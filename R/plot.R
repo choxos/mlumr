@@ -70,6 +70,12 @@
 # each time has its own panel, named in its label, and no panel mixes times.
 #' @noRd
 .effect_facet_labels <- function(df) {
+  # An ordered effect at a cut or a category: one panel each, its strip one
+  # label (the effect and the cut or category).
+  index <- .ordered_panel_labels(df)
+  if (!is.null(index)) {
+    return(ifelse(is.na(index), df$effect, paste0(df$effect, ", ", index)))
+  }
   if (is.null(df$at_time)) return(df$effect)
   # Each distinct time keeps its own label, with the fewest digits that
   # tell all the times present apart, so two close times are two panels.
@@ -77,6 +83,15 @@
   labels <- if (length(times)) .surv_time_labels(times) else character(0)
   at <- labels[match(df$at_time, times)]
   ifelse(is.na(df$at_time), df$effect, sprintf("%s at t = %s", df$effect, at))
+}
+
+#' The cut or category of each row of an ordered result, or `NULL`
+#' @noRd
+.ordered_panel_labels <- function(df) {
+  if (!any(c("cut", "category") %in% names(df))) return(NULL)
+  cut <- df$cut %||% rep(NA_character_, nrow(df))
+  category <- df$category %||% rep(NA_character_, nrow(df))
+  ifelse(is.na(cut), category, cut)
 }
 
 #' Forest plot of population-standardized marginal effects
@@ -573,7 +588,8 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 #' @noRd
 .reject_ambiguous_series <- function(x) {
   df <- as.data.frame(x)
-  key <- intersect(c("treatment", "study", "population", "time"), names(df))
+  key <- c("treatment", "study", "population", "time", "cut", "category")
+  key <- intersect(key, names(df))
   if (!all(c("treatment", "population") %in% key)) return(invisible())
   # Repeated requests draw the same point twice and are not an ambiguity;
   # a key that still repeats after collapsing is two values under one label.
@@ -726,12 +742,24 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     df[[".arm"]] <- factor(df[[".arm"]], levels = unique(df[[".arm"]]))
     yvar <- ".arm"
   }
+  panel <- .ordered_panel_labels(df)
+  if (!is.null(panel)) df$.panel <- factor(panel, levels = unique(panel))
   xlab <- switch(ptype,
     response = "Predicted response",
     rmst = "Restricted mean survival time",
     median = "Median survival",
     ptype
   )
+  # The labels of an ordered prediction, decided by its own family.
+  if (identical(attr(x, "family"), "ordered")) {
+    xlab <- switch(ptype,
+      response = "Category probability",
+      cumulative = "Probability of at least the category",
+      link = "Link of the probability of at least the category",
+      score = "Mean score",
+      xlab
+    )
+  }
   # Name tau on the plot itself.
   cap <- NULL
   if (identical(ptype, "rmst")) {
@@ -780,6 +808,7 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   p <- p + ggplot2::labs(x = xlab, y = NULL, color = NULL, caption = cap) +
     ggplot2::theme_minimal(base_size = 11)
   if (has_pop) p <- p + ggplot2::theme(legend.position = "bottom")
+  if (!is.null(panel)) p <- p + ggplot2::facet_wrap(~ .data$.panel)
   p
 }
 
