@@ -635,6 +635,9 @@ print.mlumr_dic <- function(x, ...) {
 #' patient of a normal fit's residual SD or of a negative binomial
 #' dispersion, or, in an ordered fit, every patient and aggregate row with
 #' patients in a reported group next to a cut point of a set (`cutpoints`).
+#' It is the sole informer of a slope also when the rows left cannot tell
+#' that slope from the intercepts or the other slopes, as for one patient
+#' whose covariate value alone differs from everyone else's.
 #' This is read from the layout the program reads, for every
 #' `unit`; under `unit = "study"` with hierarchical intercepts a study's
 #' intercepts are integrated, so its study effects are not counted. The

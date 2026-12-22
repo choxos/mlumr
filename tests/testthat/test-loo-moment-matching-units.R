@@ -275,3 +275,55 @@ test_that("the note names the remedies of a flagged unit", {
                             "intercepts over the between-study distribution, ",
                             "and refuses, naming the study"), fixed = TRUE)
 })
+
+test_that("a unit whose covariate value alone differs informs its slope alone", {
+  # Patient 1 alone has x = 1; every other patient and every point has 0.
+  build <- function(x, x_agd = 0, ...) {
+    n <- length(x)
+    ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, length.out = n), x = x,
+                              z = rep(c(0, 1, 1, 0), length.out = n)),
+                   "trt", "y", c("x", "z"))
+    agd <- set_agd(data.frame(trt = "B", n = c(50, 60), r = c(20, 30),
+                              x_mean = x_agd, z_mean = 0.5),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x_mean", "z_mean"),
+                   cov_types = c("binary", "binary"))
+    dat <- suppressWarnings(add_integration(
+      combine_data(ipd, agd), n_int = 8, verbose = FALSE, cor = diag(2),
+      cor_adjust = "none", x = distr(qbern, prob = x_mean), z = distr(qbern, prob = z_mean)
+    ))
+    .mm_mock_fit(dat, ...)
+  }
+  informs <- function(fit, unit = "observation") {
+    .loo_sole_informers(fit, .log_lik_units(fit, unit)$groups)
+  }
+  alone <- c(1, rep(0, 39))
+  for (center in c(FALSE, TRUE)) {
+    for (qr in c(FALSE, TRUE)) {
+      sole <- informs(build(alone, center = center, qr = qr))
+      expect_identical(sole[[1L]],
+                       "the slope of `x` for treatment A and treatment B")
+      expect_true(all(lengths(sole[-1L]) == 0L))
+    }
+  }
+  # Two such patients, or points that vary, inform it without the first.
+  expect_true(all(lengths(informs(build(c(1, 1, rep(0, 38))))) == 0L))
+  expect_true(all(lengths(informs(build(alone, x_agd = 0.5))) == 0L))
+  # The two patients as one unit.
+  fit <- build(c(1, 1, rep(0, 38)))
+  expect_identical(.loo_sole_informers(fit, list(1:2, 3:4)),
+                   list("the slope of `x` for treatment A and treatment B",
+                        character(0)))
+  # Relaxed slopes: the points of B say nothing about A's slope.
+  sole <- informs(build(alone, x_agd = 0.5, model = "relaxed"))
+  expect_identical(sole[[1L]], "the slope of `x` for treatment A")
+  # The likelihood of the others is flat along the direction reported: a
+  # move of the slope that the intercepts undo.
+  fit <- build(alone, center = TRUE)
+  sd <- fit$stan_data
+  eta <- function(mu, beta) mu + drop(sd$X_ipd %*% beta)
+  shift <- sd$X_ipd[2L, 1L]
+  moved <- eta(0.2 - 3 * shift, c(0.5 + 3, -0.1)) - eta(0.2, c(0.5, -0.1))
+  expect_lt(max(abs(moved[-1L])), 1e-12)
+  expect_gt(abs(moved[1L]), 1)
+})
