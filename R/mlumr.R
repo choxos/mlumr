@@ -54,9 +54,9 @@
     falls <- function(X) {
       .falls_only_at(X[!zero, , drop = FALSE], X[zero, , drop = FALSE])
     }
-    if (!falls(X)) return(invisible(FALSE))
+    if (isFALSE(falls(X))) return(invisible(FALSE))
     if (!bounded && n - fit$rank >= 2L &&
-          falls(X %*% .heavy_tailed_directions(d))) {
+          isTRUE(falls(X %*% .heavy_tailed_directions(d)))) {
       .stop_improper(
         "The IPD outcomes of zero are fitted exactly as their mean goes to ",
         "zero under the log link, and so are the others, and a prior of the ",

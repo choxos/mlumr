@@ -296,8 +296,9 @@
 
 #' Refuse data and priors whose posterior is improper
 #'
-#' The one gate before sampling: the residual variation of normal patients
-#' and what flat priors need. Reads the data the program receives, after
+#' The one gate before sampling: the residual variation of normal patients,
+#' exact survival times that a scale or shape can fit without bound, and what
+#' flat priors need. Reads the data the program receives, after
 #' centering, so the data without a unit can be judged the same way.
 #' @inheritParams .check_flat_priors
 #' @return `invisible(TRUE)`, or an error of class
@@ -305,6 +306,7 @@
 #' @noRd
 .check_proper_posterior <- function(d, likelihoods, link) {
   if (likelihoods$family == "normal") .check_normal_residual_variation(d, link)
+  if (likelihoods$family == "survival") .check_survival_exact_times(d)
   .check_flat_priors(d, likelihoods, link)
 }
 
@@ -373,19 +375,25 @@
 }
 
 # Whether some direction lowers the linear predictor of every row of `down`
-# and moves none of `fixed`. Within the null space of `fixed` this is a strict
-# system of linear inequalities, solved by the Ho-Kashyap iteration, which
-# ends at a solution or at a proof that there is none.
+# and moves none of `fixed`; NA when that is not settled.
 .falls_only_at <- function(fixed, down) {
   if (!ncol(down)) return(FALSE)
-  A <- -down
-  if (nrow(fixed)) {
-    q <- qr(t(fixed))
-    A <- A %*% qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
-  }
-  size <- sqrt(rowSums(A^2))
-  if (!ncol(A) || any(size <= 1e-9 * sqrt(rowSums(down^2)))) return(FALSE)
-  A <- unique(A / size)
+  A <- -down %*% .null_space(fixed)
+  if (any(sqrt(rowSums(A^2)) <= 1e-9 * sqrt(rowSums(down^2)))) return(FALSE)
+  .strictly_solvable(A)
+}
+
+# An orthonormal basis of the directions X does not see.
+.null_space <- function(X) {
+  q <- qr(t(X))
+  qr.Q(q, complete = TRUE)[, seq_len(ncol(X)) > q$rank, drop = FALSE]
+}
+
+# Whether A w > 0 has a solution, by the Ho-Kashyap iteration, which ends at
+# one or at a proof that there is none; NA when it ends at neither.
+.strictly_solvable <- function(A) {
+  if (!ncol(A)) return(FALSE)
+  A <- unique(A / sqrt(rowSums(A^2)))
   b <- rep(1, nrow(A))
   for (i in seq_len(1000L)) {
     gap <- -stats::lm.fit(A, b)$residuals
@@ -393,5 +401,202 @@
     if (all(gap <= 1e-10)) return(FALSE)
     b <- b + gap + abs(gap)
   }
-  FALSE
+  NA
+}
+
+#' Refuse exact survival times that a scale or shape fits without bound
+#'
+#' The survival counterpart of `.check_normal_residual_variation()`. The
+#' density of an exact time under the log-normal and the generalized gamma is
+#' `1 / s` where the location equals the log time, `s` the scale; that of the
+#' accelerated Weibull and the log-logistic is proportional to the shape
+#' `a = 1 / s`. When the `n` exact times of a shape group are all fitted
+#' exactly by a location design of rank `r`, integrating the locations leaves
+#' `s^(r - n)`, or `a^(n - r)`. A scale prior with positive density at zero
+#' does not integrate the first for `n > r`; a Student t shape prior with `df`
+#' degrees of freedom does not integrate the second for `n - r >= df`.
+#'
+#' * The proportional hazards Weibull needs a linear predictor of
+#'   `-a log(t)`, which its prior bounds unless every time is 1. There the
+#'   linear predictor does not move with the shape, and the power is `a^n`.
+#'   The gamma's location moves with the log of its shape, which a normal
+#'   prior bounds as well; the Gompertz with its shape at every time.
+#' * A reconstructed patient's density is the average over the integration
+#'   points of its arm, so one point fits it: an arm of `K` distinct points
+#'   fits as many distinct times as it has affinely independent points.
+#' * A censored patient whose fitted location contradicts it, such as a time
+#'   censored after the events of an arm without covariates, has a likelihood
+#'   that vanishes faster than any power, and the posterior is proper.
+#' * With hierarchical intercepts a scale can vanish with the between-study
+#'   SD, as for normal patients.
+#' @param d The Stan data list, after centering.
+#' @return `invisible(TRUE)`, with a warning where the prior alone sets the
+#'   scale or a contradiction by the censored patients is not established.
+#' @noRd
+.check_survival_exact_times <- function(d) {
+  dist <- as.integer(d$dist %||% 0L)
+  scale <- dist %in% c(6L, 9L)
+  code <- as.vector(d$prior_aux_dist)
+  tails <- .prior_dist_codes[c("student_t", "log_student_t")]
+  if (!scale && !(dist %in% c(2L, 5L, 7L) && code %in% tails)) {
+    return(invisible(TRUE))
+  }
+  # The patients beyond the rank at which the integral diverges.
+  excess <- if (scale || code == .prior_dist_codes[["log_student_t"]]) 1 else
+    d$prior_aux_df
+  rows <- .survival_design_rows(d)
+  designs <- list(list(map = diag(1, d$n_mu + d$n_slope_par), excess = excess))
+  if (scale && isTRUE(d$hierarchical == 1L) &&
+        !.vanishes_at_zero(d$prior_het_dist)) {
+    designs[[2L]] <- list(map = .pooled_columns(d), excess = .two_scale_excess(
+      code, d$prior_het_dist
+    ))
+  }
+  for (g in seq_len(d$n_aux_group)) {
+    in_group <- Filter(function(r) r$group == g, rows)
+    for (k in seq_along(designs)) {
+      design <- designs[[k]]
+      found <- .unbounded_exact_times(in_group, design$map, design$excess,
+                                      unit_time = dist == 2L)
+      if (isFALSE(found)) next
+      n <- sum(vapply(in_group, function(r) sum(r$count[r$status == 1L]), 0))
+      what <- if (scale) "scale" else "shape"
+      why <- paste0("The locations fit all ", n, " exact event times that ",
+                    "share a ", what, " exactly")
+      if (scale && .vanishes_at_zero(code)) {
+        warning(why, ", so nothing in the data keeps the scale away from ",
+                "zero. The posterior is proper only through `prior_aux`, ",
+                "which alone sets the scale.", call. = FALSE)
+      } else if (is.na(found)) {
+        warning(why, ", and whether the censored patients keep the ", what,
+                " bounded is not established, so the posterior may be ",
+                "improper. ", .exact_times_remedy(scale), call. = FALSE)
+      } else {
+        .stop_improper(
+          why, ", so the posterior is improper as the ", what,
+          if (scale) " goes to zero" else " grows",
+          if (k == 2L) " together with the between-study SD `tau`", ". ",
+          .exact_times_remedy(scale)
+        )
+      }
+      break
+    }
+  }
+  invisible(TRUE)
+}
+
+.exact_times_remedy <- function(scale) {
+  paste0("This happens with few or tied event times. Use ",
+         if (scale) "a log-normal `prior_aux`, which has no mass near zero" else
+           "a normal, exponential or log-normal `prior_aux`",
+         ", share the shape between arms with `aux_by`, or choose another ",
+         "`distribution`.")
+}
+
+# The observations of a survival fit by source, one element for the patients
+# of each shape group and one per reconstructed arm: the times as log bounds
+# of the location, their multiplicities, and the design rows, one per patient
+# or (`points`) the distinct integration points any patient of the arm can
+# take.
+.survival_design_rows <- function(d) {
+  X <- .layout_design(d, d$X_ipd, d$X_int)
+  group <- as.vector(d$aux_group_of_mu)
+  part <- function(side, keep, g, design, points, count) {
+    get <- function(field) as.vector(d[[paste0(side, "_", field)]])[keep]
+    status <- get("status")
+    end <- log(get("time"))
+    list(group = g, status = status, count = count, X = design,
+         points = points, time = end,
+         lower = ifelse(status == 2L, -Inf,
+                        ifelse(status == 3L, log(get("start_time")), end)),
+         upper = ifelse(status == 0L, Inf, end))
+  }
+  of_ipd <- group[as.vector(d$mu_ipd)]
+  ipd <- lapply(unique(of_ipd), function(g) {
+    keep <- of_ipd == g
+    part("ipd", keep, g, X$ipd[keep, , drop = FALSE], FALSE,
+         rep(1, sum(keep)))
+  })
+  arm <- as.vector(d$agd_arm)
+  count <- as.vector(d$agd_count %||% rep(1, length(arm)))
+  agd <- lapply(unique(arm), function(k) {
+    keep <- arm == k
+    # `[` on one row would drop the dimension of the points with it.
+    P <- unique(matrix(X$int[k, , ], dim(X$int)[2L]))
+    part("agd", keep, group[as.vector(d$mu_agd)[k]], P, TRUE, count[keep])
+  })
+  c(ipd, agd)
+}
+
+# Whether the exact times of one shape group are fitted exactly with `excess`
+# or more patients beyond the rank, and the censored patients allow it: TRUE,
+# FALSE, or NA when the search for allowed locations ends without an answer.
+.unbounded_exact_times <- function(rows, map, excess, unit_time = FALSE) {
+  X <- matrix(0, 0L, ncol(map))
+  y <- numeric()
+  n <- 0
+  chosen <- FALSE
+  for (r in rows) {
+    event <- r$status == 1L
+    if (!any(event)) next
+    n <- n + sum(r$count[event])
+    P <- r$X %*% map
+    if (!r$points) {
+      X <- rbind(X, P[event, , drop = FALSE])
+      y <- c(y, r$time[event])
+      next
+    }
+    times <- unique(r$time[event])
+    q <- qr(t(P))
+    if (length(times) > q$rank) return(FALSE)
+    chosen <- chosen || nrow(P) > 1L
+    X <- rbind(X, P[q$pivot[seq_along(times)], , drop = FALSE])
+    y <- c(y, times)
+  }
+  if (!n) return(FALSE)
+  if (unit_time) {
+    if (any(y != 0)) return(FALSE)
+    X[] <- 0
+    map[] <- 0
+  }
+  fit <- .exact_fit(X, y)
+  if (!fit$exact || n - fit$rank < excess) return(FALSE)
+
+  # Locations of the exact fit that no censored patient contradicts: those
+  # are `beta + N w`, N the null space of the events' design, and each patient
+  # whose location is not determined gives a linear inequality in w.
+  beta <- stats::lm.fit(X, y)$coefficients
+  beta[is.na(beta)] <- 0
+  N <- .null_space(X)
+  A <- matrix(0, 0L, ncol(N))
+  above <- numeric()
+  for (r in rows) {
+    P <- r$X %*% map
+    eta <- as.vector(P %*% beta)
+    slack <- 1e-9 * max(1, abs(eta))
+    free <- sqrt(rowSums((P %*% N)^2)) > 1e-9 * sqrt(rowSums(P^2))
+    for (i in which(r$status != 1L)) {
+      at <- if (r$points) seq_along(eta) else i
+      if (any(!free[at] & eta[at] >= r$lower[i] - slack &
+                eta[at] <= r$upper[i] + slack)) next
+      at <- at[free[at]]
+      if (!length(at)) return(if (chosen) NA else FALSE)
+      # Any free point serves a patient of an arm; those censored on the left
+      # take another than those censored on the right.
+      chosen <- chosen || length(at) > 1L
+      one <- at[if (is.finite(r$lower[i])) 1L else length(at)]
+      if (is.finite(r$lower[i])) {
+        A <- rbind(A, P[one, ] %*% N)
+        above <- c(above, r$lower[i] - eta[one])
+      }
+      if (is.finite(r$upper[i])) {
+        A <- rbind(A, -P[one, ] %*% N)
+        above <- c(above, eta[one] - r$upper[i])
+      }
+    }
+  }
+  if (!nrow(A)) return(TRUE)
+  # A w > above has a solution exactly when A w - above t > 0, t > 0 has.
+  allowed <- .strictly_solvable(rbind(cbind(A, -above), c(0 * N[1L, ], 1)))
+  if (isFALSE(allowed) && chosen) NA else allowed
 }

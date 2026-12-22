@@ -134,8 +134,11 @@ test_that("zeros under the log link are judged by the tails of the priors", {
   expect_warning(mlumr:::.check_normal_residual_variation(slope, "log"),
                  "alone set")
   slope$prior_slope_dist <- 1L
-  expect_error(mlumr:::.check_normal_residual_variation(slope, "log"),
-               "improper")
+  for (intercept in 1:0) {
+    slope$prior_intercept_dist <- intercept
+    expect_error(mlumr:::.check_normal_residual_variation(slope, "log"),
+                 "improper")
+  }
   # Zeros on both sides of a positive outcome cannot all fall.
   between <- .normal_stub(c(0, 0, 2, 2), c(-1, 1, 0, 0),
                           intercept = "student_t")
