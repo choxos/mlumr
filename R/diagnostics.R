@@ -776,8 +776,8 @@ print.mlumr_dic <- function(x, ...) {
 #' estimates, the bridge with its SE, k, whether it converged, its
 #' iterations and last change, its overlap and the effective sizes of its
 #' terms, the deviation of the identity, and the seconds.
-#' Every prior of mlumr is proper, so a unit that alone informs a parameter
-#' can be refit: the parameter is sampled from its prior, where the unit's
+#' A unit that alone informs a parameter with a proper prior can be refit:
+#' the parameter is sampled from its prior, where the unit's
 #' likelihood is mostly small, so the plain mean of `L` has a heavy tail and
 #' the bridge little overlap, and the unit is often not refitted. In
 #' simulated survival fits of three treatments, refits of ten arms at the
@@ -787,6 +787,17 @@ print.mlumr_dic <- function(x, ...) {
 #' costs about one fit of the model with `refit_chains` chains of
 #' `refit_iter` iterations, plus one evaluation of the program's generated
 #' quantities at each of its draws.
+#'
+#' **Units without a score.** The posterior without a unit can be improper
+#' where that of the fit is proper: when the unit is an arm whose intercept
+#' has a [prior_flat()], or when the other patients of a very small design are
+#' fitted exactly and nothing keeps the residual SD, or the scale of a
+#' log-normal survival model, away from zero. The unit then has no
+#' leave-one-out predictive density, although importance sampling returns a
+#' number for it. Each unit is judged as [mlumr()] judges the data of a fit.
+#' One that fails has missing scores and an infinite Pareto k, is neither
+#' matched nor refitted, and is named in a warning; the totals are then
+#' missing too.
 #'
 #' **Sharing and comparing scores.** The returned object holds the scores
 #' only. Objects from mlumr 0.2.2 also carry a `yhash` attribute holding the
@@ -884,12 +895,16 @@ calculate_loo <- function(object,
     }
     return(.joint_pooled_loo(object, unit, ...))
   }
-  if (!is.null(settings)) {
-    return(.loo_moment_match(object, unit, settings, ...))
+  groups <- .log_lik_units(object, unit)$groups
+  improper <- .improper_without(object, groups)
+  out <- if (!is.null(settings)) {
+    .loo_moment_match(object, unit, settings, ..., improper = improper)
+  } else {
+    log_lik <- .log_lik_by_unit(object, unit)
+    r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
+    loo::loo(log_lik, r_eff = r_eff, ...)
   }
-  log_lik <- .log_lik_by_unit(object, unit)
-  r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
-  loo::loo(log_lik, r_eff = r_eff, ...)
+  .loo_mark_improper(out, object, unit, groups, improper)
 }
 
 
@@ -1504,6 +1519,11 @@ calculate_loo <- function(object,
 #' error, as any two fits do. [compare_models()] refuses the pair either
 #' way, by the likelihood's name.
 #'
+#' WAIC approximates leave-one-out prediction. Where the posterior without a
+#' unit is not shown to be proper that prediction does not exist, and
+#' `calculate_waic()` warns and names the unit (see "Units without a score" in
+#' [calculate_loo()]).
+#'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
 #'   (default), `"arm"`, or `"aggregate"`, and for fits to data with more
@@ -1537,6 +1557,14 @@ calculate_waic <- function(object,
   }
   log_lik <- .log_lik_by_unit(object, unit, "calculate_waic()")
   .warn_zero_support_waic(object)
+  groups <- .log_lik_units(object, unit, "calculate_waic()")$groups
+  improper <- .improper_without(object, groups)
+  if (length(improper)) {
+    warning("WAIC of this fit is not an estimate of leave-one-out ",
+            "prediction. ", .improper_without_text(object, unit, groups,
+                                                   improper), ".",
+            call. = FALSE)
+  }
   loo::waic(log_lik, ...)
 }
 
@@ -1572,6 +1600,9 @@ calculate_waic <- function(object,
 #' use the observed outcomes and is still defined there.
 #' The numerator is a mean squared error rather than a variance of the
 #' errors, so predictions that are biased as a whole lower the value.
+#' `loo_R2()` also stops where the posterior without a patient is not shown to
+#' be proper, since that patient's leave-one-out mean then does not exist (see
+#' "Units without a score" in [calculate_loo()]).
 #' Implementations that subtract the sum of the squared weighted errors in
 #' the numerator, as `loo_R2()` in rstanarm does, give a value that differs
 #' from this one by a term of order `1 / n`.
@@ -1727,6 +1758,13 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
     stop("`", caller, "` needs the pointwise log likelihood of every index ",
          "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
   }
+  patients <- as.list(seq_len(n))
+  improper <- .improper_without(object, patients)
+  if (length(improper)) {
+    stop("`", caller, "` needs a leave-one-out mean of every index patient. ",
+         .improper_without_text(object, "observation", patients, improper),
+         ".", call. = FALSE)
+  }
   log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
   .validate_log_lik_matrix(log_lik)
   list(log_lik = log_lik,
@@ -1747,7 +1785,9 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
 #' index patients enter (the aggregate rows have no patient-level outcomes),
 #' survival fits are refused, and for data with more than two treatments or
 #' studies the patients of every patient-level study enter together.
-#' Accuracy and balanced accuracy are for binary outcomes only. A fit to
+#' Accuracy and balanced accuracy are for binary outcomes only. Like
+#' [loo_R2()] it stops where the posterior without a patient is not shown to
+#' be proper. A fit to
 #' multiply imputed data is refused, as by [loo_R2()].
 #' @param x An `mlumr_fit` object of the binomial, normal, Poisson or
 #'   negative binomial family.

@@ -27,9 +27,10 @@
 #' @param d The Stan data list.
 #' @param likelihoods `.resolve_likelihoods()` output.
 #' @param link The link of the fit.
+#' @param certify As in `.check_proper_posterior()`.
 #' @return `invisible(TRUE)`, or an error naming what is missing.
 #' @noRd
-.check_flat_priors <- function(d, likelihoods, link) {
+.check_flat_priors <- function(d, likelihoods, link, certify = FALSE) {
   is_flat <- function(field) d[[field]] == .prior_dist_codes[["flat"]]
   hierarchical <- isTRUE(d$hierarchical == 1L)
   flat <- c(prior_intercept = is_flat("prior_intercept_dist"),
@@ -47,7 +48,9 @@
   location <- .flat_location(d, flat, hierarchical)
   if (ncol(location$design)) .check_flat_location(d, flat, likelihoods, location)
   if (flat[["prior_beta"]]) .check_flat_slopes(d, likelihoods, location$design)
-  if (!is.null(d$n_scoef)) .check_flat_baseline(d, flat, location$design)
+  if (!is.null(d$n_scoef)) {
+    .check_flat_baseline(d, flat, location$design, certify)
+  }
   invisible(TRUE)
 }
 
@@ -110,9 +113,14 @@
 # zero, and at risk from time zero.
 .flat_survival_events <- function(d, side) {
   get <- function(field) as.vector(d[[paste0(side, "_", field)]])
+  # The spline program reads times through the integrated basis, which is
+  # positive at every time after zero.
+  after_zero <- function(what) {
+    if (is.null(d$n_scoef)) return(get(paste0(what, "_time")) > 0)
+    rowSums(d[[paste0("ib_", side, "_", what)]]) > 0
+  }
   status <- get("status")
-  (status == 1L | (status == 3L & get("start_time") > 0)) &
-    get("delay_time") == 0
+  (status == 1L | (status == 3L & after_zero("start"))) & !after_zero("delay")
 }
 
 # The intercepts that carry evidence of their own.
@@ -221,7 +229,7 @@
 # event at an internal knot of a piecewise exponential has the hazard of the
 # next piece, which M(t)'w / I(t)'w does not bound unless the arm is observed
 # in that piece.
-.check_flat_baseline <- function(d, flat, location) {
+.check_flat_baseline <- function(d, flat, location, certify = FALSE) {
   args <- names(which(flat))
   held <- matrix(FALSE, d$n_mu, d$n_scoef)
   open <- held
@@ -270,14 +278,16 @@
   S <- S[rows, , drop = FALSE]
   slopes <- ncol(S) - (.flat_rank(cbind(L, S)) - .flat_rank(L))
   of_group <- function(mu, g) mu[as.vector(d$aux_group_of_mu)[mu] == g]
-  cost <- vapply(seq_len(d$n_aux_group), function(g) {
+  most <- ncol(location) - rank_of(exact) + slopes
+  # More events in intervals can raise the cost of a group up to this.
+  cost <- if (certify) most else vapply(seq_len(d$n_aux_group), function(g) {
     rank_of(c(exact, of_group(interval, g))) - rank_of(exact) +
       if (g %in% groups) slopes else 0
   }, 0)
   bad <- c(
     prior_smooth = short(max(cost), "prior_sigma_smooth"),
     prior_aux_reg_smooth = isTRUE(d$n_aux_cov > 0L) &&
-      short(ncol(location) - rank_of(exact) + slopes, "prior_aux_reg_smooth")
+      short(most, "prior_aux_reg_smooth")
   )
   if (any(bad)) {
     .stop_flat(args, "only events in intervals bound ", max(cost),
@@ -416,13 +426,125 @@
 #' flat priors need. Reads the data the program receives, after
 #' centering, so the data without a unit can be judged the same way.
 #' @inheritParams .check_flat_priors
+#' @param certify `TRUE` to pass only data to which any others can be added
+#'   and leave the posterior proper.
 #' @return `invisible(TRUE)`, or an error of class
 #'   `mlumr_improper_posterior`.
 #' @noRd
-.check_proper_posterior <- function(d, likelihoods, link) {
-  if (likelihoods$family == "normal") .check_normal_residual_variation(d, link)
-  if (likelihoods$family == "survival") .check_survival_exact_times(d)
-  .check_flat_priors(d, likelihoods, link)
+.check_proper_posterior <- function(d, likelihoods, link, certify = FALSE) {
+  if (likelihoods$family == "normal") {
+    .check_normal_residual_variation(d, link, certify)
+  }
+  if (likelihoods$family == "survival") .check_survival_exact_times(d, certify)
+  .check_flat_priors(d, likelihoods, link, certify)
+}
+
+#' The pointwise units without which the posterior is not shown to be proper
+#'
+#' The leave-one-out predictive density of a unit is an expectation over the
+#' posterior without it. Where that is improper the density does not exist,
+#' and importance sampling still returns a number for it. Each unit is judged
+#' as `mlumr()` judges the data of a fit, on the data without it.
+#'
+#' Patients and pseudo-individuals are first left out in halves: data that
+#' pass with `certify` pass with any observations put back, so for ordinary
+#' data two checks clear them all, and only a half that fails is divided.
+#' Events at a knot, which can also make a posterior improper, are left out
+#' one at a time.
+#' @param object An `mlumr_fit` object.
+#' @param groups The pointwise columns of each unit, from `.log_lik_units()`.
+#' @return The positions of those units in `groups`.
+#' @noRd
+.improper_without <- function(object, groups) {
+  d <- object$stan_data
+  # A fit saved without its family or layout fields cannot be judged.
+  if (is.null(object$family) || is.null(d$slope_of_mu)) return(integer(0))
+  flat <- c("prior_intercept_dist", "prior_slope_dist",
+            if (isTRUE(d$hierarchical == 1L)) "prior_trt_dist")
+  flat <- any(unlist(d[flat]) == .prior_dist_codes[["flat"]])
+  aux <- as.vector(d$prior_aux_dist) %||% 0L
+  scale <- switch(object$family,
+    normal = !.vanishes_at_zero(d$prior_sigma_dist),
+    survival = !is.null(d$dist) && (
+      (d$dist %in% c(6L, 9L) && !.vanishes_at_zero(aux)) ||
+        (d$dist %in% c(2L, 5L, 7L) && aux %in% c(1L, 4L))
+    ),
+    FALSE
+  )
+  if (!(flat || scale)) return(integer(0))
+  likelihoods <- c(as.list(object$likelihood), list(family = object$family))
+  fails <- function(units, certify) {
+    cut <- .loo_refit_cut(object, unlist(groups[units]))
+    suppressWarnings(tryCatch({
+      .check_proper_posterior(cut, likelihoods, object$link, certify)
+      FALSE
+    }, mlumr_improper_posterior = function(e) TRUE,
+    mlumr_posterior_not_established = function(w) TRUE))
+  }
+  search <- function(units) {
+    if (!length(units)) return(integer(0))
+    if (length(units) == 1L) return(units[fails(units, FALSE)])
+    if (!fails(units, TRUE)) return(integer(0))
+    odd <- seq_along(units) %% 2L == 1L
+    c(search(units[odd]), search(units[!odd]))
+  }
+  n_ipd <- as.integer(d$n_ipd %||% 0L)
+  first <- vapply(groups, `[`, 0, 1L)
+  alone <- lengths(groups) > 1L |
+    (object$family != "survival" & first > n_ipd)
+  if (flat && !is.null(d$n_scoef)) {
+    at_knot <- function(side) {
+      rowSums(d[[paste0("b_", side)]] > 0 & d[[paste0("ib_", side)]] <= 0) > 0
+    }
+    rows <- at_knot("agd")
+    if (!.tieagg_rows_are_original(d)) rows <- rows[.tieagg_metadata(d)$map]
+    alone <- alone | first %in% which(c(at_knot("ipd"), rows))
+  }
+  block <- which(!alone)
+  odd <- seq_along(block) %% 2L == 1L
+  sort(as.integer(c(unlist(lapply(which(alone), search)),
+                    search(block[odd]), search(block[!odd]))))
+}
+
+#' Why the scores of some units do not exist, for a message
+#' @noRd
+.improper_without_text <- function(object, unit, groups, improper) {
+  view <- .tieagg_diagnostic_view(object)
+  n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
+  labels <- .loo_unit_labels(view, unit, groups,
+                             n_ipd, length(unlist(groups)) - n_ipd)[improper]
+  if (length(labels) > 10L) {
+    labels <- c(labels[1:10], paste(length(labels) - 10L, "more"))
+  }
+  if (length(labels) == 1L) {
+    paste0("The posterior without ", labels, " is not shown to be proper ",
+           "with these priors")
+  } else {
+    paste0("The posteriors without each one of ", .and_list(labels),
+           " are not shown to be proper with these priors")
+  }
+}
+
+#' Mark the units whose leave-one-out posterior is improper in a LOO result
+#'
+#' Their scores and the totals are missing and their Pareto k infinite.
+#' @noRd
+.loo_mark_improper <- function(out, object, unit, groups, improper) {
+  if (!length(improper)) return(out)
+  scores <- setdiff(colnames(out$pointwise), "influence_pareto_k")
+  out$pointwise[improper, scores] <- NA_real_
+  out$pointwise[improper, colnames(out$pointwise) == "influence_pareto_k"] <- Inf
+  out$diagnostics$pareto_k[improper] <- Inf
+  out$estimates[] <- NA_real_
+  totals <- c("elpd_loo", "p_loo", "looic")
+  out[c(totals, paste0("se_", totals))] <- NA_real_
+  warning(.improper_without_text(object, unit, groups, improper), ", so ",
+          "leave-one-out scores do not exist for ",
+          if (length(improper) == 1L) "that unit" else "those units",
+          ": they and the totals are NA. Proper priors of the intercepts and ",
+          "coefficients, and a log-normal prior of a residual SD or scale, ",
+          "avoid this.", call. = FALSE)
+  out
 }
 
 .stop_improper <- function(...) {
@@ -545,10 +667,12 @@
 #' * With hierarchical intercepts a scale can vanish with the between-study
 #'   SD, as for normal patients.
 #' @param d The Stan data list, after centering.
+#' @param certify As in `.check_proper_posterior()`.
 #' @return `invisible(TRUE)`, with a warning where the prior alone sets the
-#'   scale or a contradiction by the censored patients is not established.
+#'   scale, and one of class `mlumr_posterior_not_established` where a
+#'   contradiction by the censored patients is not established.
 #' @noRd
-.check_survival_exact_times <- function(d) {
+.check_survival_exact_times <- function(d, certify = FALSE) {
   dist <- as.integer(d$dist %||% 0L)
   scale <- dist %in% c(6L, 9L)
   code <- as.vector(d$prior_aux_dist)
@@ -559,6 +683,7 @@
   # The patients beyond the rank at which the integral diverges.
   excess <- if (scale || code == .prior_dist_codes[["log_student_t"]]) 1 else
     d$prior_aux_df
+  if (certify) excess <- -Inf
   rows <- .survival_design_rows(d)
   designs <- list(list(map = diag(1, d$n_mu + d$n_slope_par), excess = excess))
   if (scale && isTRUE(d$hierarchical == 1L) &&
@@ -569,6 +694,9 @@
   }
   for (g in seq_len(d$n_aux_group)) {
     in_group <- Filter(function(r) r$group == g, rows)
+    if (certify && !any(unlist(lapply(in_group, `[[`, "status")) == 1L)) {
+      .stop_improper("A shape group has no exact event left.")
+    }
     for (k in seq_along(designs)) {
       design <- designs[[k]]
       found <- .unbounded_exact_times(in_group, design$map, design$excess,
@@ -583,9 +711,11 @@
                 "zero. The posterior is proper only through `prior_aux`, ",
                 "which alone sets the scale.", call. = FALSE)
       } else if (is.na(found)) {
-        warning(why, ", and whether the censored patients keep the ", what,
-                " bounded is not established, so the posterior may be ",
-                "improper. ", .exact_times_remedy(scale), call. = FALSE)
+        warning(warningCondition(paste0(
+          why, ", and whether the censored patients keep the ", what,
+          " bounded is not established, so the posterior may be improper. ",
+          .exact_times_remedy(scale)
+        ), class = "mlumr_posterior_not_established"))
       } else {
         .stop_improper(
           why, ", so the posterior is improper as the ", what,

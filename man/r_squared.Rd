@@ -62,6 +62,9 @@ since the outcomes then have no variance to explain; \code{bayes_R2()} does not
 use the observed outcomes and is still defined there.
 The numerator is a mean squared error rather than a variance of the
 errors, so predictions that are biased as a whole lower the value.
+\code{loo_R2()} also stops where the posterior without a patient is not shown to
+be proper, since that patient's leave-one-out mean then does not exist (see
+"Units without a score" in \code{\link[=calculate_loo]{calculate_loo()}}).
 Implementations that subtract the sum of the squared weighted errors in
 the numerator, as \code{loo_R2()} in rstanarm does, give a value that differs
 from this one by a term of order \code{1 / n}.

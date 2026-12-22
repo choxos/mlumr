@@ -27,12 +27,18 @@
 #'
 #' @param d The Stan data list, after centering.
 #' @param link The resolved link, `"identity"` or `"log"`.
+#' @param certify Whether to stop at any exact fit, however few the patients:
+#'   passing then also shows that no larger set of patients is fitted exactly.
 #' @return `TRUE` invisibly if the data were warned about.
 #' @noRd
-.check_normal_residual_variation <- function(d, link = "identity") {
+.check_normal_residual_variation <- function(d, link = "identity",
+                                             certify = FALSE) {
   y <- as.vector(d$y_ipd)
   # Without patients there is no patient-level design to fit exactly.
-  if (!length(y)) return(invisible(FALSE))
+  if (!length(y)) {
+    if (certify) .stop_improper("No patients are left.")
+    return(invisible(FALSE))
+  }
   X <- .layout_design(d, d$X_ipd, d$X_int)$ipd
   zero <- logical(length(y))
   if (identical(link, "log")) {
@@ -42,6 +48,7 @@
   }
   n <- length(zero)
   fit <- .exact_fit(X[!zero, , drop = FALSE], y)
+  if (certify && fit$exact) .stop_improper("The patients are fitted exactly.")
   prior_alone <- function(why) {
     warning(why, ", so nothing in the data keeps the residual SD away from ",
             "zero. The posterior is proper only through the priors, which ",
@@ -73,8 +80,11 @@
   if (fit$exact && n > fit$rank) {
     constant <- all(y == y[1L])
     if (bounded) {
-      return(prior_alone(if (constant) "The IPD outcome is constant" else
-        "The IPD covariates fit the outcome exactly"))
+      return(prior_alone(paste("The IPD", if (constant) {
+        "outcome is constant"
+      } else {
+        "covariates fit the outcome exactly"
+      })))
     }
     if (constant) {
       .stop_improper(
@@ -893,8 +903,21 @@
 #' outcome exactly has an improper posterior for the residual SD, so
 #' `mlumr()` refuses a constant outcome and a least-squares fit that is exact
 #' to numerical precision (residual sum of squares at most 1e-12 of the
-#' total) before sampling, and warns when the design is saturated. Everything
-#' else is left to the sampler and its diagnostics.
+#' total) before sampling, and warns when the design is saturated. Under
+#' hierarchical intercepts the same holds for a fit with one intercept per
+#' treatment, where the residual and between-study SDs can vanish together,
+#' and under the log link for outcomes of zero, which a fitted mean near zero
+#' reproduces. With a log-normal `prior_sigma`, which has no mass near zero,
+#' the posterior is proper and `mlumr()` warns that this prior alone sets the
+#' residual SD. Everything else is left to the sampler and its diagnostics.
+#'
+#' **Few or tied event times.** The same happens to the scale of a
+#' log-normal or generalized gamma survival model when its locations fit
+#' every exact event time that shares the scale, as with two tied events and
+#' no others in an arm: `mlumr()` refuses the fit unless a censored patient
+#' contradicts it or `prior_aux` is log-normal. A Student t `prior_aux` with
+#' few degrees of freedom is refused in the same case for the shape of an
+#' accelerated Weibull or log-logistic model, which then grows without bound.
 #'
 #' @seealso [prior_sensitivity()], [check_identification()], [set_agd()],
 #'   [prior_summary()].

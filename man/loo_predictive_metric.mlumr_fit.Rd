@@ -40,7 +40,9 @@ loo returns. The inputs and refusals are those of \code{\link[=loo_R2]{loo_R2()}
 index patients enter (the aggregate rows have no patient-level outcomes),
 survival fits are refused, and for data with more than two treatments or
 studies the patients of every patient-level study enter together.
-Accuracy and balanced accuracy are for binary outcomes only. A fit to
+Accuracy and balanced accuracy are for binary outcomes only. Like
+\code{\link[=loo_R2]{loo_R2()}} it stops where the posterior without a patient is not shown to
+be proper. A fit to
 multiply imputed data is refused, as by \code{\link[=loo_R2]{loo_R2()}}.
 }
 \seealso{
