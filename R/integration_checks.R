@@ -188,8 +188,9 @@
 #' readers' own handling of points that are not finite: its code is not a
 #' number either, and its error reads "not finite".
 #' @param weights Point weights `[rows, n_int]`, or `NULL` for equal weights.
+#' @param ... `unit` and `labels` of `.check_categorical_points()`.
 #' @noRd
-.collapse_checked <- function(X, groups, what, weights = NULL) {
+.collapse_checked <- function(X, groups, what, weights = NULL, ...) {
   if (!length(groups)) return(X)
   if (is.null(weights)) {
     weights <- matrix(1 / dim(X)[[2L]], dim(X)[[1L]], dim(X)[[2L]])
@@ -197,7 +198,7 @@
   ind <- unlist(lapply(groups, `[[`, "indicators"))
   finite <- apply(is.finite(X[, , ind, drop = FALSE]), c(1L, 2L), all)
   weights[!finite] <- 0
-  .check_categorical_points(X, groups, what, weights)
+  .check_categorical_points(X, groups, what, weights, ...)
   .collapse_points(X, groups)
 }
 

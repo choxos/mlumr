@@ -261,8 +261,3 @@ test_that("an estimated correlation is pooled over the nodes mlumr() fits", {
     }
   }
 })
-
-test_that("check_integration() still refuses a joint arm", {
-  expect_error(check_integration(.bj_two(TRUE)),
-               "check_integration() has no joint law", fixed = TRUE)
-})

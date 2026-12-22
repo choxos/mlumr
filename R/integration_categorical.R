@@ -680,8 +680,12 @@ print.mlumr_categorical <- function(x, ...) {
 #' @param what The points named for the message.
 #' @param weights Point weights `[rows, n_int]` (`.point_weights()`), or
 #'   `NULL` for equal weights.
+#' @param unit,labels How the message names the rows of `X`: by default
+#'   aggregate rows by position; the cells of a joint arm by their labels.
 #' @noRd
-.check_categorical_points <- function(X, groups, what, weights = NULL) {
+.check_categorical_points <- function(X, groups, what, weights = NULL,
+                                      unit = "aggregate row",
+                                      labels = seq_len(dim(X)[[1L]])) {
   if (is.null(weights)) {
     weights <- matrix(1 / dim(X)[[2L]], dim(X)[[1L]], dim(X)[[2L]])
   }
@@ -696,14 +700,14 @@ print.mlumr_categorical <- function(x, ...) {
         length(rows)
       stop(sprintf(paste0(
         "%s hold impossible profiles of the categorical group `%s` (%s): %s ",
-        "of the mass of aggregate row%s %s is at points with more than one ",
+        "of the mass of %s%s %s is at points with more than one ",
         "indicator at 1 or an indicator that is not 0 or 1, which no patient ",
         "can have. This is an error of the points, not a verdict on their ",
         "accuracy: integrate with `%s = categorical(...)` in ",
         "add_integration(), which draws one level per point."
       ), what, g$name, paste(g$indicators, collapse = ", "),
-      format(signif(share, 3L)),
-      if (length(rows) > 1L) "s" else "", paste(rows, collapse = ", "),
+      format(signif(share, 3L)), unit,
+      if (length(rows) > 1L) "s" else "", paste(labels[rows], collapse = ", "),
       g$name), call. = FALSE)
     }
   }

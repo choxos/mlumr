@@ -163,19 +163,28 @@
   sd_declared <- pick("declared_sd")
   scale_res <- ifelse(is.finite(sd_declared) & sd_declared > 0, sd_declared,
                       stats_double$sd)
+  d_mean <- abs(stats_orig$mean - stats_double$mean)
+  d_sd <- abs(stats_orig$sd - stats_double$sd)
+  # A margin with no spread on either grid (a constant) is judged by
+  # equality: 0 when the grids agree, beyond every budget when not. An
+  # error that is not a number stays `NaN`.
+  tol <- .spread_floor(stats_double$mean)
+  constant_res <- !binary & is.finite(scale_res) & scale_res <= tol
   res_ratio <- ifelse(
     binary,
-    abs(stats_orig$mean - stats_double$mean) / (0.75 / n_int_orig),
-    pmax(abs(stats_orig$mean - stats_double$mean) /
-           (.grid_budget$mean * scale_res),
-         abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
+    d_mean / (0.75 / n_int_orig),
+    pmax(d_mean / (.grid_budget$mean * scale_res),
+         d_sd / (.grid_budget$sd * scale_res))
   )
+  res_ratio[constant_res] <- ifelse(d_mean[constant_res] <= tol[constant_res] &
+                                      d_sd[constant_res] <= tol[constant_res],
+                                    0, Inf)
   # A declared group's level code: its cumulative probabilities, as the
   # two-treatment check compares them.
   res_ratio <- .group_resolution(res_ratio, stats_orig, groups, X_orig,
                                  X_double, data$integration_counts,
                                  doubled$integration_counts, n_int_orig)
-  res_ratio[!is.finite(res_ratio)] <- NA_real_
+  res_ratio[is.na(res_ratio)] <- NaN
   res_ratio[strata_row] <- NA_real_
 
   result <- data.frame(
@@ -230,8 +239,37 @@
       }
     }
   }
-  if (verbose) .print_study_check(out, n_int_orig, n_int_double, agd)
+  # The cells of joint arms, judged as rows.
+  out <- .with_joint_cell_checks(out, data, if (!is.null(cor)) doubled)
+  if (verbose) {
+    .print_study_check(out, n_int_orig, n_int_double, agd)
+    .print_joint_cells(out)
+  }
+  .warn_not_finite(out)
   invisible(out)
+}
+
+
+#' The largest error, an error that is not a number never dropped
+#'
+#' `NA` marks a judgment that does not apply or could not be formed and is
+#' left out; `NaN` is arithmetic that should have given a number and did
+#' not, and makes the result `NaN`. `Inf` is an error beyond every budget,
+#' such as a constant judged unequal.
+#' @noRd
+.max_or_nan <- function(x) {
+  if (any(is.nan(x))) return(NaN)
+  x <- x[!is.na(x)]
+  if (!length(x)) NA_real_ else max(x)
+}
+
+
+#' A verdict from errors in units of their budget: `"not finite"` when any is
+#' `NaN`, otherwise as `.moment_verdict()` at a budget of one
+#' @noRd
+.error_verdict <- function(x, pass) {
+  v <- .max_or_nan(x)
+  if (is.nan(v)) "not finite" else .moment_verdict(v, 1 + 1e-9, pass)
 }
 
 
@@ -242,15 +280,11 @@
 #' points against the declarations are `"given as strata"`.
 #' @noRd
 .budget_verdicts <- function(result, all_strata = FALSE) {
-  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
   drawn <- function(v) if (all_strata) "given as strata" else v
   list(
-    resolution = drawn(.moment_verdict(max_known(result$resolution_error),
-                                       1 + 1e-9, "stable")),
-    target_moments = drawn(.moment_verdict(max_known(result$grid_error),
-                                           1 + 1e-9, "close")),
-    declaration = .moment_verdict(max_known(result$declaration_error),
-                                  1 + 1e-9, "close")
+    resolution = drawn(.error_verdict(result$resolution_error, "stable")),
+    target_moments = drawn(.error_verdict(result$grid_error, "close")),
+    declaration = .error_verdict(result$declaration_error, "close")
   )
 }
 
@@ -340,9 +374,9 @@
                reason = character(0), stringsAsFactors = FALSE)
   pairs$unresolved <- unresolved
   applicable <- diff[pairs$applicable, , drop = FALSE]
-  max_cor_diff <- .max_finite(applicable$abs_diff)
+  max_cor_diff <- .max_or_nan(applicable$abs_diff)
   max_target <- if (!compared_target) NA_real_ else
-    .max_finite(applicable$abs_diff_target)
+    .max_or_nan(applicable$abs_diff_target)
   qualify <- function(verdict, pass, measured) {
     if (identical(verdict, pass) && measured < pairs$expected) "partial" else
       verdict
@@ -353,13 +387,13 @@
     } else if (!compared_target) {
       "unavailable"
     } else {
-      qualify(.moment_verdict(max_target, .grid_budget$cor, "close"), "close",
+      qualify(.error_verdict(max_target / .grid_budget$cor, "close"), "close",
               pairs$measured - nrow(unresolved))
     },
     resolution_correlation = if (!any(drawn_pair)) {
       "given as strata"
     } else {
-      qualify(.moment_verdict(max_cor_diff, .grid_budget$cor, "stable"),
+      qualify(.error_verdict(max_cor_diff / .grid_budget$cor, "stable"),
               "stable", pairs$measured_resolution)
     }
   )
@@ -389,47 +423,81 @@
 .row_verdicts <- function(result, correlations, applicable, agd,
                           skip = integer(0), sub_rows = integer(0)) {
   rows <- sort(unique(result$agd_row))
-  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
   drawn_only <- c("resolution", "target_moments", "target_correlation",
                   "resolution_correlation")
   out <- lapply(rows, function(r) {
     m <- result[result$agd_row == r, , drop = FALSE]
-    e <- c(resolution = max_known(m$resolution_error),
-           target_moments = max_known(m$grid_error),
-           declaration = max_known(m$declaration_error))
+    e <- c(resolution = .max_or_nan(m$resolution_error),
+           target_moments = .max_or_nan(m$grid_error),
+           declaration = .max_or_nan(m$declaration_error))
     if (!is.null(correlations)) {
       keep <- correlations$agd_row == r
       if (!is.null(applicable)) keep <- keep & applicable
       cr <- correlations[keep, , drop = FALSE]
-      e <- c(e, target_correlation = .max_finite(cr$abs_diff_target) /
+      e <- c(e, target_correlation = .max_or_nan(cr$abs_diff_target) /
                .grid_budget$cor,
-             resolution_correlation = .max_finite(cr$abs_diff) /
+             resolution_correlation = .max_or_nan(cr$abs_diff) /
                .grid_budget$cor)
     }
     v <- vapply(e, function(x) {
-      if (is.na(x)) "unavailable" else if (x <= 1 + 1e-9) "close" else "review"
+      if (is.nan(x)) "not finite" else if (is.na(x)) "unavailable" else
+        if (x <= 1 + 1e-9) "close" else "review"
     }, "")
     strata <- r %in% skip
     if (strata) v[names(v) %in% drawn_only] <- "given as strata"
-    status <- if (any(v == "review")) {
-      "review"
-    } else if (any(v == "close")) {
-      "close"
-    } else if (strata) {
-      "given as strata"
-    } else {
-      "unavailable"
-    }
+    status <- .row_status(v, strata)
     points <- if (strata) "given as strata" else if (r %in% sub_rows)
       "drawn given a subgroup" else "drawn"
     data.frame(agd_row = r, study = as.character(agd[[".study"]])[[r]],
                treatment = as.character(agd[[".trt"]])[[r]], points = points,
-               t(v), worst = max_known(e), status = status,
+               t(v), worst = .max_or_nan(e), status = status,
                stringsAsFactors = FALSE)
   })
   res <- do.call(rbind, out)
   rownames(res) <- NULL
   res
+}
+
+
+#' A row's status from its verdicts
+#'
+#' `"not finite"` when any verdict is: an error that is not a number fails
+#' the row loudly. Then `"review"` when any is, `"close"` when one passed,
+#' `"given as strata"` for a row given as strata with nothing to judge, and
+#' `"unavailable"` otherwise.
+#' @noRd
+.row_status <- function(v, strata = FALSE) {
+  v <- v[!is.na(v)]
+  if (any(v == "not finite")) {
+    "not finite"
+  } else if (any(v == "review")) {
+    "review"
+  } else if (any(v %in% c("close", "stable"))) {
+    "close"
+  } else if (strata) {
+    "given as strata"
+  } else {
+    "unavailable"
+  }
+}
+
+
+#' Warn when any judgment of a check is not a number
+#' @noRd
+.warn_not_finite <- function(out) {
+  bad <- names(Filter(function(v) identical(v, "not finite"), out$verdict))
+  rows <- out$rows$agd_row[out$rows$status %in% "not finite"]
+  if (!length(bad) && !length(rows)) return(invisible(out))
+  warning(sprintf(paste0(
+    "check_integration() could not compute %s%s: an error came out as not ",
+    "a number, so these points are not judged. Check the declared ",
+    "distributions of %s."
+  ), if (length(bad)) paste0("`", bad, "`", collapse = ", ") else
+    "every judgment",
+  if (length(rows)) paste0(" (aggregate rows ", paste(rows, collapse = ", "),
+                           ")") else "",
+  if (length(rows)) "those rows" else "the rows judged"), call. = FALSE)
+  invisible(out)
 }
 
 
@@ -454,9 +522,10 @@
   v <- unlist(out$verdict)
   cat(paste(sprintf("  %s: %s", names(v), v), collapse = "\n"), "\n")
   counts <- table(factor(out$rows$status,
-                         c("review", "close", "given as strata",
+                         c("not finite", "review", "close", "given as strata",
                            "unavailable")))
-  counts <- counts[counts > 0 | names(counts) != "given as strata"]
+  counts <- counts[counts > 0 |
+                     !names(counts) %in% c("given as strata", "not finite")]
   cat(sprintf("Rows: %s.\n", paste(sprintf("%d %s", counts, names(counts)),
                                    collapse = ", ")))
   ord <- order(-ifelse(is.na(out$rows$worst), -Inf, out$rows$worst))

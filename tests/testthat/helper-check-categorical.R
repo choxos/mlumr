@@ -94,3 +94,45 @@
   suppressWarnings(do.call(check_integration, c(list(dat, verbose = FALSE),
                                                 .cc_distr(ordered))))
 }
+
+# A joint arm, tables on `x` and `b`, with a declared group `g` (`g2`, `g3`)
+# as a further covariate: alone, or as study S6 beside the data above.
+.cj_group_arm <- function(network = FALSE) {
+  rows <- data.frame(
+    trt = "C", study = "S6",
+    sub = c(NA, "x < 0", "x >= 0", "b == 0", "b == 1"),
+    n = c(200, 100, 100, 120, 80), r = c(60, 20, 40, 30, 30),
+    x_mean = c(0, NA, NA, NA, NA), x_sd = c(1, NA, NA, NA, NA),
+    b_mean = c(0.4, NA, NA, NA, NA), g2_mean = c(0.3, NA, NA, NA, NA),
+    g3_mean = c(0.3, NA, NA, NA, NA)
+  )
+  if (!network) rows$study <- NULL
+  set_agd(rows, "trt", study = if (network) "study", outcome_n = "n",
+          outcome_r = "r", cov_means = paste0(.cc_covs, "_mean"),
+          cov_sds = c("x_sd", NA, NA, NA),
+          cov_types = c("continuous", "binary", "binary", "binary"),
+          subgroup = "sub", subgroup_method = "joint")
+}
+
+.cj_group_data <- function(ordered, cor, network) {
+  if (network) {
+    ipd <- lapply(list(c("A", "S1", 1), c("B", "S3", 2)), function(s) {
+      d <- .cc_ipd_frame(200, 2026 + as.integer(s[3]))
+      d$trt <- s[1]
+      d$study <- s[2]
+      set_ipd(d, "trt", "y", .cc_covs, study = "study")
+    })
+    rows <- .cc_row
+    dat <- suppressMessages(combine_data(
+      ipd = ipd, agd = list(.cc_agd(rows), .cj_group_arm(TRUE))
+    ))
+  } else {
+    d <- .cc_ipd_frame(200, 2027)
+    d$trt <- "A"
+    dat <- combine_data(set_ipd(d, "trt", "y", .cc_covs), .cj_group_arm())
+  }
+  suppressWarnings(do.call(add_integration, c(
+    list(dat, n_int = 64L, verbose = FALSE, cor = cor, cor_adjust = "none"),
+    .cc_distr(ordered)
+  )))
+}

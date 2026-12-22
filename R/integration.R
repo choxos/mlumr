@@ -1267,8 +1267,8 @@ unnest_integration <- function(data) {
 #' holds `rows`, one line per aggregate row: `agd_row`, `study`,
 #' `treatment`, `points` (how the row reached its points: `"drawn"`,
 #' `"given as strata"` or `"drawn given a subgroup"`), the row's own
-#' verdicts (`"close"`, `"review"`, `"unavailable"` or `"given as
-#' strata"`), `worst` (its largest error in units of the budgets,
+#' verdicts (`"close"`, `"review"`, `"unavailable"`, `"given as strata"`
+#' or `"not finite"`), `worst` (its largest error in units of the budgets,
 #' correlation differences over 0.02) and `status` (`"review"` when any of
 #' its verdicts is). The printed summary counts the rows by status and
 #' lists the ten with the largest errors.
@@ -1280,13 +1280,53 @@ unnest_integration <- function(data) {
 #' its declarations against the summaries it reports are judged when its
 #' study declares distributions, and its realized correlations, weighted by
 #' the counts, are reported. Data whose rows are all given as strata are
-#' checked in the same way, whether or not distributions were declared. Arms
-#' declared with `subgroup_method = "joint"` are refused, as for
-#' two-treatment data.
+#' checked in the same way, whether or not distributions were declared.
 #'
 #' In either shape, `cor` is refused for data whose rows are all given as
 #' strata, whether or not distributions were declared, as no point is drawn
 #' at any correlation.
+#'
+#' **Joint arms** (`subgroup_method = "joint"` in [set_agd()]), in data of
+#' either shape. Each of an arm's four cells, the crossings of its two
+#' tables, is judged as a row, under its study's stored specification, and
+#' the result holds `cells`, one line per arm, cell and covariate. A cell's
+#' points are judged against the law they are drawn from: the first table's
+#' latent score given both cell conditions, the second given the first, and
+#' each other covariate given both, its moments computed by quadrature
+#' (`mean_target`, `sd_target`; a covariate constant in the cell, such as a
+#' binary table covariate, by equality; a binary or count one through its
+#' cumulative probabilities). The budgets are those of a row: `grid_error`
+#' for the points against that law, `resolution_error` for the points against
+#' the cell rebuilt at twice `n_int`. With `cor`, the law, the cell's
+#' probability and the rebuilt cell are those at that correlation
+#' (`rho`). `probability_error` is the largest
+#' departure, over the arm, of the cell probabilities from one in all and
+#' from the declared margins of the two tables, in units of `1e-8`.
+#' The reported share of each cell (`reported_share`, the share the arm's
+#' reported table margins imply under the joint law) is a count over the
+#' cohort's size `N`, so it departs from the cell's probability `p` by
+#' sampling as well as by any error of the declarations. It is judged on
+#' that sampling scale: `share_z` is the difference over the multinomial
+#' standard error of a share, `sqrt(p (1 - p) / N)`, and `share_error` its
+#' absolute value over 3, so that a share within 3 standard errors is within
+#' budget, the threshold of the margin warning of subgroup tables. The cell
+#' probabilities against the declared margins keep the deterministic budget
+#' of `probability_error`. A constant covariate, whether a table covariate
+#' constant in a cell or a further one declared with no spread (such as
+#' `distr(qnorm, mean = 0, sd = 0)`), is judged by equality. A latent
+#' correlation estimated from patient-level data, which [mlumr()] fits at
+#' the three nodes of its sampling distribution, is judged at each node
+#' (`node`; `NA` otherwise). `verdict` gains `cell_moments`,
+#' `cell_resolution`, `cell_probabilities` and `cell_shares`. For data of
+#' the second shape the arm's line in `rows` reads `points` `"joint
+#' cells"` and holds the verdicts of its own cells. Earlier versions refused
+#' joint arms.
+#'
+#' An error that should be a number and is not (`NaN`) is never left out:
+#' the verdict it enters is `"not finite"`, so is the status of its row, and
+#' check_integration() warns. `NA` marks a judgment that does not apply or
+#' could not be formed (`"unavailable"`); an equality judged unequal is
+#' `Inf`, beyond every budget.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE,
@@ -1296,7 +1336,6 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
-  .refuse_joint_law(data, "check_integration")
   .validate_flag(verbose, "verbose")
   .validate_flag(check_joint, "check_joint")
   if (!data$has_integration) {
@@ -1752,6 +1791,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
 
+  # The cells of joint arms, judged as rows.
+  # Under choices of the call, those of the doubled grid just drawn.
+  chosen <- !replay_latent &&
+    !(is.null(cor) && is.null(cor_adjust) && is.null(cor_mapping) &&
+        is.null(cor_margins) && is.null(cor_repair))
+  out <- .with_joint_cell_checks(out, data, if (chosen) data_doubled)
+  if (verbose) .print_joint_cells(out)
+  .warn_not_finite(out)
   invisible(out)
 }
 

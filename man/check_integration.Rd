@@ -168,7 +168,8 @@ is \code{"review"} when the worst row's error is beyond its budget. It also
 holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
 \code{treatment}, \code{points} (how the row reached its points: \code{"drawn"},
 \code{"given as strata"} or \code{"drawn given a subgroup"}), the row's own
-verdicts (\code{"close"}, \code{"review"}, \code{"unavailable"} or \code{"given as strata"}), \code{worst} (its largest error in units of the budgets,
+verdicts (\code{"close"}, \code{"review"}, \code{"unavailable"}, \code{"given as strata"}
+or \code{"not finite"}), \code{worst} (its largest error in units of the budgets,
 correlation differences over 0.02) and \code{status} (\code{"review"} when any of
 its verdicts is). The printed summary counts the rows by status and
 lists the ten with the largest errors.
@@ -180,11 +181,50 @@ correlations against a target do not apply and read \code{"given as strata"};
 its declarations against the summaries it reports are judged when its
 study declares distributions, and its realized correlations, weighted by
 the counts, are reported. Data whose rows are all given as strata are
-checked in the same way, whether or not distributions were declared. Arms
-declared with \code{subgroup_method = "joint"} are refused, as for
-two-treatment data.
+checked in the same way, whether or not distributions were declared.
 
 In either shape, \code{cor} is refused for data whose rows are all given as
 strata, whether or not distributions were declared, as no point is drawn
 at any correlation.
+
+\strong{Joint arms} (\code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}), in data of
+either shape. Each of an arm's four cells, the crossings of its two
+tables, is judged as a row, under its study's stored specification, and
+the result holds \code{cells}, one line per arm, cell and covariate. A cell's
+points are judged against the law they are drawn from: the first table's
+latent score given both cell conditions, the second given the first, and
+each other covariate given both, its moments computed by quadrature
+(\code{mean_target}, \code{sd_target}; a covariate constant in the cell, such as a
+binary table covariate, by equality; a binary or count one through its
+cumulative probabilities). The budgets are those of a row: \code{grid_error}
+for the points against that law, \code{resolution_error} for the points against
+the cell rebuilt at twice \code{n_int}. With \code{cor}, the law, the cell's
+probability and the rebuilt cell are those at that correlation
+(\code{rho}). \code{probability_error} is the largest
+departure, over the arm, of the cell probabilities from one in all and
+from the declared margins of the two tables, in units of \code{1e-8}.
+The reported share of each cell (\code{reported_share}, the share the arm's
+reported table margins imply under the joint law) is a count over the
+cohort's size \code{N}, so it departs from the cell's probability \code{p} by
+sampling as well as by any error of the declarations. It is judged on
+that sampling scale: \code{share_z} is the difference over the multinomial
+standard error of a share, \code{sqrt(p (1 - p) / N)}, and \code{share_error} its
+absolute value over 3, so that a share within 3 standard errors is within
+budget, the threshold of the margin warning of subgroup tables. The cell
+probabilities against the declared margins keep the deterministic budget
+of \code{probability_error}. A constant covariate, whether a table covariate
+constant in a cell or a further one declared with no spread (such as
+\code{distr(qnorm, mean = 0, sd = 0)}), is judged by equality. A latent
+correlation estimated from patient-level data, which \code{\link[=mlumr]{mlumr()}} fits at
+the three nodes of its sampling distribution, is judged at each node
+(\code{node}; \code{NA} otherwise). \code{verdict} gains \code{cell_moments},
+\code{cell_resolution}, \code{cell_probabilities} and \code{cell_shares}. For data of
+the second shape the arm's line in \code{rows} reads \code{points} \code{"joint cells"} and holds the verdicts of its own cells. Earlier versions refused
+joint arms.
+
+An error that should be a number and is not (\code{NaN}) is never left out:
+the verdict it enters is \code{"not finite"}, so is the status of its row, and
+check_integration() warns. \code{NA} marks a judgment that does not apply or
+could not be formed (\code{"unavailable"}); an equality judged unequal is
+\code{Inf}, beyond every budget.
 }

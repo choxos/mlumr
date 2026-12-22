@@ -22,7 +22,7 @@
 # fits a joint arm (include/joint_law_functions.stan holds the law in Stan);
 # naive() reads its overall row and stc() its reported cohort
 # (`.joint_population()`, `.stc_joint_pooled()`); check_integration()
-# refuses one (`.refuse_joint_law()`).
+# judges the points of its cells (integration_check_cells.R).
 
 # Declaration -----------------------------------------------------------------
 
@@ -248,28 +248,6 @@
     ), arms, likelihoods$family), call. = FALSE)
   }
   invisible(TRUE)
-}
-
-#' Refuse an arm declared `"joint"` where the joint law is not read
-#'
-#' check_integration() has no joint law of two tables.
-#' @param data An `mlumr_data`, multiply imputed data or a fit.
-#' @param what The function refusing, for the message.
-#' @noRd
-.refuse_joint_law <- function(data, what) {
-  if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
-  if (inherits(data, "mlumr_mi_fit")) data <- data$fits[[1L]]
-  if (inherits(data, "mlumr_fit")) data <- data$data
-  agd <- if (is.list(data) && is.list(data$agd)) data$agd$data
-  k <- .joint_rows(agd)
-  if (!length(k)) return(invisible(TRUE))
-  arms <- unique(.subgroup_arm_label(agd[[".study"]][k], agd[[".trt"]][k]))
-  arms <- .and_list(arms)
-  stop(sprintf(paste0(
-    "Arm %s is declared `subgroup_method = \"joint\"`. %s() has no joint ",
-    "law of two tables; mlumr() fits it. Give `subgroup_method = ",
-    "\"primary\"` in set_agd() to read one table here and report the others."
-  ), arms, what), call. = FALSE)
 }
 
 #' What the joint law of an arm reads, as one line of `.subgroup_left_out()`
