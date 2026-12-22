@@ -1003,3 +1003,49 @@ test_that("the labels of one check are unique for every shape of data", {
                           res$estimands$estimand, fixed = TRUE)))
   }
 })
+
+test_that("no verdict is given where the finer support can be larger", {
+  skip_if_not_installed("loo")
+  local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
+                        .package = "mlumr")
+  # Event risk plogis(mu) without x2 and plogis(mu + b) with it, x2 of one
+  # patient in four at 8 points and of five in sixteen at 16 points. The
+  # aggregate row has 114 events of 300.
+  base <- .rc_mock_fit(.rc_coarse(8L), model = "spfa", center = FALSE,
+                       qr = FALSE, agd_likelihood = "binomial2")
+  size <- function(mu, b, share) {
+    p <- stats::plogis(cbind(mu, mu + b))
+    300 * ((1 - share) * p[, 1] + share * p[, 2])^2 /
+      ((1 - share) * p[, 1]^2 + share * p[, 2]^2)
+  }
+  with_slope <- function(b) {
+    fit <- base
+    fit$draws$mu_comparator <- rep(-3, length(b))
+    fit$draws[["beta[1]"]] <- 0
+    fit$draws[["beta[2]"]] <- b
+    fit
+  }
+  S <- nrow(base$draws)
+  # Every draw is possible at 8 points; the effective number of patients of
+  # the last ones is just above the events, and larger at 16 points.
+  end <- stats::uniroot(function(b) size(-3, b, 0.25) - 114, c(1, 6))$root
+  at_end <- with_slope(seq(end - 1, end - 0.01, length.out = S))
+  slack <- .row_support_slack(at_end)
+  expect_equal(slack[, 1L], log(size(-3, at_end$draws[["beta[2]"]], 0.25) /
+                                  114), tolerance = 1e-10)
+  expect_true(all(slack > 0))
+  expect_true(all(size(-3, at_end$draws[["beta[2]"]], 0.3125) > 114))
+  res <- check_resolution(at_end, min_ess = 0)
+  expect_identical(unique(res$estimands$reason), "support may be larger")
+  expect_identical(res$verdict, "not assessed")
+  expect_true(res$components$support_grows)
+  expect_match(res$advice, "no draws there for the check to reweight")
+  # Draws clearly inside the support are judged.
+  inside <- with_slope(seq(0.4, 0.6, length.out = S))
+  res <- check_resolution(inside, min_ess = 0)
+  expect_false(res$components$support_grows)
+  expect_false(any(res$estimands$reason == "support may be larger"))
+  # Another likelihood is positive everywhere.
+  plain <- .rc_mock_fit(.rc_coarse(8L), model = "spfa")
+  expect_null(.row_support_slack(plain))
+})

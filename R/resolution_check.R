@@ -412,7 +412,31 @@
   list(lr = lr, chain_id = fit$chain_ids, coarse = coarse$draws,
        fine = fine_est$draws, labels = coarse$labels,
        n_int = as.integer(fit$data$n_int), n_fine = as.integer(n_fine),
-       rhat = .resolution_max_rhat(fit))
+       rhat = .resolution_max_rhat(fit),
+       support_grows = .resolution_support_grows(fit, fine_fit))
+}
+
+
+#' Can the support of an aggregate row be larger at the finer points?
+#'
+#' The likelihoods of `.zero_support_likelihood()` end inside the parameter
+#' space, and where they end depends on the points. Parameters possible at
+#' the finer points only have no draw, so the weights cannot reach them and
+#' no diagnostic of the weights shows it. The region matters when the
+#' posterior reaches the end of the fitted support: some draw is within one
+#' SD of it (`.row_support_slack()`, in SDs over the draws) and is further
+#' inside at the finer points, by more than a hundredth of an SD.
+#' @param fine The fit holding the finer Stan data at the same draws.
+#' @noRd
+.resolution_support_grows <- function(fit, fine) {
+  a <- .row_support_slack(fit)
+  if (is.null(a)) return(FALSE)
+  b <- .row_support_slack(fine)
+  any(vapply(seq_len(ncol(a)), function(k) {
+    s <- stats::sd(a[is.finite(a[, k]), k])
+    isTRUE(s > 0) &&
+      any(a[, k] < s & b[, k] - a[, k] > 0.01 * s, na.rm = TRUE)
+  }, logical(1)))
 }
 
 
@@ -881,7 +905,9 @@
 #' Every quantity is then in units of the fitted posterior SD.
 #'
 #' Verdicts: an estimand is not assessed when the draws of a component have
-#' not converged (largest Rhat above 1.05), when the weights of a component
+#' not converged (largest Rhat above 1.05), when the support of a component's
+#' likelihood can be larger at the finer points
+#' (`.resolution_support_grows()`), when the weights of a component
 #' are not trusted (Pareto k above `k_threshold`, or an effective sample
 #' size below `min_ess`), or when the shift's Monte Carlo error does not
 #' place it on one side of the tolerance (`|shift| - 2 mcse <= tolerance <
@@ -913,6 +939,7 @@
       n_int = cmp$n_int, n_int_fine = cmp$n_fine, draws = S,
       pareto_k = wt$k, k_threshold = thr, ess = wt$ess, trusted = trusted,
       max_rhat = rhat, converged = converged,
+      support_grows = isTRUE(cmp$support_grows),
       stringsAsFactors = FALSE
     )
   }
@@ -969,6 +996,7 @@
   reason[!defined] <- sprintf("undefined at %d of %d draws",
                               undefined[!defined], total)
   if (!all(comp$trusted)) reason[defined] <- "weights not trusted"
+  if (any(comp$support_grows)) reason[defined] <- "support may be larger"
   if (!all(comp$converged)) reason[] <- "draws not converged"
   verdict[reason != ""] <- "not assessed"
   est <- data.frame(components[[1L]]$labels, mean = mean_c, sd = sd_c,
@@ -1010,6 +1038,14 @@
         "it cannot judge the shift. Resolve the sampling first ",
         "(check_diagnostics()) and check again."
       ), format(signif(max(components$max_rhat, na.rm = TRUE), 3)))
+    } else if (any(components$support_grows)) {
+      sprintf(paste0(
+        "The likelihood of an aggregate row is zero on part of the parameter ",
+        "space, the posterior reaches the end of that part, and the part can ",
+        "be smaller at %d points: the fit has no draws there for the check ",
+        "to reweight. Refit at n_int = %d (check_resolution(fit, refit = ",
+        "TRUE)) and compare."
+      ), n_fine, n_fine)
     } else if (!all(components$trusted)) {
       sprintf(paste0(
         "The posterior moves too far at %d points for its draws to be ",
@@ -1198,7 +1234,11 @@
 #' a link at its boundary; the others are still judged), when the fit's
 #' draws have not converged (a largest Rhat above
 #' 1.05, as `check_diagnostics()` warns; more points do not mend that, so a
-#' refit stops there), or when the weights are not trusted: a Pareto k above
+#' refit stops there), when the likelihood of an aggregate row
+#' (`agd_likelihood = "binomial2"` or `"binomial_moments"`) is zero on part
+#' of the parameter space, the draws reach the end of that part and the part
+#' can be smaller at the finer points (the fit has no draws there, and the
+#' weights cannot show it), or when the weights are not trusted: a Pareto k above
 #' `k_threshold` (by default `min(1 - 1 / log10(S), 0.7)` for `S` draws) or
 #' an effective sample size below `min_ess`. Weights that are not trusted
 #' mean the posterior moves too far to be reweighted, which is itself a
@@ -1278,12 +1318,14 @@
 #'       `mcse`, `integral` and `posterior` (the shift, its Monte Carlo
 #'       error and its two parts, in fitted posterior SDs), `verdict`,
 #'       `reason` (why an estimand is not assessed: draws not converged,
-#'       weights not trusted, undefined at some draws, Monte Carlo error)
+#'       support may be larger, weights not trusted, undefined at some draws,
+#'       Monte Carlo error)
 #'       and `undefined` (the draws at which the estimand is not finite).}
 #'     \item{`components`}{A data frame, one row per part of the fit:
 #'       `component`, `proportion`, `n_int`, `n_int_fine`, `draws`,
-#'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat` and
-#'       `converged`.}
+#'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat`,
+#'       `converged` and `support_grows` (the likelihood can be positive at
+#'       the finer points where the fit has no draws).}
 #'     \item{`verdict`, `advice`}{The overall verdict and what to do.}
 #'     \item{`n_int`, `n_int_fine`, `factor`, `tolerance`}{The settings of
 #'       the last check.}
