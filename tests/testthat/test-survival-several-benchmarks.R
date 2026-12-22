@@ -562,3 +562,35 @@ test_that("a hazard ratio and an RMST of the same patients covary", {
   expect_true(all(is.finite(V[hr, hr])) && all(is.finite(V[!hr, !hr])))
   expect_true(all(is.finite(res$se)))
 })
+
+test_that("an unadjusted survival row says that it contrasts fitted curves", {
+  # Equal deaths at 1 and different censoring times: equal Kaplan-Meier RMSTs
+  # to 2, and exponential rates of 20 / 60 and 20 / 80.
+  arm <- function(trt, study, last) {
+    data.frame(trt = trt, study = study, time = rep(c(1, last), each = 20),
+               status = rep(1:0, each = 20), x_mean = 0, x_sd = 1)
+  }
+  pat <- data.frame(trt = "C", study = "S0", time = rep(1:2, each = 20),
+                    status = rep(1:0, each = 20), x = rep(-1:2, 10))
+  dat <- combine_data(
+    list(set_ipd(pat, "trt", covariates = "x", family = "survival",
+                 time = "time", status = "status", study = "study")),
+    lapply(list(arm("A", "S1", 2), arm("B", "S2", 3)), function(d) {
+      set_agd_surv(d, "trt", time = "time", status = "status",
+                   study = "study", cov_means = "x_mean", cov_sds = "x_sd",
+                   cov_types = "continuous")
+    })
+  )
+  dat <- suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  ))
+  crude <- naive(dat, rmst_horizon = 2)
+  expect_equal(.bench_row(crude, "rmstd", "S1 (A) vs S2 (B)")$estimate, 0)
+  st <- stc(dat, population = "S0", distribution = "exponential", n_boot = 0,
+            rmst_horizon = 2)
+  row <- .bench_row(st, "rmstd", "S1 (A) vs S2 (B)")
+  expect_equal(row$estimate, 3 * (1 - exp(-2 / 3)) - 4 * (1 - exp(-1 / 2)),
+               tolerance = 1e-6)
+  expect_match(row$note, "by the arms' fitted curves", fixed = TRUE)
+})

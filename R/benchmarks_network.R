@@ -1017,8 +1017,8 @@
   } else {
     sprintf(paste0(
       "not available: neither arm has patient-level data, and they are ",
-      "not both observed in %s; their crude contrast is the unadjusted ",
-      "row without a target population"
+      "not both observed in %s; their unadjusted contrast is the row ",
+      "without a target population"
     ), P)
   }
 }

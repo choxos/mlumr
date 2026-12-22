@@ -265,7 +265,8 @@
 #' `population = NA` and a `variable` of the [naive()] form, its `note`
 #' naming the populations it compares. A pair of aggregate arms of one study
 #' has no such row: its `"observed"` row in that study's population is that
-#' number.
+#' number. For survival data these rows contrast fitted curves instead (see
+#' the survival part of this section).
 #'
 #' With `pool = "treatment"` the weights are used as given. A pooled row
 #' under a target exists only when every arm of positive weight has an
@@ -345,20 +346,22 @@
 #'   two-treatment per arm fit. A flexible baseline has knots over each
 #'   arm's own times, the arms taking the coefficient count they can share,
 #'   or `knots` as a list named by the arm labels (`"S1 (A)"`). The hazard
-#'   ratio between two arms of different shapes changes with time; it is
-#'   read at the first time of the default prediction grid of [mlumr()],
-#'   one fiftieth of the largest observed time, which is what
-#'   [marginal_effects()] reads between arms of different shape groups.
-#'   The exponential distribution has no shape, so its hazard ratio is the
-#'   t -> 0 limit, the ratio of the standardized hazards, with `at_time` 0,
-#'   as [marginal_effects()] reads it.
+#'   ratio between two arms of different shapes changes with time and has
+#'   no default time: it is left out, with a message, unless `at_time`
+#'   gives the times to read it at, as in [marginal_effects()]. The
+#'   exponential distribution has no shape, so its hazard ratio is reported
+#'   without `at_time`: the t -> 0 limit, the ratio of the standardized
+#'   hazards, with `at_time` 0, as [marginal_effects()] reads it.
 #' * `aux_by = "none"`: each pair of arms of two treatments with one
 #'   baseline shape, the comparison differing by a shift of the linear
 #'   predictor and the covariate effects those of the patient-level arms,
 #'   as in the two-treatment shared-shape fit. A patient-level arm and an
 #'   aggregate arm are that fit; two patient-level arms, or two aggregate
-#'   arms, are one likelihood with the shift. The hazard ratio is constant
-#'   in time, and is its value at the start of follow-up, as
+#'   arms, are one likelihood with the shift. Under proportional hazards
+#'   the hazard ratio of two patients with the same covariates is constant
+#'   in time. The marginal one, of the standardized curves, in general is
+#'   not where covariates act, because the arms' survivors come to differ;
+#'   the value reported is its limit at the start of follow-up, as
 #'   [marginal_effects()] reads a fit with one shape. A flexible baseline
 #'   has the knots [mlumr()] places over every arm's times, or `knots` as
 #'   one [make_knots()] result.
@@ -368,7 +371,10 @@
 #' weighted, or an aggregate population's integration points, each arm of
 #' the population weighted by its pseudo-individuals, as [mlumr()] weighs
 #' the arms of one population. Rows are formed in a target, observed, not
-#' available or crude as for the other families. The arms have no
+#' available or unadjusted as for the other families. An `"observed"` or
+#' `"unadjusted"` row also contrasts fitted curves, those of the
+#' distribution to each aggregate arm, so its numbers are not the Cox and
+#' Kaplan-Meier ones of [naive()]. The arms have no
 #' intercepts of their own across studies, so a fit's `intercepts =
 #' "hierarchical"` or `"treatment"` has no counterpart here: the benchmark
 #' is that of an intercept per study arm. The standard errors and

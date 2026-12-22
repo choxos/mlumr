@@ -851,6 +851,10 @@
   }
   crude <- function(ia, ib, eff) {
     note <- .bench_crude_note(units, is_ipd, ia, ib)
+    if (!is.null(note)) {
+      note <- paste0(note, ", by the arms' fitted curves; naive() gives the ",
+                     "Cox and Kaplan-Meier contrasts")
+    }
     slot <- NA_integer_
     if (!eff %in% names(quantity)) {
       slots_seen$n_crude <- slots_seen$n_crude + 1L
