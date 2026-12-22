@@ -124,9 +124,12 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
     prior_het = prior_normal(0, 0.5), chains = 2, iter = 1000, warmup = 500,
     seed = 2026, refresh = 0, verbose = FALSE
   )))
-  # Matching anchors on the stored log density, then refits one unit.
+  # Matching anchors on the stored log density, then refits one unit, at a
+  # step size small enough for a between-study SD: a divergent transition
+  # would leave the unit as matched.
   mm <- suppressMessages(suppressWarnings(calculate_loo(
-    fit, unit = "observation", moment_match = list(refit = 1L)
+    fit, unit = "observation",
+    moment_match = list(refit = 1L, refit_adapt_delta = 0.999)
   )))
   expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
   expect_identical(nrow(mm$refit), 1L)
