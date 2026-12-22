@@ -125,8 +125,8 @@
 #' first study and below 0 for every row of the second), the samples are
 #' completely separated: no combination of covariate values occurs in both,
 #' every overlap weight tends to 0 and the ratio above is numerically
-#' meaningless. The percentage is then reported as 0 with a warning that
-#' names the pair, also when a study's size is unknown: the samples have no
+#' meaningless. The percentage is then reported as 0 with a warning (one for
+#' all such pairs, naming the first five), also when a study's size is unknown: the samples have no
 #' overlap whatever their sizes. Samples that are not separated can never
 #' meet this rule, however little they overlap. Quasi-complete separation, where only some
 #' rows have no counterpart in the other study (for example a binary
@@ -359,6 +359,7 @@ compare_populations <- function(data,
     })
     out$ess_percent <- fits[1L, ]
     out$c_statistic <- fits[2L, ]
+    .warn_separated(out[fits[3L, ] == 1, ], ncol(pairs))
   } else {
     pooled_cov <- .pooled_cov(studies)
     pooling <- attr(pooled_cov, "pooling")
@@ -830,7 +831,7 @@ compare_populations <- function(data,
 #' known patient shares.
 #' @noRd
 .propensity_overlap <- function(a, b) {
-  if (anyNA(a$q) || anyNA(b$q)) return(c(NA_real_, NA_real_))
+  if (anyNA(a$q) || anyNA(b$q)) return(c(NA_real_, NA_real_, 0))
   y <- rep(c(1, 0), c(nrow(a$x), nrow(b$x)))
   q <- c(a$q, b$q)
   # quasibinomial gives the binomial estimates without the warning about
@@ -844,20 +845,40 @@ compare_populations <- function(data,
   c_statistic <- .c_statistic(eta, y, q)
   # Every row on its own study's side: the fitted line separates the samples.
   if (all((eta > 0) == (y == 1))) {
-    msg <- paste0(
-      "Studies '%s' and '%s' are completely separated by their covariates: ",
-      "no combination of covariate values occurs in both. Their overlap ESS ",
-      "percentage is reported as 0."
-    )
-    warning(sprintf(msg, a$study, b$study), call. = FALSE)
-    return(c(0, c_statistic))
+    return(c(0, c_statistic, 1))
   }
-  if (is.na(a$n) || is.na(b$n)) return(c(NA_real_, c_statistic))
+  if (is.na(a$n) || is.na(b$n)) return(c(NA_real_, c_statistic, 0))
   ps <- stats::plogis(eta)
   o <- ifelse(y == 1, 1 - ps, ps)
   # Each row stands for its share of its study's patients.
   cm <- c(a$n * a$q, b$n * b$q)
-  c(100 * sum(cm * o)^2 / ((a$n + b$n) * sum(cm * o^2)), c_statistic)
+  c(100 * sum(cm * o)^2 / ((a$n + b$n) * sum(cm * o^2)), c_statistic, 0)
+}
+
+#' One warning for the completely separated pairs of a comparison
+#' @param pairs The rows of the result for those pairs.
+#' @param compared The number of pairs compared.
+#' @noRd
+.warn_separated <- function(pairs, compared) {
+  n <- nrow(pairs)
+  if (n == 0L) return(invisible(NULL))
+  named <- sprintf("'%s' and '%s'", pairs$study1, pairs$study2)
+  if (n == 1L) {
+    msg <- sprintf(paste0(
+      "Studies %s are completely separated by their covariates: no ",
+      "combination of covariate values occurs in both. Their overlap ESS ",
+      "percentage is reported as 0."
+    ), named)
+  } else {
+    msg <- sprintf(paste0(
+      "%d of the %d pairs of studies compared are completely separated by ",
+      "their covariates: no combination of covariate values occurs in both ",
+      "studies of a pair. Their overlap ESS percentage is reported as 0. ",
+      "The pairs: %s%s."
+    ), n, compared, paste(utils::head(named, 5L), collapse = ", "),
+    if (n > 5L) sprintf(", and %d more", n - 5L) else "")
+  }
+  warning(msg, call. = FALSE)
 }
 
 #' Case-weighted c-statistic of a fitted linear predictor
@@ -1061,10 +1082,11 @@ plot.mlumr_population_comparison <- function(x, ...) {
   prop <- method == "propensity"
   value <- x[[switch(method, propensity = "ess_percent", energy = "energy",
                      "distance")]]
-  labels <- unique(c(x$study1, x$study2))
+  side <- .population_labels(x)
+  labels <- unique(unlist(side))
   df <- data.frame(
-    study1 = factor(c(x$study1, x$study2, labels), levels = labels),
-    study2 = factor(c(x$study2, x$study1, labels), levels = rev(labels)),
+    study1 = factor(c(side[[1L]], side[[2L]], labels), levels = labels),
+    study2 = factor(c(side[[2L]], side[[1L]], labels), levels = rev(labels)),
     value = c(value, value, rep(if (prop) 100 else 0, length(labels)))
   )
   places <- if (method == "energy") 2 else 1
@@ -1086,13 +1108,28 @@ plot.mlumr_population_comparison <- function(x, ...) {
     ggplot2::theme(panel.grid = ggplot2::element_blank())
 }
 
+#' Labels of the two populations of each pair: the study, and the type of its
+#' data where a patient-level and an aggregate study share one label
+#' @return A list of two character vectors.
+#' @noRd
+.population_labels <- function(x) {
+  study <- c(x$study1, x$study2)
+  type <- c(x$type1, x$type2)
+  shared <- study %in% intersect(study[type == "ipd"], study[type == "agd"])
+  label <- ifelse(shared, sprintf("%s (%s)", study,
+                                  ifelse(type == "ipd", "IPD", "AgD")), study)
+  first <- seq_along(x$study1)
+  list(label[first], label[-first])
+}
+
 #' Love plot of the absolute SMDs: one row per covariate, one point per pair
 #' @noRd
 .love_plot <- function(x) {
+  side <- .population_labels(x)
   df <- data.frame(
     covariate = factor(x$covariate, levels = rev(attr(x, "covariates"))),
     smd = abs(x$smd),
-    pair = paste(x$study1, "vs", x$study2)
+    pair = paste(side[[1L]], "vs", side[[2L]])
   )
   ggplot2::ggplot(df, ggplot2::aes(x = .data$smd, y = .data$covariate,
                                    color = .data$pair)) +
