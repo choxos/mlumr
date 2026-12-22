@@ -16,7 +16,8 @@
                       "rmst_horizon", "n_rmst_grid", "aux_by",
                       "intercepts", "relax", "slope_class", "prior_trt",
                       "prior_het", "agd_likelihood", "aux_regression",
-                      "prior_aux_reg", "prior_aux_reg_smooth", "cutpoints")
+                      "prior_aux_reg", "prior_aux_reg_smooth", "cutpoints",
+                      "allow_unidentified")
 
 
 #' Check the `...` a caller passes to every refit
@@ -216,6 +217,11 @@
   if (identical(fit$family, "ordered")) {
     args$prior_aux <- fit$priors$aux
     args$cutpoints <- fit$cutpoints %||% "shared"
+  }
+  # The findings of check_identification() the fit was allowed to proceed
+  # with.
+  if (length(fit$allow_unidentified)) {
+    args$allow_unidentified <- fit$allow_unidentified
   }
   # A binary likelihood of aggregate rows other than the default.
   agd_lik <- fit$likelihood[["agd"]]

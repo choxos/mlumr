@@ -546,6 +546,16 @@
 #'   and every cut point must be tied by reported boundaries to the boundary
 #'   between the first two categories, whose cut point is 0; data that leave
 #'   one free are refused before sampling.
+#' @param allow_unidentified For data with more than two treatments or
+#'   studies: the findings of [check_identification()] a fit may proceed
+#'   with, as a sensitivity analysis. `"set"`: slopes not identified as a set
+#'   (the aggregate rows of a slope group without patients report fewer
+#'   numbers than the unknowns they must determine); `"mirror"`: slopes of
+#'   ordered data with an exact mirror image. By default (`character()`)
+#'   such layouts are refused. With one of them the fit proceeds with a
+#'   warning naming the finding, and the finding stays on the fit
+#'   (`fit$layout`) and in `summary()`. A slope the data alias exactly is
+#'   refused whatever this argument says.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -888,6 +898,7 @@ mlumr <- function(data,
                   prior_aux_reg = NULL,
                   prior_aux_reg_smooth = NULL,
                   cutpoints = c("shared", "treatment"),
+                  allow_unidentified = character(),
                   ...) {
   # Asked before any argument is changed: an ordered fit replaces an
   # intercept prior left at its default by the family's own.
@@ -979,7 +990,8 @@ mlumr <- function(data,
   layout <- .build_layout(data, model = model, intercepts = intercepts,
                           slope_class = slope_class, relax = relax,
                           link = link, agd_likelihood = agd_likelihood,
-                          cutpoints = cutpoints)
+                          cutpoints = cutpoints,
+                          allow_unidentified = allow_unidentified)
   model <- layout$model
   if (layout$hierarchical) {
     .warn_few_studies(data$arms, data$treatments$treatment)
@@ -1604,7 +1616,11 @@ mlumr <- function(data,
   }
   # The second shape keeps the program's variable names; the layout maps them
   # to arms, studies, treatments, slope groups and populations.
-  if (network) out$layout <- layout
+  if (network) {
+    out$layout <- layout
+    # The findings the fit was allowed to proceed with, replayed by refits.
+    out$allow_unidentified <- layout$allow_unidentified
+  }
   # The categories, lowest first, and the cut point sets of an ordered fit.
   if (ordered) {
     out$categories <- data$categories

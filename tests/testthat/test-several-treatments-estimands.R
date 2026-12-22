@@ -930,7 +930,10 @@ test_that("the R mirror holds with slope groups and aggregate strata", {
     for (weights in c("patients", "exposure")) {
       sim <- .sim_strata(family, outcome_n = TRUE, weights = weights)
       for (intercepts in c("study", "hierarchical")) {
-        fit <- .estimand_fit(family, intercepts, model = "relaxed", sim = sim)
+        # C's strata rows of one intercept cannot determine its two slopes
+        # together; the mirror of the estimands is tested, not the slopes.
+        fit <- .estimand_fit(family, intercepts, model = "relaxed", sim = sim,
+                             allow_unidentified = "set")
         sd <- fit$stan_data
         expect_identical(as.numeric(sd$agd_target_weight),
                          as.numeric(if (weights == "patients") {

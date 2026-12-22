@@ -15,7 +15,8 @@ check_identification(
   reference = NULL,
   agd_likelihood = NULL,
   aux_by = NULL,
-  cutpoints = NULL
+  cutpoints = NULL,
+  allow_unidentified = NULL
 )
 }
 \arguments{
@@ -49,6 +50,10 @@ A fit uses its own, and other families take none.}
 \item{cutpoints}{For ordered data: the planned \code{cutpoints} of \code{\link[=mlumr]{mlumr()}},
 \code{"shared"} (the default) or \code{"treatment"}. A fit uses its own, and
 other families take none.}
+
+\item{allow_unidentified}{For data with more than two treatments or
+studies: the planned \code{allow_unidentified} of \code{\link[=mlumr]{mlumr()}}, which changes
+only what the report says \code{\link[=mlumr]{mlumr()}} decides. A fit uses its own.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -117,6 +122,11 @@ imputed data adds \code{imputations_differing} (the imputations whose
 identification differs from the first's anywhere in this result or in
 the tables the fit stored) and \code{imputations_differ_in} (the names of
 the fields that differ), and warns when there are any.
+
+Data of the second shape and their fits add \code{deficient_sets}, one row
+per set of slopes not identified as a set (\code{set}, \code{group}, \code{label},
+\code{parameters}, \code{covariates}, \code{rows}, \code{observables}, \code{nuisance_rank},
+\code{slopes}, \code{deficiency} and \code{proof}), and \code{allow_unidentified}.
 
 Ordered data and fits add \code{family} (\code{"ordered"}), \code{cutpoints} and
 \code{boundaries}, a list of \code{table}, one row per cut point set and boundary
@@ -249,6 +259,35 @@ slopes and at almost every other value. It does not promise
 identification at every value (at exceptional values a slope can lose
 it), that no distant value fits as well, or that the data estimate the
 slope precisely.
+}
+
+\section{Slopes not identified as a set}{
+
+Beside the slopes, the check reports sets of slopes the data cannot
+determine together (\code{deficient_sets}). Hold every parameter a slope
+group without patients shares with other groups fixed: its aggregate
+rows then report \code{E} numbers (one per distinct constraint for a row read
+through its mean, one per reported boundary of a row of ordered data,
+two for a negative binomial row or a row of the two-parameter or
+moment-matched binomial, at most one per cell of positive weight for an
+arm declared with \code{subgroup_method = "joint"}), and they depend on the
+group's own slopes whose covariates vary (\code{n}) and on the nuisance only
+its rows reach (its intercepts, the free cut points of a set no other row
+or patient reports, and the dispersion when no other row or patient
+informs it), counted by the rank \code{q} of its incidence in those numbers. A
+shared cut point, dispersion or slope is held fixed rather than counted.
+When \code{d = n + q - E} is positive, the information is short by at least
+\code{d} directions at every value of the parameters, and these slopes cannot
+be determined together: no continuous map into fewer dimensions is one
+to one. At a singular value the slopes can still be unique (a row
+symmetric about the origin reports \code{(cosh(b) + cosh(c)) / 2}, which
+equals 1 only at \code{b = c = 0}), so this is a statement about the
+information and about the set, not about a value or about which slope.
+Rows of the exact strata likelihood and reconstructed survival arms are
+not counted. The per-slope verdicts are unchanged by the finding.
+\code{\link[=mlumr]{mlumr()}} refuses a layout with such a set unless \code{allow_unidentified}
+includes \code{"set"}; with it the fit proceeds with a warning, and the
+finding stays on the fit and in \code{summary()}.
 
 Not identified is an exact statement. A numerical rank only proposes an
 alias; it is confirmed on the stored values (the patients' covariates,
@@ -461,7 +500,7 @@ computation (then the two fit alike) or not (then nearly alike, by
 integration error, which is no evidence for a sign). This is the one finding that reads the declared
 law rather than the points, so it is judged after \code{\link[=add_integration]{add_integration()}}
 only. \code{\link[=mlumr]{mlumr()}} refuses such a layout; with
-\code{options(mlumr.mirror_slopes = "fit")} it fits it with a warning as a
+\code{allow_unidentified = "mirror"} it fits it with a warning as a
 sensitivity analysis, and the finding stays as it is. The check is
 sufficient, not necessary: a slope it does not certify may still have a
 mirror image. With two categories the check is that of a binary

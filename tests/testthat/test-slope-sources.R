@@ -29,7 +29,7 @@ test_that("the role of a study follows the intercepts", {
   sim <- .sim_several("binomial", "study")
   out <- .sources_quiet(sim$data, model = "spfa")
   expect_named(out, c("shape", "model", "intercepts", "parameters", "sources",
-                      "geometry"))
+                      "geometry", "deficient_sets", "allow_unidentified"))
   expect_identical(out$shape, "network")
   for (p in 1:2) {
     expect_identical(.role_of(out, p, "S1"), "within-study")

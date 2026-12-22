@@ -45,6 +45,7 @@ mlumr(
   prior_aux_reg = NULL,
   prior_aux_reg_smooth = NULL,
   cutpoints = c("shared", "treatment"),
+  allow_unidentified = character(),
   ...
 )
 }
@@ -567,6 +568,17 @@ treatment, each intercept taking its treatment's set. Every intercept
 and every cut point must be tied by reported boundaries to the boundary
 between the first two categories, whose cut point is 0; data that leave
 one free are refused before sampling.}
+
+\item{allow_unidentified}{For data with more than two treatments or
+studies: the findings of \code{\link[=check_identification]{check_identification()}} a fit may proceed
+with, as a sensitivity analysis. \code{"set"}: slopes not identified as a set
+(the aggregate rows of a slope group without patients report fewer
+numbers than the unknowns they must determine); \code{"mirror"}: slopes of
+ordered data with an exact mirror image. By default (\code{character()})
+such layouts are refused. With one of them the fit proceeds with a
+warning naming the finding, and the finding stays on the fit
+(\code{fit$layout}) and in \code{summary()}. A slope the data alias exactly is
+refused whatever this argument says.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,

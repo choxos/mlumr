@@ -357,6 +357,45 @@
   )
 }
 
+# The Jacobian of what negative binomial data report, the dispersion's
+# column first: each patient's mean and size, and each aggregate row's mean
+# rate and size n * phi * (mean rate)^2 / mean(rate^2), on the log scale.
+# `patients_nb` is FALSE when the patients are Poisson (no size to report).
+.oi_nb_jacobian <- function(data, layout, mu, beta, patients_nb = TRUE) {
+  covs <- data$covariates
+  map <- layout$slope_map
+  n_mu <- layout$n_mu
+  n_th <- 1L + n_mu + layout$n_slope_par
+  rows_of <- function(x, a, patient) {
+    g <- layout$slope_of_mu[[a]]
+    eta <- mu[[a]] + drop(x %*% beta[map[g, ]])
+    d_eta <- matrix(0, nrow(x), n_th)
+    d_eta[, 1L + a] <- 1
+    for (j in seq_along(covs)) {
+      cl <- 1L + n_mu + map[g, j]
+      d_eta[, cl] <- d_eta[, cl] + x[, j]
+    }
+    r1 <- exp(eta)
+    r2 <- exp(2 * eta)
+    log_m <- colSums(r1 * d_eta) / sum(r1)
+    log_m2 <- colSums(2 * r2 * d_eta) / sum(r2)
+    size <- 2 * log_m - log_m2
+    size[[1L]] <- 1
+    if (patient && !patients_nb) return(rbind(log_m))
+    rbind(log_m, size)
+  }
+  x_ipd <- if (is.null(data$ipd)) matrix(0, 0L, length(covs)) else
+    as.matrix(data$ipd$data[, covs, drop = FALSE])
+  x_int <- data$integration_points
+  out <- lapply(seq_len(nrow(x_ipd)), function(i) {
+    rows_of(x_ipd[i, , drop = FALSE], layout$mu_ipd[[i]], TRUE)
+  })
+  do.call(rbind, c(out, lapply(seq_len(dim(x_int)[[1L]]), function(r) {
+    rows_of(matrix(x_int[r, , ], dim(x_int)[[2L]], length(covs)),
+            layout$mu_agd[[r]], FALSE)
+  })))
+}
+
 # The oracle's verdict per slope for a mean-type family, as `.oi_oracle()`.
 .oi_mean_oracle <- function(data, layout, family, n_draws = 3L) {
   n_par <- layout$n_slope_par
@@ -390,4 +429,90 @@
              new = flat(new$identified),
              mirror = grepl("mirror image", new$reason),
              stringsAsFactors = FALSE)
+}
+
+# Data builders of the ordered identification tests.
+.oid_cats <- c("k1", "k2", "k3", "k4")
+
+# Patients of A (S1) and B (S2), and aggregate rows given as a matrix of
+# counts (NA merges a category into the group below) with their treatment,
+# study and covariate mean. `cov` is "normal", "logis", "unif" or "gamma"
+# (SD `x_sd`), or "binary".
+.oid_data <- function(trt, study, x_mean, counts, cov = "normal",
+                      n_cat = 4L, n_int = 32L, seed = 2026, scale = 1,
+                      x_sd = 1, ipd_x = NULL, construction = "ranked") {
+  cats <- .oid_cats[seq_len(n_cat)]
+  set.seed(seed)
+  n <- 40L
+  x <- switch(cov, normal = stats::rnorm(2L * n),
+              binary = stats::rbinom(2L * n, 1L, 0.4),
+              gamma = stats::rgamma(2L * n, 4, 4),
+              logis = stats::rlogis(2L * n),
+              unif = stats::runif(2L * n, -1, 1))
+  if (!is.null(ipd_x)) x <- ipd_x
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n), x = x * scale,
+                    y = cats[c(seq_len(n_cat), sample(n_cat, 2L * n - n_cat,
+                                                      TRUE))])
+  agd <- data.frame(trt = trt, study = study, x_mean = x_mean * scale,
+                    x_sd = x_sd * scale)
+  counts <- matrix(counts, length(trt))
+  agd[paste0("c", seq_len(n_cat))] <- as.data.frame(counts)
+  ipd_set <- set_ipd(ipd, "trt", "y", "x", family = "ordered",
+                     study = "study", categories = cats)
+  agd_set <- if (cov != "binary") {
+    set_agd(agd, "trt", family = "ordered",
+            outcome_r = paste0("c", seq_len(n_cat)), categories = cats,
+            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  } else {
+    set_agd(agd, "trt", family = "ordered",
+            outcome_r = paste0("c", seq_len(n_cat)), categories = cats,
+            cov_means = "x_mean", cov_sds = NA, cov_types = "binary",
+            study = "study")
+  }
+  ds <- switch(cov,
+    normal = list(x = distr(stats::qnorm, mean = x_mean, sd = x_sd)),
+    binary = list(x = distr(qbern, prob = x_mean)),
+    gamma = list(x = distr(stats::qgamma, shape = (x_mean / x_sd)^2,
+                           rate = x_mean / x_sd^2)),
+    logis = list(x = distr(stats::qlogis, location = x_mean,
+                           scale = x_sd * sqrt(3) / pi)),
+    unif = list(x = distr(stats::qunif, min = x_mean - sqrt(3) * x_sd,
+                          max = x_mean + sqrt(3) * x_sd))
+  )
+  suppressWarnings(suppressMessages(do.call(add_integration, c(
+    list(combine_data(ipd_set, agd_set), n_int = n_int, verbose = FALSE,
+         construction = construction), ds
+  ))))
+}
+
+# Two normal covariates: x and z.
+.oid_data2 <- function(trt, study, x_mean, z_mean, x_sd, counts,
+                       z_binary = FALSE, n_int = 32L) {
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    x = stats::rnorm(2L * n),
+                    z = if (z_binary) stats::rbinom(2L * n, 1L, 0.4) else
+                      stats::rnorm(2L * n),
+                    y = .oid_cats[c(1:4, sample(4L, 2L * n - 4L, TRUE))])
+  agd <- data.frame(trt = trt, study = study, x_mean = x_mean,
+                    x_sd = x_sd, z_mean = z_mean, z_sd = 1)
+  agd[paste0("c", 1:4)] <- as.data.frame(matrix(counts, length(trt)))
+  z_distr <- if (z_binary) distr(qbern, prob = z_mean) else
+    distr(stats::qnorm, mean = z_mean, sd = z_sd)
+  suppressWarnings(suppressMessages(add_integration(
+    combine_data(
+      set_ipd(ipd, "trt", "y", c("x", "z"), family = "ordered",
+              study = "study", categories = .oid_cats),
+      set_agd(agd, "trt", family = "ordered", outcome_r = paste0("c", 1:4),
+              categories = .oid_cats, cov_means = c("x_mean", "z_mean"),
+              cov_sds = c("x_sd", if (z_binary) NA else "z_sd"),
+              cov_types = if (z_binary) c("continuous", "binary"),
+              study = "study")
+    ),
+    n_int = n_int, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd), z = z_distr
+  )))
 }

@@ -3,60 +3,6 @@
 # runs, judged against the rank of the expected Fisher information
 # (helper-ordered-identification.R).
 
-.oid_cats <- c("k1", "k2", "k3", "k4")
-
-# Patients of A (S1) and B (S2), and aggregate rows given as a matrix of
-# counts (NA merges a category into the group below) with their treatment,
-# study and covariate mean. `cov` is "normal", "logis", "unif" or "gamma"
-# (SD `x_sd`), or "binary".
-.oid_data <- function(trt, study, x_mean, counts, cov = "normal",
-                      n_cat = 4L, n_int = 32L, seed = 2026, scale = 1,
-                      x_sd = 1, ipd_x = NULL, construction = "ranked") {
-  cats <- .oid_cats[seq_len(n_cat)]
-  set.seed(seed)
-  n <- 40L
-  x <- switch(cov, normal = stats::rnorm(2L * n),
-              binary = stats::rbinom(2L * n, 1L, 0.4),
-              gamma = stats::rgamma(2L * n, 4, 4),
-              logis = stats::rlogis(2L * n),
-              unif = stats::runif(2L * n, -1, 1))
-  if (!is.null(ipd_x)) x <- ipd_x
-  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
-                    study = rep(c("S1", "S2"), each = n), x = x * scale,
-                    y = cats[c(seq_len(n_cat), sample(n_cat, 2L * n - n_cat,
-                                                      TRUE))])
-  agd <- data.frame(trt = trt, study = study, x_mean = x_mean * scale,
-                    x_sd = x_sd * scale)
-  counts <- matrix(counts, length(trt))
-  agd[paste0("c", seq_len(n_cat))] <- as.data.frame(counts)
-  ipd_set <- set_ipd(ipd, "trt", "y", "x", family = "ordered",
-                     study = "study", categories = cats)
-  agd_set <- if (cov != "binary") {
-    set_agd(agd, "trt", family = "ordered",
-            outcome_r = paste0("c", seq_len(n_cat)), categories = cats,
-            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
-  } else {
-    set_agd(agd, "trt", family = "ordered",
-            outcome_r = paste0("c", seq_len(n_cat)), categories = cats,
-            cov_means = "x_mean", cov_sds = NA, cov_types = "binary",
-            study = "study")
-  }
-  ds <- switch(cov,
-    normal = list(x = distr(stats::qnorm, mean = x_mean, sd = x_sd)),
-    binary = list(x = distr(qbern, prob = x_mean)),
-    gamma = list(x = distr(stats::qgamma, shape = (x_mean / x_sd)^2,
-                           rate = x_mean / x_sd^2)),
-    logis = list(x = distr(stats::qlogis, location = x_mean,
-                           scale = x_sd * sqrt(3) / pi)),
-    unif = list(x = distr(stats::qunif, min = x_mean - sqrt(3) * x_sd,
-                          max = x_mean + sqrt(3) * x_sd))
-  )
-  suppressWarnings(suppressMessages(do.call(add_integration, c(
-    list(combine_data(ipd_set, agd_set), n_int = n_int, verbose = FALSE,
-         construction = construction), ds
-  ))))
-}
-
 .oid_table <- function(dat, intercepts = "study", cutpoints = "shared",
                        link = "logit", model = "relaxed") {
   lay <- .layout_skeleton(dat, model = model, intercepts = intercepts,
@@ -152,9 +98,12 @@ test_that("a symmetric covariate gives an exact mirror, refused unless asked for
     expect_match(v$reason, "mirror image", label = spec$cov)
     # Locally the information is of full rank: only the mirror is exact.
     expect_identical(v$oracle, "shape", label = spec$cov)
-    # The option changes the decision to fit, never the finding.
-    v <- withr::with_options(list(mlumr.mirror_slopes = "fit"), .oid_c(dat))
-    expect_false(v$identified, label = spec$cov)
+    # Allowing the mirror changes the decision to fit, never the finding.
+    lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study",
+                            cutpoints = "shared",
+                            allow_unidentified = "mirror")
+    tab <- .identification_table(dat, lay, "logit")
+    expect_false(tab$identified[tab$label %in% "C"], label = spec$cov)
     expect_match(v$reason, "mirror image", label = spec$cov)
   }
   # A grid symmetric to the last bit: the mirror leaves every reported
@@ -206,37 +155,6 @@ test_that("the mirror certificate needs every condition it states", {
   ), "logit")
   expect_true(is.na(v$identified[v$label %in% "C"]))
 })
-
-# Two normal covariates: x and z.
-.oid_data2 <- function(trt, study, x_mean, z_mean, x_sd, counts,
-                       z_binary = FALSE, n_int = 32L) {
-  set.seed(2026)
-  n <- 40L
-  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
-                    study = rep(c("S1", "S2"), each = n),
-                    x = stats::rnorm(2L * n),
-                    z = if (z_binary) stats::rbinom(2L * n, 1L, 0.4) else
-                      stats::rnorm(2L * n),
-                    y = .oid_cats[c(1:4, sample(4L, 2L * n - 4L, TRUE))])
-  agd <- data.frame(trt = trt, study = study, x_mean = x_mean,
-                    x_sd = x_sd, z_mean = z_mean, z_sd = 1)
-  agd[paste0("c", 1:4)] <- as.data.frame(matrix(counts, length(trt)))
-  z_distr <- if (z_binary) distr(qbern, prob = z_mean) else
-    distr(stats::qnorm, mean = z_mean, sd = z_sd)
-  suppressWarnings(suppressMessages(add_integration(
-    combine_data(
-      set_ipd(ipd, "trt", "y", c("x", "z"), family = "ordered",
-              study = "study", categories = .oid_cats),
-      set_agd(agd, "trt", family = "ordered", outcome_r = paste0("c", 1:4),
-              categories = .oid_cats, cov_means = c("x_mean", "z_mean"),
-              cov_sds = c("x_sd", if (z_binary) NA else "z_sd"),
-              cov_types = if (z_binary) c("continuous", "binary"),
-              study = "study")
-    ),
-    n_int = n_int, verbose = FALSE,
-    x = distr(stats::qnorm, mean = x_mean, sd = x_sd), z = z_distr
-  )))
-}
 
 test_that("the mirror needs one mean per intercept and slopes of the group alone", {
   complete <- c(12, 15, 9, 14)
@@ -573,14 +491,14 @@ test_that("mlumr() runs the same rule before fitting", {
   sym <- .oid_data("C", "S3", 0.3, complete)
   expect_error(suppressMessages(.several_fit(sym, model = "relaxed")),
                "mirror image")
-  # The refusal says how to fit it today.
+  # The refusal says how to fit it.
   expect_error(suppressMessages(.several_fit(sym, model = "relaxed")),
-               "options(mlumr.mirror_slopes = \"fit\")", fixed = TRUE)
-  withr::local_options(mlumr.mirror_slopes = "fit")
-  expect_warning(mirrored <- suppressMessages(.several_fit(sym,
-                                                           model = "relaxed")),
-                 "Fitted although not identified")
+               "allow_unidentified = \"mirror\"", fixed = TRUE)
+  expect_warning(mirrored <- suppressMessages(.several_fit(
+    sym, model = "relaxed", allow_unidentified = "mirror"
+  )), "Fitted although not identified")
   expect_false(mirrored$layout$identification$identified[[3L]])
+  expect_identical(mirrored$allow_unidentified, "mirror")
   # One dichotomy alone in its intercept: refused.
   one <- .oid_data("C", "S3", 0.3, c(20, NA, 15, NA))
   expect_error(suppressMessages(.several_fit(one, model = "relaxed")),
