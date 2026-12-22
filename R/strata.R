@@ -518,10 +518,14 @@ set_strata <- function(agd, strata, row = "row", count = "count",
 }
 
 #' `n_int` raised to the most strata of a row, saying so
+#'
+#' Only a number of points is raised: anything else is left for the check of
+#' the argument to refuse.
 #' @noRd
 .strata_n_int <- function(data, n_int, verbose) {
   width <- .strata_width(data)
-  if (is.numeric(n_int) && length(n_int) == 1L && isTRUE(n_int < width)) {
+  if (is.numeric(n_int) && length(n_int) == 1L &&
+        isTRUE(n_int >= 1 && n_int == trunc(n_int) && n_int < width)) {
     mlumr_message(sprintf(paste("n_int raised from %s to %d, the most strata",
                                 "of an aggregate row."), n_int, width),
                   verbose = verbose)

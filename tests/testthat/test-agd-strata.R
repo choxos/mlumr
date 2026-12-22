@@ -111,6 +111,11 @@ test_that("stratified rows take their strata as points, padded at count 0", {
     .strata_n_int(combine_data(src$ipd, wide), 4L, verbose = TRUE),
     "n_int raised from 4 to 6"
   )
+  # What is no number of points is refused, not raised.
+  for (bad in list(0, -1, 1.5)) {
+    expect_error(.strata_integrate(combine_data(src$ipd, wide), n_int = bad),
+                 "`n_int` should be a positive integer")
+  }
 })
 
 test_that("data whose rows are all strata need no distributions", {
