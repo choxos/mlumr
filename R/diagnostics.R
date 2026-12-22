@@ -2637,7 +2637,9 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' integration points has been checked, as described under the status line
 #' in [check_resolution()]. With ordered aggregate rows it warns about those
 #' whose category counts the fit does not reproduce, as [check_row_fit()]
-#' describes.
+#' describes. It names the arms of two subgroup tables held independent whose
+#' association could move a marginal effect by more than half a posterior SD
+#' ([nominal_independence()]).
 #'
 #' @param fit An `mlumr_fit` object, or an `mlumr_mi_fit` (see
 #'   [imputations()]), whose fits are each checked, with every warning naming
@@ -2654,6 +2656,7 @@ check_diagnostics <- function(fit) {
   if (inherits(fit, "mlumr_mi_fit")) {
     out <- .mi_check_diagnostics(.resolution_quiet_parts(fit))
     .resolution_message(fit)
+    .warn_joint_association(fit)
     return(out)
   }
   .validate_mlumr_fit_object(fit)
@@ -2673,6 +2676,7 @@ check_diagnostics <- function(fit) {
     node$resolution_part <- TRUE
     out <- check_diagnostics(node)
     .resolution_message(fit)
+    .warn_joint_association(fit)
     return(out)
   }
   diag <- fit$diagnostics %||% list()
@@ -2815,6 +2819,7 @@ check_diagnostics <- function(fit) {
   # Ordered aggregate rows whose category pattern the fit does not give.
   .warn_row_fit(fit)
   .resolution_message(fit)
+  .warn_joint_association(fit)
   invisible(NULL)
 }
 

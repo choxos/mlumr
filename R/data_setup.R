@@ -766,35 +766,40 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #' band as for a cut covariate. A nominal group is independent of the other
 #' covariates, so a row may hold any set of its levels: its points hold a
 #' level drawn from the declared probabilities renormalized over the set,
-#' and the other covariates are those of the arm. A table on a group cannot
-#' be one of the two tables of `subgroup_method = "joint"`. A table on one
+#' and the other covariates are those of the arm. A table on a group may be
+#' one of the two tables of `subgroup_method = "joint"`. A table on one
 #' indicator, `"stage3 == 0"` and `"stage3 == 1"`, is read as the set of
 #' levels it holds: always for a nominal group, and for an ordered group
 #' when that indicator's level is first or last in the order.
 #'
 #' **Two tables of one cohort.** `subgroup_method = "joint"` declares that
 #' each arm with tables reports one cohort's events overall and by two
-#' complete binary splits of its patients, so that the arm's information is
+#' complete splits of its patients, one of two rows and one of two or more,
+#' so that the arm's information is
 #' the law of its event margins given its patient margins,
-#' `P(r | h) = Z(pi u, r) Z(pi (1 - u), h - r) / Z(pi, h)`, over the four
-#' cells of the two splits that the publication does not report: `h` holds
-#' the patients overall and in the designated level of each split (`x == 1`,
-#' or the row above the cut), `r` the events, `pi` the probabilities of the
+#' `P(r | h) = Z(pi u, r) Z(pi (1 - u), h - r) / Z(pi, h)`, over the
+#' cells of the two splits that the publication does not report (four for
+#' two tables of two rows, `2 L` for one of two rows and one of `L`): `h`
+#' holds the patients overall and in each row of each table, `r` the events,
+#' `pi` the probabilities of the
 #' cells and `u` their risks, and `Z(w, m)` sums `prod(w^x / x!)` over the
 #' cell counts `x` with margins `m`. It is the declaration that says the
 #' tables count the same patients and the same outcome; equal totals never
 #' do. Each such arm needs binary outcomes (`family = "binomial"`, without
-#' `follow_up`), exactly two complete tables of two covariates, each a
-#' binary split (the two levels of a binary covariate, or one cut of another
-#' covariate and its complement), and integer patients and events that agree
-#' exactly across the overall row and both tables; anything else is refused
-#' by name, and an arm that agrees only within `subgroup_tolerance` is
+#' `follow_up`), exactly two complete tables of two covariates, and integer
+#' patients and events that agree exactly across the overall row and both
+#' tables. One table has two rows (the two levels of a binary covariate, one
+#' cut of another covariate and its complement, or two sets of levels of a
+#' categorical group). The other has two or more: bands of a covariate, or
+#' the levels of a group of `subgroup_categorical`. Two tables of more than
+#' two rows each are refused, as is anything else, by name, and an arm that agrees only within `subgroup_tolerance` is
 #' refused with its totals. The arm is kept as one aggregate row, its cohort
-#' record (the overall patients and events, the patients and events of each
-#' designated level and the tables' conditions); its reported rows stay in
+#' record (the overall patients and events, the patients and events of the
+#' rows of each table but one, and the tables' conditions); its reported rows stay in
 #' `agd$subgroups` with the role `joint_margin` or `redundant_overall`.
-#' [add_integration()] builds the four cells of each such arm: the
-#' bivariate normal probability of each cell at the latent correlation of
+#' [add_integration()] builds the cells of each such arm: the
+#' bivariate normal probability of each cell, a rectangle of the two latent
+#' scores, at the latent correlation of
 #' the two table covariates, which must come from the exact maps of an
 #' unrepaired matrix (`cor_mapping = "exact"`, `cor_repair = "none"`), and
 #' points of the arm's distribution in each cell with equal weights. A
@@ -802,6 +807,18 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #' is refused. A latent correlation estimated from patient-level data has
 #' its standard error stored with the study's specification
 #' (`latent_se`) and printed with the arm.
+#' A nominal group has no latent score. Declared with
+#' `categorical(ordered = FALSE)` it is independent of the other covariates,
+#' and a table of its levels is read under that independence: a cell's
+#' probability is the product of its two rows' and every odds ratio between
+#' the two tables is one. That is an assumption of the declaration, which the
+#' published margins cannot check: where the nominal variable and the other
+#' covariate are associated in the arm's patients, the reported cohort's
+#' cells are misplaced and the uncertainty of the association is not in the
+#' posterior. print() and summary() of the fit say so, and
+#' [nominal_independence()] tests the association in the patient-level data
+#' and, given the fit, measures how far one could move the marginal effects.
+#' A nominal group declared dependent on another covariate is refused.
 #' Where a covariate of the pair is binary or discrete and the other
 #' continuous, the standard error is a jackknife over groups of patients;
 #' when a level is held by one patient, or the estimate without some group
@@ -821,7 +838,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #' cohort's shares given its patient margins); regeneration reproduces the
 #' declared distribution.
 #' [compare_populations()] reads such an arm as its reported cohort, and
-#' [check_identification()] as the three profiles of its margins.
+#' [check_identification()] as the profiles of its margins.
 #' [naive()] reads such an arm through its overall row, the cohort's crude
 #' outcome, and [stc()] standardizes over its reported cohort, as the fit's
 #' population estimands do (see the sections on joint arms in their help).

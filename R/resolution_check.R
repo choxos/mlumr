@@ -1421,12 +1421,15 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 
 #' Evaluate `code` with the status lines of the fits it makes muffled
 #'
-#' For `mlumr()`, which says the line once for the fit it returns, and for
-#' the imputations and nodes it fits on the way.
+#' For the imputations and nodes `mlumr()` fits on the way to the fit it
+#' returns, for which it says the line once, and for refits. The arms
+#' `.warn_joint_association()` names are muffled with it.
 #' @noRd
 .resolution_quietly <- function(code) {
   withCallingHandlers(code, mlumr_resolution_status = function(m) {
     invokeRestart("muffleMessage")
+  }, mlumr_joint_association = function(w) {
+    invokeRestart("muffleWarning")
   })
 }
 

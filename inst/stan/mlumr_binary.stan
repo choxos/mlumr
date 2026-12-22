@@ -28,12 +28,12 @@
 // `allbeta = R_inv * beta_tilde` (R_inv = identity when qr = 0). See R/mlumr.R
 // (.mlumr_qr_design()) for the centering and QR design construction.
 //
-// Joint arms (`G`, set_agd(subgroup_method = "joint")): an arm that reports
-// its events overall and by two binary splits of one cohort is read through
-// the joint law of the three event margins given the three patient margins
-// (include/joint_law_functions.stan), never as rows. Its cohort is not an
-// AgD row: it has no place in `n_agd`, `r_agd` or `X_int`. With G = 0 every
-// expression is the one the program had before joint arms.
+// Joint arms (`G`, set_agd(subgroup_method = "joint")): an arm that reports its
+// events overall and by two splits of one cohort, one of two levels and one of
+// two or more, is read through the joint law of its event margins given its
+// patient margins (include/joint_law_functions.stan), never as rows. Its cohort
+// is not an AgD row: it has no place in `n_agd`, `r_agd` or `X_int`. With G = 0
+// every expression is the one the program had before joint arms.
 
 functions {
 #include include/priors_functions.stan
@@ -104,23 +104,30 @@ data {
 
   int<lower=1,upper=3> link;
 
-  // Joint arms. `mu_joint` is the arm's intercept; `H` its patient margins
+  // Joint arms. `mu_joint` is the arm's intercept; `n_lev` the levels of its
+  // second split and `n_cell` twice the most of them; `H` its patient margins
   // (N, a, b) and `R` its event margins (R, r_a, r_b), a and r_a in the
-  // designated level of the first split, b and r_b of the second; cells in
-  // the order 11, 10, 01, 00. `cell_in` is 0 for a cell of probability zero
-  // under the declared distribution, whose `log_pi` and points are not read.
-  // `Xq_cell` is the cells' design as `Xq_int` (equal-weight points), and
-  // `X_cell` their centered covariates as `X_int`; `q_joint` is the reported
-  // cohort's shares of the cells, the mixture its population estimands read.
+  // designated level of the first split, b and r_b in the levels of the
+  // second but the last. The 2 n_lev cells are listed by row, the designated
+  // level of the first split over the levels of the second and then its rest;
+  // at two levels they are 11, 10, 01, 00. The places an arm of fewer levels
+  // does not use are zeros and are not read. `cell_in` is 0 for a cell of
+  // probability zero under the declared distribution, whose `log_pi` and
+  // points are not read. `Xq_cell` is the cells' design as `Xq_int`
+  // (equal-weight points), and `X_cell` their centered covariates as `X_int`;
+  // `q_joint` is the reported cohort's shares of the cells, the mixture its
+  // population estimands read.
   int<lower=0> G;
+  int<lower=4> n_cell;
+  array[G] int<lower=2,upper=n_cell %/% 2> n_lev;
   array[G] int<lower=1,upper=n_mu> mu_joint;
-  array[G, 3] int<lower=0> H;
-  array[G, 3] int<lower=0> R;
-  array[G, 4] int<lower=0,upper=1> cell_in;
-  array[G] vector[4] log_pi;
-  array[G, 4] matrix[n_int, nB] Xq_cell;
-  array[G, 4] matrix[n_int, n_cov] X_cell;
-  array[G] vector<lower=0,upper=1>[4] q_joint;
+  array[G, n_cell %/% 2 + 1] int<lower=0> H;
+  array[G, n_cell %/% 2 + 1] int<lower=0> R;
+  array[G, n_cell] int<lower=0,upper=1> cell_in;
+  array[G] vector[n_cell] log_pi;
+  array[G, n_cell] matrix[n_int, nB] Xq_cell;
+  array[G, n_cell] matrix[n_int, n_cov] X_cell;
+  array[G] vector<lower=0,upper=1>[n_cell] q_joint;
 
   // The estimand fields of include/estimand_data.stan, with `pop_agd` holding
   // the population of each AgD row followed by that of each joint cohort.
@@ -169,14 +176,21 @@ transformed data {
            "count program only.");
   if (G > 0 && agd_family != 1)
     reject("Joint arms are read with binomial AgD rows (agd_family = 1) only.");
-  // The summands of each joint cohort's three sums: its event and non-event
-  // summands are rows pos[g, 1] and pos[g, 2] on of `C_joint` and
-  // `base_joint`, len[g, 1] and len[g, 2] of them; den_joint[g] is the log of
-  // its patient sum, which no parameter changes.
-  array[G, 2] int pos_joint;
-  array[G, 2] int len_joint;
+  // The summands of the three sums of each joint cohort of two splits of two
+  // levels: its event and non-event summands are rows pos[g, 1] and pos[g, 2]
+  // on of `C_joint` and `base_joint`, len[g, 1] and len[g, 2] of them. A
+  // cohort of more levels lists none; `lfact_joint` holds log 0!, log 1!, ...
+  // for its sums. den_joint[g] is the log of the patient sum, which no
+  // parameter changes.
+  array[G, 2] int pos_joint = rep_array(1, G, 2);
+  array[G, 2] int len_joint = rep_array(0, G, 2);
   int K_joint = 0;
+  int N_joint = 0;
   for (g in 1:G) {
+    if (n_lev[g] > 2) {
+      N_joint = max(N_joint, H[g, 1]);
+      continue;
+    }
     len_joint[g, 1] = joint_n_terms(R[g, 1], R[g, 2], R[g, 3], cell_in[g]);
     len_joint[g, 2] = joint_n_terms(H[g, 1] - R[g, 1], H[g, 2] - R[g, 2],
                                     H[g, 3] - R[g, 3], cell_in[g]);
@@ -189,7 +203,22 @@ transformed data {
   matrix[K_joint, 4] C_joint;
   vector[K_joint] base_joint;
   vector[G] den_joint;
+  vector[N_joint + 1] lfact_joint
+    = lgamma(linspaced_vector(N_joint + 1, 1, N_joint + 1));
   for (g in 1:G) {
+    int L = n_lev[g];
+    if (L > 2) {
+      vector[2 * L] l = joint_cell_log(log_pi[g][1:(2 * L)], cell_in[g, 1:(2 * L)]);
+      array[L + 1] int rest;
+      for (i in 1:(L + 1)) rest[i] = H[g, i] - R[g, i];
+      den_joint[g] = joint_levels_log_z(l, H[g, 1:(L + 1)], lfact_joint);
+      if (den_joint[g] == negative_infinity())
+        reject("Joint arm ", g, ": no table of its cells has its patient margins.");
+      if (joint_levels_log_z(l, R[g, 1:(L + 1)], lfact_joint) == negative_infinity()
+          || joint_levels_log_z(l, rest, lfact_joint) == negative_infinity())
+        reject("Joint arm ", g, ": no table of its cells has its event margins.");
+      continue;
+    }
     matrix[len_joint[g, 1], 4] ce = joint_counts(R[g, 1], R[g, 2], R[g, 3],
                                                   cell_in[g]);
     matrix[len_joint[g, 2], 4] cf = joint_counts(H[g, 1] - R[g, 1],
@@ -333,15 +362,18 @@ model {
 
   // Joint arms: one law per cohort, after the AgD rows.
   for (g in 1:G) {
-    array[4] vector[n_int] eta_cell;
-    for (c in 1:4) {
+    int K = 2 * n_lev[g];
+    array[K] vector[n_int] eta_cell;
+    for (c in 1:K) {
       if (hierarchical)
         eta_cell[c] = Xq_cell[g, c] * append_row(mu, beta_tilde);
       else
         eta_cell[c] = Xq_cell[g, c] * beta_tilde;
     }
-    target += joint_law(eta_cell, cell_in[g], link, C_joint, base_joint,
-                        pos_joint[g], len_joint[g], den_joint[g]);
+    target += joint_law(eta_cell, cell_in[g, 1:K], link, C_joint, base_joint,
+                        pos_joint[g], len_joint[g], den_joint[g],
+                        log_pi[g][1:K], H[g, 1:(n_lev[g] + 1)],
+                        R[g, 1:(n_lev[g] + 1)], lfact_joint);
   }
 }
 
@@ -418,10 +450,11 @@ generated quantities {
     vector[G] log_p_g;
     vector[G] log_q_g;
     for (g in 1:G) {
-      array[4] vector[n_int] eta_cell;
-      for (c in 1:4) eta_cell[c] = mu[a] + X_cell[g, c] * b;
-      log_p_g[g] = joint_log_mean(eta_cell, q_joint[g], link, 1);
-      log_q_g[g] = joint_log_mean(eta_cell, q_joint[g], link, 0);
+      int K = 2 * n_lev[g];
+      array[K] vector[n_int] eta_cell;
+      for (c in 1:K) eta_cell[c] = mu[a] + X_cell[g, c] * b;
+      log_p_g[g] = joint_log_mean(eta_cell, q_joint[g][1:K], link, 1);
+      log_q_g[g] = joint_log_mean(eta_cell, q_joint[g][1:K], link, 0);
     }
     for (p in 1:n_pop) {
       if (n_ipd_pop[p] > 0) {
@@ -503,11 +536,14 @@ generated quantities {
   }
 
   for (g in 1:G) {
-    array[4] vector[n_int] eta_cell;
-    for (c in 1:4)
+    int K = 2 * n_lev[g];
+    array[K] vector[n_int] eta_cell;
+    for (c in 1:K)
       eta_cell[c] = mu[mu_joint[g]] + X_cell[g, c] * beta[slope_of_mu[mu_joint[g]]];
-    log_lik_joint[g] = joint_law(eta_cell, cell_in[g], link, C_joint, base_joint,
-                                 pos_joint[g], len_joint[g], den_joint[g]);
+    log_lik_joint[g] = joint_law(eta_cell, cell_in[g, 1:K], link, C_joint, base_joint,
+                                 pos_joint[g], len_joint[g], den_joint[g],
+                                 log_pi[g][1:K], H[g, 1:(n_lev[g] + 1)],
+                                 R[g, 1:(n_lev[g] + 1)], lfact_joint);
   }
 
   vector[n_layout_prior] lprior_parts;

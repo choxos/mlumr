@@ -509,7 +509,7 @@
 #' An arm declared with `subgroup_method = "joint"` in [set_agd()] is read
 #' as the fit reads it. Its own outcome is its overall row's, as in
 #' [naive()]. Its population, where a modeled arm is standardized to it, is
-#' its reported cohort: the points of the four cells of its two tables
+#' its reported cohort: the points of the cells of its two tables
 #' (from [add_integration()]), each cell weighted by the share of the
 #' cohort the reported margins give it, as [mlumr()]'s population
 #' estimands read the arm. Where the latent correlation of the two table

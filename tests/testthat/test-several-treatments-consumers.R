@@ -39,6 +39,7 @@
   check_diagnostics = function(fit) check_diagnostics(fit),
   check_binomial2 = function(fit) check_binomial2(fit),
   check_identification = function(fit) check_identification(fit),
+  nominal_independence = function(fit) nominal_independence(fit),
   # Every second-shape fit of these tests has hierarchical intercepts.
   plot_study_intercepts = function(fit) invisible(plot_study_intercepts(fit)),
   # The program is replaced by functions of the Stan data: a mocked fit's
@@ -158,7 +159,7 @@
   "default_prior_aux_reg", "default_prior_aux_reg_smooth",
   "default_prior_smooth", "default_prior_trt", "dgamma", "distr", "dlogitnorm", "geom_km",
   "make_knots", "mlumr", "mlumr_engine", "mlumr_forest", "naive",
-  "nominal_independence", "pbern",
+  "pbern",
   "pgamma", "plogitnorm", "prior_cauchy", "prior_exponential", "prior_flat",
   "prior_log_student_t", "prior_lognormal", "prior_normal", "prior_student_t",
   "qbern", "qgamma", "qgent", "qlogitnorm", "qlogt",

@@ -267,6 +267,13 @@ test_that("with patients the Stan data are those of the code before this change"
     ))))
     now <- env$stan_data
     attributes(now) <- attributes(now)["names"]
+    # Fields of the binary program newer than the stored data: the cells of a
+    # joint arm, empty without one.
+    if (!is.null(now$n_cell)) {
+      expect_identical(now[c("n_cell", "n_lev")],
+                       list(n_cell = 4L, n_lev = array(integer(0))), label = id)
+      now[c("n_cell", "n_lev")] <- NULL
+    }
     was <- frozen[[id]]
     attributes(was) <- attributes(was)["names"]
     expect_frozen(.qr_sign_convention(now), .qr_sign_convention(was), id)

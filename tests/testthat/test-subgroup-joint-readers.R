@@ -119,7 +119,7 @@ test_that("compare_populations() reads the reported cohort of a joint arm", {
   expect_identical(nrow(out), 1L)
 })
 
-test_that("identification reads three margins, never four cells", {
+test_that("identification reads the margins, never the cells", {
   dat <- .jr_data()
   out <- check_identification(dat, verbose = FALSE)
   expect_identical(out$n_rows, 3L)
@@ -159,7 +159,7 @@ test_that("identification reads three margins, never four cells", {
   expect_equal(c(j$jacobian_min_sv, j$jacobian_max_sv), c(min(sv), max(sv)),
                tolerance = 1e-6)
   expect_output(check_identification(dat), paste0(
-    "AgD_Study (B): cell design rank 3 of 3; local Jacobian of the three"
+    "AgD_Study (B): 3 margins of 4 cells; cell design rank 3 of 3; local"
   ), fixed = TRUE)
 })
 
@@ -593,7 +593,7 @@ test_that("identification of a joint arm before add_integration() is refused", {
   # profiles until the arm's distribution builds its cells.
   raw <- combine_data(.jr_ipd(), .jr_agd())
   expect_error(check_identification(raw, verbose = FALSE),
-               "identification reads its cohort as the profiles of its three margins",
+               "identification reads its cohort as the profiles of its outcome margins",
                fixed = TRUE)
   expect_error(check_identification(raw, verbose = FALSE),
                "Run add_integration() first.", fixed = TRUE)

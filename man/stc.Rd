@@ -585,7 +585,7 @@ by row with its total covariance as \code{\link[=naive]{naive()}} describes.
 An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is read
 as the fit reads it. Its own outcome is its overall row's, as in
 \code{\link[=naive]{naive()}}. Its population, where a modeled arm is standardized to it, is
-its reported cohort: the points of the four cells of its two tables
+its reported cohort: the points of the cells of its two tables
 (from \code{\link[=add_integration]{add_integration()}}), each cell weighted by the share of the
 cohort the reported margins give it, as \code{\link[=mlumr]{mlumr()}}'s population
 estimands read the arm. Where the latent correlation of the two table

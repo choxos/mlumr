@@ -131,8 +131,9 @@ test_that("a coarse grid and inconsistent shares are named", {
   expect_gt(max(abs(off$cells$share_z)), 3)
   printed <- capture.output(.cj_check(.cj_data(matrix(c(1, 0.3, 0.3, 1), 2)),
                                       verbose = TRUE))
-  expect_true(any(grepl("^Joint arms: 1, AgD_Study \\(B\\); four cells each",
-                        printed)))
+  expect_true(any(startsWith(
+    printed, "Joint arms: 1, AgD_Study (B); the cells of two tables each"
+  )))
 })
 
 test_that("an estimated correlation is judged at the nodes the fit uses", {
@@ -749,4 +750,121 @@ test_that("a spread at a far location is not taken for a constant in a cell", {
   x1 <- ck$cells[ck$cells$covariate == "x1", ]
   expect_equal(x1$sd_target, rep(sqrt(1 - 2 / pi), 4L), tolerance = 0.01)
   expect_identical(ck$verdict$cell_moments, "close")
+})
+
+# An arm split by `x` (two rows) and by three bands of `z` or the levels of
+# the group `g`.
+.cj_levels_data <- function(second, n2, r2, ordered = TRUE, n_int = 64L) {
+  rows <- data.frame(
+    trt = "B", sub = c(NA, "x < 0", "x >= 0", second),
+    n = c(200, 100, 100, n2), r = c(60, 20, 40, r2), x_mean = 0, x_sd = 1,
+    z_mean = 0, z_sd = 1, g2_mean = 0.3, g3_mean = 0.2
+  )
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "z_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("x_sd", "z_sd", NA, NA),
+                 cov_types = c("continuous", "continuous", "binary", "binary"),
+                 subgroup = "sub", subgroup_method = "joint",
+                 subgroup_categorical = "g")
+  ipd <- withr::with_seed(2026, {
+    g <- sample(0:2, 300, TRUE, c(0.5, 0.3, 0.2))
+    data.frame(trt = "A", y = stats::rbinom(300, 1, 0.4),
+               x = stats::rnorm(300), z = stats::rnorm(300),
+               g2 = as.integer(g == 1), g3 = as.integer(g == 2))
+  })
+  keep <- if (ordered) c("x", "z", "g") else c("x", "z")
+  cor <- matrix(0.4, length(keep), length(keep), dimnames = list(keep, keep))
+  diag(cor) <- 1
+  if (!ordered) {
+    cor <- rbind(cbind(cor, g = 0), g = c(0, 0, 1))
+  }
+  ds <- list(x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+             z = distr(stats::qnorm, mean = z_mean, sd = z_sd),
+             g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = ordered))
+  dat <- suppressWarnings(do.call(add_integration, c(list(
+    combine_data(set_ipd(ipd, "trt", "y", c("x", "z", "g2", "g3")), agd),
+    n_int = n_int, verbose = FALSE, cor = cor, cor_adjust = "none"
+  ), ds)))
+  list(dat = dat, ds = ds)
+}
+
+test_that("the cells of a table of several rows are judged by their laws", {
+  levels <- c('g == "reference"', 'g == "g2"', 'g == "g3"')
+  cases <- list(
+    bands = .cj_levels_data(c("z < -1", "z >= -1 & z < 1", "z >= 1"),
+                            c(40, 130, 30), c(10, 36, 14), n_int = 256L),
+    ordered = .cj_levels_data(levels, c(100, 60, 40), c(30, 16, 14)),
+    nominal = .cj_levels_data(levels, c(100, 60, 40), c(30, 16, 14), FALSE),
+    sets = .cj_levels_data(c('g %in% c("reference", "g3")', 'g == "g2"'),
+                           c(140, 60), c(44, 16), FALSE)
+  )
+  s <- sqrt(1 - 0.16)
+  for (nm in names(cases)) {
+    d <- cases[[nm]]
+    ck <- .cj_check(d)
+    cells <- ck$cells
+    cl <- d$dat$joint_cells[[1L]]
+    expect_identical(unique(cells$cell), names(cl$log_pi), info = nm)
+    expect_identical(ck$verdict$cell_moments, "close", info = nm)
+    expect_identical(ck$verdict$cell_resolution, "stable", info = nm)
+    expect_identical(ck$verdict$cell_probabilities, "close", info = nm)
+    # The mean of `x` in each cell, by direct quadrature.
+    at <- .joint_cell_index(length(cl$log_pi) / 2L)
+    for (c in seq_along(at$row)) {
+      band <- if (is.null(cl$codes[[2L]])) cl$z[[2L]][[at$col[[c]]]] else
+        c(-Inf, Inf)
+      g <- function(x) {
+        stats::dnorm(x) * (stats::pnorm((band[[2L]] - 0.4 * x) / s) -
+                             stats::pnorm((band[[1L]] - 0.4 * x) / s))
+      }
+      i <- if (at$row[[c]] == 1L) c(0, 40) else c(-40, 0)
+      p <- stats::integrate(g, i[[1L]], i[[2L]], rel.tol = 1e-11)$value
+      m <- stats::integrate(function(x) x * g(x), i[[1L]], i[[2L]],
+                            rel.tol = 1e-11)$value / p
+      x <- cells[cells$cell == at$name[[c]] & cells$covariate == "x", ]
+      expect_equal(x$mean_target, m, tolerance = 2e-6, info = nm)
+    }
+  }
+  # A level of the group is a constant of its cells; a set of two levels has
+  # their masses renormalized: codes 0 and 2 at 0.5 and 0.2 of 0.7.
+  g <- .cj_check(cases$nominal)$cells
+  g <- g[g$covariate == "g", ]
+  expect_true(all(g$sd_target == 0))
+  g <- .cj_check(cases$sets)$cells
+  g <- g[g$covariate == "g" & g$sd_target > 0, ]
+  expect_equal(g$mean_target, rep(0.4 / 0.7, 2L), tolerance = 1e-6)
+  # Probabilities that miss a declared margin are named.
+  d <- cases$nominal
+  d$dat$joint_cells[[1L]]$log_pi[[2L]] <-
+    d$dat$joint_cells[[1L]]$log_pi[[2L]] + 1e-4
+  expect_identical(.cj_check(d)$verdict$cell_probabilities, "review")
+})
+
+test_that("a discrete table covariate has its law in every kind of cell", {
+  # The rows of the covariate's own table and of the other: half lines, a
+  # band, and the whole line of a table on a nominal group.
+  row <- list(m = 2.5)
+  d <- distr(qpois, lambda = m)
+  cells <- list(
+    list(own = c(-0.5, 0.9), other = c(0.3, Inf), rho = 0.85),
+    list(own = c(-Inf, 0.2), other = c(-0.7, 0.4), rho = -0.6),
+    list(own = c(0.2, Inf), other = c(-0.7, 0.4), rho = 0.85),
+    list(own = c(0.2, Inf), other = c(-Inf, Inf), rho = 0)
+  )
+  for (cl in cells) {
+    law <- .cell_table_levels(d, row, cl$own, cl$other, cl$rho)
+    s <- sqrt(1 - cl$rho^2)
+    f <- function(z) {
+      stats::dnorm(z) * (stats::pnorm((cl$other[[2L]] - cl$rho * z) / s) -
+                           stats::pnorm((cl$other[[1L]] - cl$rho * z) / s))
+    }
+    p <- function(to) {
+      if (to <= cl$own[[1L]]) return(0)
+      stats::integrate(f, max(cl$own[[1L]], -12), min(to, 12),
+                       rel.tol = 1e-12, subdivisions = 500L)$value
+    }
+    to <- pmin(stats::qnorm(stats::ppois(law$levels, 2.5)), cl$own[[2L]])
+    expect_equal(law$cdf, vapply(to, p, 0) / p(cl$own[[2L]]),
+                 tolerance = 1e-8)
+  }
 })

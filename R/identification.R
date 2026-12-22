@@ -161,7 +161,7 @@
 #' identified. The verdict after [add_integration()] is the one that describes
 #' the fit; a mirror image (section Slopes with a mirror image) is a finding
 #' about the declared law and says whether the fit's points share it. The rows
-#' of a subgroup table, and the three margins of an arm declared with
+#' of a subgroup table, and the margins of an arm declared with
 #' `subgroup_method = "joint"`, have no declared means of their own: their
 #' profiles are those of the arm's distribution given each condition, which
 #' [add_integration()] builds, so such data are refused until then.
@@ -429,14 +429,16 @@
 #'   `"descriptive"`) and `flagged`; and `merged`, naming the rows
 #'   integration merged, only when it lost a direction under the identity
 #'   link. An arm declared with `subgroup_method = "joint"` in [set_agd()]
-#'   counts as three rows, the profiles of the patients its three margins
-#'   count (overall and the designated level of each table) under its
-#'   reported cohort's mixture of cells, and never as its four cells; and
-#'   `joint` has one row per such arm: `cell_rank` of `n_par` (the rank of
+#'   counts as one row per free outcome margin, three for two tables of two
+#'   rows and `L + 1` for one of two rows and one of `L`: the profiles of the
+#'   patients each margin counts (overall, one row of the table of two and
+#'   all rows but one of the other) under its reported cohort's mixture of
+#'   cells, and never as its cells; and
+#'   `joint` has one row per such arm: `n_margin` and `n_cell`, `cell_rank` of `n_par` (the rank of
 #'   the intercept and covariates over the points of its cells), `aliased`
 #'   (covariates that take one value over all of them), and `jacobian_rank`,
 #'   `jacobian_min_sv` and `jacobian_max_sv` (the local Jacobian of the
-#'   three expected event margins in the intercept and slopes, at the
+#'   expected event margins in the intercept and slopes, at the
 #'   cohort's event rate and zero slopes, a diagnostic under a nonlinear
 #'   link). Data of the second shape read such an arm the same way and
 #'   return `joint` too.
@@ -468,11 +470,12 @@
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows`, `margins` (the outcome summaries of
-#'       those rows: one per row, three for an arm declared with
-#'       `subgroup_method = "joint"`) and `role` (`"within-study"`,
-#'       `"between-study"`, `"row variances"`, `"row distributions"`,
-#'       `"follow-up times"`, `"curve shapes"`, `"category shapes"`, joined
-#'       by "and" when several apply, or `"borrows"`).}
+#'       those rows: one per row, and for an arm declared with
+#'       `subgroup_method = "joint"` its free outcome margins, three or
+#'       more) and `role` (`"within-study"`, `"between-study"`,
+#'       `"row variances"`, `"row distributions"`, `"follow-up times"`,
+#'       `"curve shapes"`, `"category shapes"`, joined by "and" when several
+#'       apply, or `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_margins` (as `margins` above), `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -668,7 +671,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 # not move with the integration resolution, so they are preferred. The
 # realized integration means are the fallback for objects without those
 # columns and the check that each `distr()` reads its own row. A joint arm
-# is read as its three expected-margin profiles (`.joint_design_rows()`).
+# is read as its expected-margin profiles (`.joint_design_rows()`).
 .agd_mean_profiles <- function(data) {
   covs <- data$covariates
   mean_cols <- paste0(covs, "_mean")
@@ -982,13 +985,14 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .print_joint_identification <- function(joint) {
   if (is.null(joint) || !nrow(joint)) return(invisible())
-  cat("\nJoint arms (three margins each; their four cells are not rows):\n")
+  cat("\nJoint arms (read by their margins; their cells are not rows):\n")
   for (i in seq_len(nrow(joint))) {
     j <- joint[i, ]
     cat(strwrap(sprintf(paste0(
-      "%s: cell design rank %d of %d%s; local Jacobian of the three ",
-      "expected event margins rank %d, singular values %.3g to %.3g."
-    ), j$arm, j$cell_rank, j$n_par,
+      "%s: %d margins of %d cells; cell design rank %d of %d%s; local ",
+      "Jacobian of the expected event margins rank %d, singular values ",
+      "%.3g to %.3g."
+    ), j$arm, j$n_margin, j$n_cell, j$cell_rank, j$n_par,
     if (is.na(j$aliased)) "" else sprintf(", aliased: %s", j$aliased),
     j$jacobian_rank, j$jacobian_min_sv, j$jacobian_max_sv),
     width = 76, prefix = "  ", initial = "  "), sep = "\n")
@@ -1740,7 +1744,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     key <- .agd_row_keys(data, x_int)[seq_along(mu_agd)]
     for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
       rows <- mu_agd == a
-      # A joint arm's three margins constrain more than one mean.
+      # A joint arm's margins constrain more than one mean.
       if (length(unique(key[rows])) == 1L && !any(which(rows) %in% joint)) {
         keep[rows] <- FALSE
       }

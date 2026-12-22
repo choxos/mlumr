@@ -279,14 +279,6 @@
           "which `subgroup_categorical` lists."
         ), where, v$cov), call. = FALSE)
       }
-      if (joint) {
-        stop(sprintf(paste0(
-          "%s splits by the levels of the categorical group `%s`, and the ",
-          "arm is declared `subgroup_method = \"joint\"`. The joint law of a ",
-          "split against a split of several levels is not available in this ",
-          "release; give `subgroup_method = \"primary\"`."
-        ), where, v$cov), call. = FALSE)
-      }
       iv[[k]] <- v
       if (is.na(tab[[k]])) tab[[k]] <- v$cov
       next

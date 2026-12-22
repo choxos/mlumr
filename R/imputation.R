@@ -349,6 +349,10 @@ print.mlumr_mi_data <- function(x, ...) {
   for (k in seq_len(m)) {
     handlers <- list(
       warning = function(w) {
+        # Said once for the whole fit, not by each imputation.
+        if (inherits(w, "mlumr_joint_association")) {
+          invokeRestart("muffleWarning")
+        }
         record("warning", k, conditionMessage(w))
         invokeRestart("muffleWarning")
       },
@@ -496,6 +500,7 @@ print.mlumr_mi_data <- function(x, ...) {
                         seed = first$sampling_args[["seed"]]),
                    class = "mlumr_mi_fit")
   .resolution_message(out, verbose = verbose)
+  .warn_joint_association(out)
   out
 }
 

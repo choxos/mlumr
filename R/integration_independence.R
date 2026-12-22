@@ -19,7 +19,8 @@
 #'
 #' @param data An `mlumr_data` object integrated with [add_integration()]
 #'   with a nominal group, or multiply imputed data (the first imputation is
-#'   read).
+#'   read). Or a fit of [mlumr()], whose data are read and whose joint arms
+#'   are measured (**A fit** below).
 #' @param seed Seed of the permutations, drawn from a stream of their own so
 #'   that the session's random numbers are left untouched.
 #' @param n_perm Number of random permutations when the null distribution is
@@ -128,6 +129,33 @@
 #' [check_integration()] and this function read the same table, from the
 #' stored specification.
 #'
+#' **A fit.** An arm declared with `subgroup_method = "joint"` in [set_agd()]
+#' that has a table on a nominal group is fitted with every odds ratio between
+#' its two tables fixed at one, and its margins do not say whether that holds.
+#' Given a fit, this also measures how far each default marginal effect
+#' ([marginal_effects()]; in every study population for data with more than two
+#' treatments or studies) could move if it does not. With `theta_j` the log
+#' odds ratio of the designated row of the table of two rows in row `j` of the
+#' other table against its last row, and `S_j` the derivative of the arm's log
+#' likelihood in `theta_j` at a posterior draw, the posterior mean of an effect
+#' `g` moves by `sum_j theta_j Cov(g, S_j)` to first order. The movement
+#' reported is the largest in absolute value over the associations whose odds
+#' ratio between any two rows is at most 2, divided by the posterior SD of the
+#' effect. It is computed from about 400 evenly spaced draws (at least 50 for
+#' each imputation or node of a fit pooled over several), and `mcse` is its
+#' Monte Carlo standard error; being the largest of noisy values, a movement
+#' that is truly zero reads as one or two of these errors. An arm is flagged
+#' when the movement less two errors is above 0.5.
+#'
+#' An odds ratio of 2 and half a posterior SD are screening conventions, not
+#' estimates of the association or bounds on the bias. A stronger association
+#' moves the effect further, and the first order can understate even the
+#' movement at 2. The movement is that of the posterior through the arm's
+#' likelihood; the shares of the cells over which an effect in the arm's own
+#' population is averaged stay those of independence. For a flagged arm, refit
+#' with `subgroup_method = "primary"`, or give one of its two tables only, and
+#' read both fits. [mlumr()] and [check_diagnostics()] name the flagged arms.
+#'
 #' @return A data frame of class `"mlumr_nominal_independence"`, one row per
 #'   pair and statistic: `group`, `covariate`, `kind` (`"discrete"` or
 #'   `"continuous"`), `test` (`"table"`, `"location"` or `"spread"`),
@@ -141,11 +169,22 @@
 #'   the source median) and `left_out` (sources left out, with the reason);
 #'   `NULL` without a nominal group or patient-level data. The attributes
 #'   `drawn_rows` and `strata_rows` name the aggregate rows whose points are
-#'   drawn and those given as strata.
+#'   drawn and those given as strata. For a fit with a joint arm on a nominal
+#'   group, the attribute `movement` is a data frame with one row per arm and
+#'   marginal effect: `arm`, `estimand`, `movement` and `mcse` (in posterior
+#'   SDs) and `flag` (`TRUE`, `FALSE`, or `NA` when 0.5 is within two Monte
+#'   Carlo errors of the movement); the table itself then has no rows when
+#'   the patient-level data hold no pair to test.
 #' @seealso [categorical()], [add_integration()], [check_integration()]
 #' @export
 nominal_independence <- function(data, seed = 2026, n_perm = 9999,
                                  asymptotic = TRUE) {
+  fit <- NULL
+  if (inherits(data, c("mlumr_fit", "mlumr_mi_fit"))) {
+    fit <- data
+    data <- if (inherits(fit, "mlumr_mi_fit")) fit$fits[[1L]]$data else
+      fit$data
+  }
   if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
@@ -155,7 +194,16 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
         is.na(asymptotic)) {
     stop("`asymptotic` must be TRUE or FALSE.", call. = FALSE)
   }
-  .data_independence(data, seed, n_perm, asymptotic)
+  tab <- .data_independence(data, seed, n_perm, asymptotic)
+  movement <- if (!is.null(fit)) .joint_association(fit)
+  if (is.null(movement)) return(tab)
+  # Without a pair to test, the movements stand on a table of no rows.
+  if (is.null(tab)) {
+    tab <- structure(data.frame(group = character(0), covariate = character(0)),
+                     class = c("mlumr_nominal_independence", "data.frame"))
+  }
+  attr(tab, "movement") <- movement
+  tab
 }
 
 
@@ -1067,6 +1115,12 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 
 #' @export
 print.mlumr_nominal_independence <- function(x, digits = 3, ...) {
+  if (!nrow(x) && !is.null(attr(x, "movement"))) {
+    cat("The patient-level data hold no pair of a nominal group and another",
+        "covariate.\n")
+    .print_joint_association(attr(x, "movement"), digits)
+    return(invisible(x))
+  }
   cat("Association of nominal categorical groups with the other covariates",
       "in the\npatient-level data (Holm adjustment over the rows)\n")
   cols <- c("group", "covariate", "test", "statistic", "null", "p_adjusted",
@@ -1096,5 +1150,6 @@ print.mlumr_nominal_independence <- function(x, digits = 3, ...) {
     cat("Every aggregate row is given as strata: the table describes the",
         "patients only.\n")
   }
+  .print_joint_association(attr(x, "movement"), digits)
   invisible(x)
 }
