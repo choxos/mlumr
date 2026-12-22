@@ -75,7 +75,10 @@ individual.
 \section{What is not supported}{
 
 \code{moment_match = TRUE} is refused. A fit to multiply imputed data is
-refused; use one imputation's fit, \code{fit$fits[[k]]}. A fit made before the
+refused; use one imputation's fit, \code{fit$fits[[k]]}. So is a fit pooled over
+an estimated latent correlation, since weights over its pooled draws would
+change the fixed shares of the nodes; use one node's fit,
+\code{fit$joint_pool$fits[[k]]}. A fit made before the
 log prior was stored, or that does not keep it, is read through the
 installed Stan program, which must reproduce the fit's log density.
 }

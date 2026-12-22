@@ -175,7 +175,11 @@ different scale in each fit. They are then reported per imputation only,
 and mixed only when every fit has the same center (as with
 \code{center = FALSE} or a numeric \code{center}). The coefficients, the residual SD, the dispersion, the
 survival shapes and the marginal effects mean the same in every fit and
-are mixed. For data with more than two treatments or studies, the
+are mixed. Under a shape regression (\code{aux_regression}) a fit's shapes
+\code{aux_val} and \code{aux2_val} are those of a patient at its center; when the
+centers differ, each imputation's draws are first moved to one profile,
+the mean of the centers, by \verb{exp((x - center)' beta_aux)}, and \code{summary()}
+names it. For data with more than two treatments or studies, the
 intercepts \code{mu}, their mean \code{mu_0} under hierarchical intercepts and the
 treatment differences \code{d_trt} of a relaxed fit move with the center too,
 so they are reported per imputation unless every fit has the same

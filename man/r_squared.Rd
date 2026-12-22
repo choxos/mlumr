@@ -68,6 +68,9 @@ be proper, since that patient's leave-one-out mean then does not exist (see
 Implementations that subtract the sum of the squared weighted errors in
 the numerator, as \code{loo_R2()} in rstanarm does, give a value that differs
 from this one by a term of order \code{1 / n}.
+For a fit pooled over an estimated latent correlation the leave-one-out
+means are computed within each of its three fits and averaged at their
+fixed weights, as \code{\link[=calculate_loo]{calculate_loo()}} averages their densities.
 
 Only the index patients enter: the aggregate rows have no patient-level
 outcomes, so both functions say so in a message (and refuse a fit

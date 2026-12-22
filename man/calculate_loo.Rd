@@ -94,13 +94,12 @@ posterior without it (see the note on moment matching): importance
 sampling is never used for those units, whatever their Pareto k, and the
 patients keep their PSIS terms. The refit is on request, not by default,
 because it samples the model once per such unit. Over the refit's draws
-a zero likelihood is a value of the plain mean, not a failure. If the
-likelihood is zero at every draw, the unit's log predictive density is
-minus infinity at that number of draws, and so are the totals; the
-message says so, and the refit record marks it (\code{all_zero}). If such a
-unit's refit gives no estimate (its chains fail their checks, or neither
-the plain mean nor the bridge passes), the call stops naming it: there
-is no importance sampling estimate to fall back on.
+a zero likelihood is a value of the plain mean, not a failure. If such a
+unit's refit gives no estimate (its chains fail their checks, neither
+the plain mean nor the bridge passes, or the likelihood is zero at every
+draw, which shows only that the draws miss the values that explain the
+unit), the call stops naming it: there is no importance sampling estimate
+to fall back on.
 
 \strong{Data with more than two treatments or studies.} Every patient of every
 patient-level study, and every aggregate row, has a stored term, which
@@ -348,6 +347,9 @@ treatment's mean intercept or the between-study SD there, or every
 patient of a normal fit's residual SD or of a negative binomial
 dispersion, or, in an ordered fit, every patient and aggregate row with
 patients in a reported group next to a cut point of a set (\code{cutpoints}).
+It is the sole informer of a slope also when the rows left cannot tell
+that slope from the intercepts or the other slopes, as for one patient
+whose covariate value alone differs from everyone else's.
 This is read from the layout the program reads, for every
 \code{unit}; under \code{unit = "study"} with hierarchical intercepts a study's
 intercepts are integrated, so its study effects are not counted. The
