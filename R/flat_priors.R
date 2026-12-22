@@ -467,7 +467,7 @@
     normal = !.vanishes_at_zero(d$prior_sigma_dist),
     survival = !is.null(d$dist) && (
       (d$dist %in% c(6L, 9L) && !.vanishes_at_zero(aux)) ||
-        (d$dist %in% c(2L, 5L, 7L) && aux %in% c(1L, 4L))
+        (d$dist %in% c(2L, 3L, 5L, 7L, 8L) && aux %in% c(1L, 4L))
     ),
     FALSE
   )
@@ -566,11 +566,11 @@
 }
 
 # The rank of X, and whether it fits y exactly to numerical precision
-# (residual sum of squares at most 1e-12 of the total around the mean). X
-# spans the constant. No rows are fitted exactly.
+# (residual sum of squares at most 1e-12 of the total, around the mean if X
+# spans the constant). No rows are fitted exactly.
 .exact_fit <- function(X, y) {
   if (!length(y)) return(list(rank = 0L, exact = TRUE))
-  y <- y - mean(y)
+  if (.spans_constant(X)) y <- y - mean(y)
   size <- max(abs(y))
   if (size > 0) y <- y / size
   fit <- stats::lm.fit(X, y)
@@ -586,38 +586,93 @@
         cbind(matrix(0, slopes, d$n_trt), diag(1, slopes)))
 }
 
-# The directions of the design's coefficients (intercepts, then slopes) that
-# can move by M at a prior density that falls more slowly than exp(-c M) for
-# any c, one per column: Student t and flat priors, and each hierarchical
-# intercept on its own where the between-study SD has any prior but a
-# half-normal, since that SD carries the deviation.
-.heavy_tailed_directions <- function(d) {
-  heavy <- function(dist) {
-    as.vector(dist) %in% .prior_dist_codes[c("student_t", "flat")]
+# The degrees of freedom of a prior by its tail at a distance M, as the power
+# of a density `M^-(df + 1)`: -1 for a flat prior, and Inf for a tail that
+# falls faster than any power and more slowly than exp(-c M) for any c, as
+# that of a hierarchical intercept under an exponential or log-normal
+# between-study SD. NULL for a normal tail. The log Student t has the power 0
+# up to a logarithm, which makes an integral converge where the powers alone
+# are at the limit, so it counts as a little more.
+.tail_df <- function(dist, df) {
+  switch(names(.prior_dist_codes)[.prior_dist_codes == as.vector(dist)],
+         student_t = as.vector(df), log_student_t = 1e-6, flat = -1,
+         exponential = , lognormal = Inf, NULL)
+}
+
+# The moves of the design's coefficients (intercepts, then slopes) that a prior
+# with such a tail allows: `map`, the columns that move together, and `df`.
+# With hierarchical intercepts one large between-study SD moves them all.
+#
+# Moves whose columns have rank r on the rows that hold them place the
+# coefficients there with a prior density `M^-(sum(df) + r)`.
+.heavy_tailed_moves <- function(d) {
+  columns <- function(map, df) {
+    if (!is.null(df)) lapply(seq_len(ncol(map)), function(j) {
+      list(map = map[, j, drop = FALSE], df = df)
+    })
   }
+  pad <- function(map) rbind(map, matrix(0, d$n_slope_par, ncol(map)))
+  intercept <- .tail_df(d$prior_intercept_dist, d$prior_intercept_df)
   own <- diag(1, d$n_mu)
-  mu <- if (!isTRUE(d$hierarchical == 1L)) {
-    own[, rep(heavy(d$prior_intercept_dist), d$n_mu), drop = FALSE]
-  } else if (d$prior_het_dist != .prior_dist_codes[["normal"]]) {
-    own
+  mu <- if (isTRUE(d$hierarchical == 1L)) {
+    means <- .flat_location(d, c(prior_intercept = TRUE, prior_trt = TRUE),
+                            TRUE)$design
+    het <- .tail_df(d$prior_het_dist, d$prior_het_df)
+    c(columns(pad(means[, 1L, drop = FALSE]), intercept),
+      columns(pad(means[, -1L, drop = FALSE]),
+              .tail_df(d$prior_trt_dist, d$prior_trt_df)),
+      if (!is.null(het)) list(list(map = pad(own), df = het)))
   } else {
-    .flat_location(d, c(prior_intercept = heavy(d$prior_intercept_dist),
-                        prior_trt = heavy(d$prior_trt_dist)), TRUE)$design
+    columns(pad(own), intercept)
   }
-  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
-  slopes <- seq_len(d$n_slope_par) %in% map[heavy(d$prior_slope_dist), ]
-  slope <- diag(1, d$n_slope_par)[, slopes, drop = FALSE]
-  rbind(cbind(mu, matrix(0, d$n_mu, ncol(slope))),
-        cbind(matrix(0, d$n_slope_par, ncol(mu)), slope))
+  group <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  slopes <- lapply(seq_len(d$n_slope_par), function(p) {
+    g <- row(group)[match(p, group)]
+    unit <- diag(1, d$n_mu + d$n_slope_par)[, d$n_mu + p, drop = FALSE]
+    columns(unit, .tail_df(d$prior_slope_dist[g], d$prior_slope_df[g]))
+  })
+  c(mu, unlist(slopes, recursive = FALSE))
+}
+
+# Some moves together: the columns that leave the rows of `held` where they
+# are (`map`, with a column of zeros), and the degrees of freedom of the moves
+# plus the rank those rows take (`df`).
+.joint_moves <- function(moves, held) {
+  map <- do.call(cbind, c(list(matrix(0, ncol(held), 1L)),
+                          lapply(moves, `[[`, "map")))
+  N <- if (nrow(held)) .null_space(held %*% map) else diag(1, ncol(map))
+  list(map = map %*% N,
+       df = sum(vapply(moves, `[[`, 0, "df")) + ncol(map) - ncol(N))
+}
+
+# The combinations of `moves` with at most `most` degrees of freedom in all, as
+# positions. Moves of flat priors cost nothing and are in each. NULL if there
+# are more than 1000.
+.move_sets <- function(moves, most) {
+  df <- vapply(moves, `[[`, 0, "df")
+  sets <- list(which(df < 0))
+  for (j in which(df >= 0 & df <= most + sum(df < 0))) {
+    sets <- c(sets, lapply(sets, c, j))
+    sets <- sets[vapply(sets, function(k) sum(df[k]) <= most, logical(1))]
+    if (length(sets) > 1000L) return(NULL)
+  }
+  sets
+}
+
+.spans_constant <- function(X) {
+  !nrow(X) || sum(stats::lm.fit(X, rep(1, nrow(X)))$residuals^2) <=
+    1e-12 * nrow(X)
 }
 
 # Whether some direction lowers the linear predictor of every row of `down`
-# and moves none of `fixed`; NA when that is not settled.
-.falls_only_at <- function(fixed, down) {
+# and of every row of `not_up` that it moves, and moves none of `fixed`; NA
+# when that is not settled.
+.falls_only_at <- function(fixed, down, not_up = down[0L, , drop = FALSE]) {
   if (!ncol(down)) return(FALSE)
-  A <- -down %*% .null_space(fixed)
-  if (any(sqrt(rowSums(A^2)) <= 1e-9 * sqrt(rowSums(down^2)))) return(FALSE)
-  .strictly_solvable(A)
+  A <- -rbind(down, not_up) %*% .null_space(fixed)
+  still <- sqrt(rowSums(A^2)) <= 1e-9 * sqrt(rowSums(rbind(down, not_up)^2))
+  if (any(still[seq_len(nrow(down))])) return(FALSE)
+  .strictly_solvable(A[!still, , drop = FALSE])
 }
 
 # An orthonormal basis of the directions X does not see.
@@ -662,10 +717,15 @@
 #' degrees of freedom does not integrate the second for `n - r >= df`.
 #'
 #' * The proportional hazards Weibull needs a linear predictor of
-#'   `-a log(t)`, which its prior bounds unless every time is 1. There the
-#'   linear predictor does not move with the shape, and the power is `a^n`.
-#'   The gamma's location moves with the log of its shape, which a normal
-#'   prior bounds as well; the Gompertz with its shape at every time.
+#'   `-a log(t)`, and the Gompertz one of `-a t`, which a normal prior bounds
+#'   unless every log time is 0. A prior with a power tail does not: `n`
+#'   events contribute `a^n`, and moves of the coefficients with `df` degrees
+#'   of freedom in all and rank `r` cost `a^-(df + r)`
+#'   (`.heavy_tailed_moves()`), so their degrees of freedom add to those of
+#'   the shape.
+#' * The gamma's density grows as `sqrt(a)`, so it needs twice the degrees of
+#'   freedom. Its linear predictor moves with `log(a)`, which only a power
+#'   tail allows.
 #' * A reconstructed patient's density is the average over the integration
 #'   points of its arm, so one point fits it: an arm fits as many distinct
 #'   times as it has affinely independent points, and more where the times
@@ -686,12 +746,11 @@
   scale <- dist %in% c(6L, 9L)
   code <- as.vector(d$prior_aux_dist)
   tails <- .prior_dist_codes[c("student_t", "log_student_t")]
-  if (!scale && !(dist %in% c(2L, 5L, 7L) && code %in% tails)) {
+  if (!scale && !(dist %in% c(2L, 3L, 5L, 7L, 8L) && code %in% tails)) {
     return(invisible(TRUE))
   }
   # The patients beyond the rank at which the integral diverges.
-  excess <- if (scale || code == .prior_dist_codes[["log_student_t"]]) 1 else
-    d$prior_aux_df
+  excess <- if (scale) 1 else .tail_df(code, d$prior_aux_df)
   if (certify) excess <- -Inf
   rows <- .survival_design_rows(d)
   designs <- list(list(map = diag(1, d$n_mu + d$n_slope_par), excess = excess))
@@ -708,8 +767,13 @@
     }
     for (k in seq_along(designs)) {
       design <- designs[[k]]
-      found <- .unbounded_exact_times(in_group, design$map, design$excess,
-                                      unit_time = dist == 2L)
+      found <- if (dist %in% c(2L, 3L, 8L)) {
+        others <- Filter(function(r) r$group != g, rows)
+        .unbounded_moving_times(in_group, dist, excess, .heavy_tailed_moves(d),
+                                held = .stack_designs(others, ncol(design$map)))
+      } else {
+        .unbounded_exact_times(in_group, design$map, design$excess)
+      }
       if (isFALSE(found)) next
       n <- sum(vapply(in_group, function(r) sum(r$count[r$status == 1L]), 0))
       what <- if (scale) "scale" else "shape"
@@ -784,10 +848,65 @@
   c(ipd, agd)
 }
 
+.stack_designs <- function(rows, n_coef) {
+  do.call(rbind, c(list(matrix(0, 0L, n_coef)), lapply(rows, `[[`, "X")))
+}
+
+# `.unbounded_exact_times()` for the families whose linear predictor moves as
+# the shape grows: the proportional hazards Weibull (2), the Gompertz (3) and
+# the gamma (8). `df` is that of the shape's prior and `held` the rows of the
+# other shape groups, whose shapes stay.
+.unbounded_moving_times <- function(rows, dist, df, moves, held) {
+  if (dist == 3L) {
+    on_time <- function(v) ifelse(is.finite(v), exp(v), v)
+    rows <- lapply(rows, function(r) {
+      r[c("time", "lower", "upper")] <- lapply(r[c("time", "lower", "upper")],
+                                               on_time)
+      r
+    })
+  }
+  X <- .stack_designs(rows, ncol(held))
+  events <- .stack_designs(lapply(rows, function(r) {
+    event <- r$status == 1L
+    r$X <- r$X[if (r$points) rep(any(event), nrow(r$X)) else event, ,
+               drop = FALSE]
+    r
+  }), ncol(held))
+  moves <- Filter(function(m) any(events %*% m$map != 0), moves)
+  every <- .joint_moves(moves, held)
+  if (dist == 8L) {
+    if (!.spans_constant(events %*% every$map)) return(FALSE)
+    # At twice the degrees of freedom the power of log(a) that a proper prior
+    # leaves makes the integral converge.
+    flat <- any(vapply(moves, `[[`, 0, "df") < 0)
+    found <- .unbounded_exact_times(rows, diag(1, ncol(held)),
+                                    2 * df + if (flat) 0 else 1e-6)
+    return(if (isTRUE(found) && !.spans_constant(X %*% every$map)) NA else found)
+  }
+  fits <- function(move, excess) {
+    # The Gompertz also needs the log of its shape in the linear predictor.
+    if (dist == 3L && !.spans_constant(events %*% move$map)) return(FALSE)
+    .unbounded_exact_times(rows, move$map, excess)
+  }
+  found <- fits(every, -Inf)
+  if (isFALSE(found) || df == -Inf) return(found)
+  n <- sum(vapply(rows, function(r) sum(r$count[r$status == 1L]), 0))
+  sets <- .move_sets(moves, n - df)
+  if (is.null(sets)) return(NA)
+  found <- FALSE
+  for (k in sets) {
+    move <- .joint_moves(moves[k], held)
+    one <- fits(move, df + move$df)
+    if (isTRUE(one)) return(TRUE)
+    if (is.na(one)) found <- NA
+  }
+  found
+}
+
 # Whether the exact times of one shape group are fitted exactly with `excess`
 # or more patients beyond the rank, and the censored patients allow it: TRUE,
 # FALSE, or NA when the search for allowed locations ends without an answer.
-.unbounded_exact_times <- function(rows, map, excess, unit_time = FALSE) {
+.unbounded_exact_times <- function(rows, map, excess) {
   X <- matrix(0, 0L, ncol(map))
   y <- numeric()
   n <- 0
@@ -815,23 +934,17 @@
   keep <- ncol(map) - (n - excess)
   beta <- numeric(ncol(map))
   N <- diag(1, ncol(map))
-  if (unit_time) {
-    times <- c(y, vapply(arms, `[[`, numeric(1), "time"))
-    if (any(times != 0) || n < excess) return(FALSE)
-    map[] <- 0
-  } else {
-    fit <- .exact_fit(X, y)
-    if (!fit$exact || n - fit$rank < excess) return(FALSE)
-    if (length(y)) {
-      beta <- stats::lm.fit(X, y)$coefficients
-      beta[is.na(beta)] <- 0
-      N <- .null_space(X)
-    }
-    found <- .match_times_to_points(arms, beta, N, keep)
-    if (!is.list(found)) return(found)
-    beta <- found$beta
-    N <- found$N
+  fit <- .exact_fit(X, y)
+  if (!fit$exact || n - fit$rank < excess) return(FALSE)
+  if (length(y)) {
+    beta <- stats::lm.fit(X, y)$coefficients
+    beta[is.na(beta)] <- 0
+    N <- .null_space(X)
   }
+  found <- .match_times_to_points(arms, beta, N, keep)
+  if (!is.list(found)) return(found)
+  beta <- found$beta
+  N <- found$N
   chosen <- any(vapply(arms, function(a) nrow(a$P) > 1L, logical(1)))
 
   # Locations of the exact fit that no censored patient contradicts: each

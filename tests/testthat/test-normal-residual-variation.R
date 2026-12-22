@@ -9,7 +9,7 @@
        slope_of_mu = 1L, mu_ipd = rep(1L, length(y)), mu_agd = integer(),
        prior_sigma_dist = .prior_dist_codes[[sigma]],
        prior_intercept_dist = .prior_dist_codes[[intercept]],
-       prior_slope_dist = 0L)
+       prior_slope_dist = 0L, prior_intercept_df = 1, prior_slope_df = 1)
 }
 
 test_that("an exactly fitting design is refused at any outcome scale", {
@@ -120,6 +120,14 @@ test_that("zeros under the log link are judged by the tails of the priors", {
   expect_error(fit(zeros, prior_intercept = prior_cauchy(0, 1)), "improper")
   expect_warning(expect_error(fit(zeros), "engine reached"),
                  "alone set the residual SD")
+  # One zero alone leaves a power of 1 / |log(sigma)| that integrates for
+  # more than one degree of freedom.
+  expect_error(fit(zeros[1, ], prior_intercept = prior_cauchy(0, 1)),
+               "improper")
+  expect_warning(
+    expect_error(fit(zeros[1, ], prior_intercept = prior_student_t(2, 0, 1)),
+                 "engine reached"), "alone set the residual SD"
+  )
   # Ordinary counts of zeros, or a negative outcome, leave residuals.
   for (y in list(c(0, 0, 1, 2), c(0, 0, -1))) {
     expect_no_warning(expect_error(
@@ -139,6 +147,16 @@ test_that("zeros under the log link are judged by the tails of the priors", {
     expect_error(mlumr:::.check_normal_residual_variation(slope, "log"),
                  "improper")
   }
+  # A shared slope that falls would send the mean of an aggregate arm with
+  # points on both sides of zero to infinity, but not that of one with none.
+  slope$n_mu <- slope$mu_agd <- 2L
+  slope$slope_of_mu <- c(1L, 1L)
+  slope$X_int <- array(c(0, 1), c(1, 2, 1))
+  expect_error(mlumr:::.check_normal_residual_variation(slope, "log"),
+               "improper")
+  slope$X_int <- array(c(-1, 1), c(1, 2, 1))
+  expect_warning(mlumr:::.check_normal_residual_variation(slope, "log"),
+                 class = "mlumr_posterior_not_established")
   # Zeros on both sides of a positive outcome cannot all fall.
   between <- .normal_stub(c(0, 0, 2, 2), c(-1, 1, 0, 0),
                           intercept = "student_t")

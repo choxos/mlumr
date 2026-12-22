@@ -14,10 +14,12 @@
 #' fitted exactly in the limit of a fitted mean of zero, which the linear
 #' predictor reaches at minus infinity: as `sigma` goes to zero it must fall
 #' below `log(sigma)`. A Student t prior leaves that region a power of
-#' `1 / |log(sigma)|`, too much to make `sigma^(rank - n)` integrable; a
-#' normal prior leaves it less than any power of `sigma`, and the posterior
-#' is proper through that prior alone. A negative outcome is never fitted
-#' exactly.
+#' `1 / |log(sigma)|`, too much to make `sigma^(rank - n)` integrable for
+#' `n - rank` of 2 or more; at 1 the integral diverges for a power of at most
+#' 1, as with a Cauchy prior. A normal prior leaves it less than any power of
+#' `sigma`, and the posterior is proper through that prior alone. A negative
+#' outcome is never fitted exactly. The mean of an aggregate row may go to
+#' zero with the others, but not to infinity.
 #'
 #' With hierarchical intercepts the residual SD and the between-study SD can
 #' vanish together. Integrating the study deviations leaves
@@ -39,7 +41,8 @@
     if (certify) .stop_improper("No patients are left.")
     return(invisible(FALSE))
   }
-  X <- .layout_design(d, d$X_ipd, d$X_int)$ipd
+  design <- .layout_design(d, d$X_ipd, d$X_int)
+  X <- design$ipd
   zero <- logical(length(y))
   if (identical(link, "log")) {
     if (any(y < 0)) return(invisible(FALSE))
@@ -58,12 +61,25 @@
   bounded <- .vanishes_at_zero(d$prior_sigma_dist)
   if (any(zero)) {
     if (!fit$exact) return(invisible(FALSE))
-    falls <- function(X) {
-      .falls_only_at(X[!zero, , drop = FALSE], X[zero, , drop = FALSE])
+    falls <- function(map, agd = X[0L, , drop = FALSE]) {
+      .falls_only_at(X[!zero, , drop = FALSE] %*% map,
+                     X[zero, , drop = FALSE] %*% map, agd %*% map)
     }
-    if (isFALSE(falls(X))) return(invisible(FALSE))
-    if (!bounded && n - fit$rank >= 2L &&
-          isTRUE(falls(X %*% .heavy_tailed_directions(d)))) {
+    if (isFALSE(falls(diag(1, ncol(X))))) return(invisible(FALSE))
+    # The patients beyond the rank, with one more for a log Student t prior,
+    # whose density at zero is almost that of 1 / sigma.
+    excess <- n - fit$rank +
+      (as.vector(d$prior_sigma_dist) == .prior_dist_codes[["log_student_t"]])
+    moves <- .heavy_tailed_moves(d)
+    sets <- if (excess >= 2) list(seq_along(moves)) else .move_sets(moves, 1)
+    improper <- function(...) {
+      any(vapply(if (!bounded && n > fit$rank) sets, function(k) {
+        move <- .joint_moves(moves[k], X[0L, , drop = FALSE])
+        held <- qr(X[!zero, , drop = FALSE] %*% move$map)$rank
+        (excess >= 2 || move$df + held <= 1) && isTRUE(falls(move$map, ...))
+      }, logical(1)))
+    }
+    if (improper(matrix(design$int, ncol = ncol(X)))) {
       .stop_improper(
         "The IPD outcomes of zero are fitted exactly as their mean goes to ",
         "zero under the log link, and so are the others, and a prior of the ",
@@ -71,6 +87,15 @@
         "posterior for the residual SD is improper. Use normal priors, or an ",
         "outcome with variation the covariates do not explain."
       )
+    }
+    if (improper()) {
+      warning(warningCondition(paste0(
+        "The IPD outcomes of zero are fitted exactly as their mean goes to ",
+        "zero under the log link, and so are the others. Whether the ",
+        "aggregate data prevent that is not established, so the posterior ",
+        "may be improper. Use normal priors of the linear predictor."
+      ), class = "mlumr_posterior_not_established"))
+      return(invisible(TRUE))
     }
     return(prior_alone(paste0(
       "The IPD outcomes of zero are fitted exactly as their mean goes to ",

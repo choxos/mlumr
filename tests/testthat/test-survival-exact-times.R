@@ -89,11 +89,61 @@ test_that("a growing shape needs moments of its prior", {
     expect_error(fit(dist, prior_student_t(4, 0, 1)), "engine reached")
     expect_error(fit(dist, prior_normal(0, 1)), "engine reached")
   }
-  # Under proportional hazards the linear predictor holds the shape unless
-  # every time is 1.
+  # Under proportional hazards a normal prior of the linear predictor holds
+  # the shape unless every time is 1.
   expect_error(fit("weibull", prior_cauchy(0, 1)), "engine reached")
   expect_error(fit("weibull", prior_cauchy(0, 1), transform(a, time = 1)),
                "improper as the shape grows")
+})
+
+test_that("a linear predictor with a power tail moves with the shape", {
+  # The density of the shape behaves as a^-1 or more from `n` tied events on.
+  run <- function(dist, n, df, intercept = prior_student_t(df, 0, 1),
+                  later = NULL) {
+    a <- .exact_arm(c(rep(2, n), later), "A", "S1",
+                    status = rep(1:0, c(n, length(later))))
+    .exact_fit_run(a, .exact_arm(c(1, 2, 3, 5), "B", "S2"),
+                   distribution = dist, prior_intercept = intercept,
+                   prior_aux = prior_student_t(df, 0, 1))
+  }
+  first <- list(weibull = c(3, 5), gompertz = c(3, 5), gamma = c(4, 6))
+  for (dist in names(first)) for (df in 1:2) {
+    n <- first[[dist]][df]
+    expect_error(run(dist, n, df), "improper as the shape grows")
+    expect_error(run(dist, n - 1, df), "engine reached")
+    expect_error(run(dist, n, df, intercept = prior_normal(0, 10)),
+                 "engine reached")
+    # A patient still at risk later contradicts the location of the events.
+    expect_error(run(dist, n, df, later = 3), "engine reached")
+  }
+})
+
+test_that("a move counts the coefficients and shape groups it holds", {
+  move <- function(x, df) {
+    list(map = matrix(as.numeric(seq_len(3) %in% x), 3L), df = df)
+  }
+  arm <- function(x, time) {
+    list(group = 1, status = rep(1, length(time)), X = x, points = FALSE,
+         count = rep(1, length(time)), time = time, lower = time, upper = time)
+  }
+  # Two studies' intercepts and a slope; study 1 has four tied events at x = 1.
+  tied <- list(arm(cbind(1, 0, rep(1, 4)), rep(log(2), 4)))
+  fits <- function(moves, held = matrix(0, 0, 3), df = 1) {
+    mlumr:::.unbounded_moving_times(tied, 2L, df, moves, held)
+  }
+  expect_true(fits(list(move(1, 2))))
+  expect_false(fits(list(move(1, 3))))
+  # The cheaper of two ways counts, and one prior for both intercepts holds
+  # the other study at the cost of a rank.
+  expect_true(fits(list(move(1, 3), move(3, 2))))
+  other <- cbind(0, 1, c(0, 1))
+  expect_false(fits(list(move(3, 2)), other))
+  expect_true(fits(list(list(map = diag(3)[, 1:2], df = 1)), other))
+  expect_false(fits(list(list(map = diag(3)[, 1:2], df = 2)), other))
+  expect_true(fits(list(list(map = diag(3)[, 1:2], df = 2)),
+                   matrix(0, 0, 3)))
+  # Nothing heavy-tailed, and nothing to move.
+  expect_false(fits(list()))
 })
 
 test_that("an arm whose fit depends on the points chosen is warned about", {
