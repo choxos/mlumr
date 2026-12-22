@@ -1282,8 +1282,13 @@
   finish <- function(eff, t, ia, ib, diff) {
     if (eff == "rr") return(exp(diff))
     if (eff != "smd") return(diff)
-    if (smd_sd && opts$pooled && identical(object$link, "log") &&
-          (length(ia) > 1L || length(ib) > 1L)) {
+    several <- smd_sd && opts$pooled && identical(object$link, "log") &&
+      (length(ia) > 1L || length(ib) > 1L)
+    if (several && nrow(unique(rows[[t]]$x)) == 1L) {
+      # Without spread between the target's profiles the outcome SD of every
+      # arm is the residual SD.
+      standardize_by <- "residual"
+    } else if (several) {
       stop("A pooled SMD needs one divisor for every pair of arms it ",
            "pools, but under the log link the outcome SD of an arm ",
            "depends on its intercept. Use standardize_by = ",
