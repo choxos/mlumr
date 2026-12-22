@@ -229,6 +229,12 @@
 #'   shape and without `aux_regression`. Each time is used as given: to compare like with like, pass the
 #'   fit's fitted prediction times (`fit$stan_data$pred_times`), at which
 #'   [marginal_effects()] reads them. Refused for other data.
+#' @param penalty For binary patients: `"none"` (default) fits the outcome
+#'   model by maximum likelihood and refuses separated outcomes; `"firth"`
+#'   fits it by penalized likelihood, whose estimate is finite for them too
+#'   (see the section on the penalized outcome model). Ordered data with two
+#'   categories and binary patients paired with counts take it as well.
+#'   Refused where `stc()` fits no binary outcome model.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies in the binomial, normal,
@@ -422,6 +428,62 @@
 #' `glm()` of the binary comparison, with its covariance, so the rows equal
 #' those of binary data.
 #'
+#' @section Penalized outcome model of binary patients:
+#' Where a combination of the covariates separates the patients with the
+#' event from those without, or no patient or every patient has the event,
+#' the maximum likelihood estimate of the outcome model is not finite and
+#' `stc()` refuses the fit. `penalty = "firth"` gives a finite one. The
+#' slopes maximize the log likelihood plus half the log determinant of the
+#' expected information, Jeffreys' prior as a penalty: for the logit link
+#' the bias-reducing penalty of Firth (1993), which Heinze and Schemper
+#' (2002) proposed for separated data. Kosmidis and Firth (2021) show for the
+#' logit, probit and complementary log-log links that this estimate is finite
+#' whenever the design has full rank. Their model has no offset; with the
+#' follow-up offset of binary patients paired with counts the finiteness was
+#' checked numerically only. Collinear covariates are refused as without the
+#' penalty. The penalty is never chosen for you: the refusal names it.
+#'
+#' The penalty also draws the predicted probabilities toward 1/2 (logit and
+#' probit) or about 0.8 (complementary log-log), and the standardized risk is
+#' an average of predictions. So the intercept is estimated again by maximum
+#' likelihood with the penalized slopes held fixed, as Puhr et al. (2017)
+#' proposed for the logit link; the mean fitted probability of the patients
+#' is then their observed proportion under that link. Where no patient or
+#' every patient has the event, that likelihood has no finite maximum either,
+#' and the intercept takes its own one-parameter penalized fit: with zero
+#' slopes and the logit link, `(r + 0.5) / (n + 1)`, the correction of
+#' [naive()].
+#'
+#' For separated data the likelihood sets no limit to the separating
+#' coefficients, so their size comes from the penalty and not from the data.
+#' A standardized effect that rests on them does too. The printout says when
+#' the data are separated, and `separation` records it. [mlumr()] is the
+#' alternative: its prior is stated, can be changed and can be varied in
+#' [prior_sensitivity()].
+#'
+#' The intervals are the delta-method ones, with the inverse expected
+#' information at the estimate as the covariance. In simulations of eight
+#' designs (30 to 200 patients, true standardized risks from 0.01 to 0.62, all
+#' three links, 2000 samples each) the 95% intervals of the link-scale effect,
+#' the risk difference and the standardized risk covered the truth in 94% to
+#' 99% of all samples. In the samples that were separated they can fall short:
+#' in the six designs that gave such samples at a risk of 5% or more, the
+#' interval of the risk difference covered in 89% to 93% of them. With 150
+#' patients, four covariates and a risk of 5%, the risk of the separated
+#' samples was underestimated by 0.017 on average, and every interval of the
+#' risk difference that missed lay below the truth. With 30 patients and a
+#' strong covariate the interval of the standardized risk covered in 87% of the
+#' 78 separated samples. With a risk of 1% in 60 patients the intervals were
+#' wide and covered in 97% to 99% of all samples.
+#'
+#' In the samples that were not separated the root mean squared errors of the
+#' three quantities were at most 1% above those of maximum likelihood, and
+#' mostly below. The second estimate of the intercept is what keeps a low risk
+#' low: without it the standardized risk was 0.070 on average where the truth
+#' was 0.053, and 0.025 where it was 0.010. It has a price: the root mean
+#' squared errors were up to 5% larger with it at risks between 0.2 and 0.7,
+#' and that of the link-scale effect was 11% larger at the risk of 0.053.
+#'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
 #' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
@@ -541,7 +603,9 @@
 #'   separation), and `"not_applicable"` for other outcome models. A
 #'   separated fit, a count fit with no events, and a count fit whose
 #'   finite maximum the exact check could not confirm are refused rather
-#'   than returned.
+#'   than returned. For binary patients `penalty` records the argument; under
+#'   `"firth"` the fit is returned whatever the check finds, `status` can be
+#'   `"separated"`, and `"unknown"` means that the check did not run.
 #' @importFrom stats gaussian poisson dnorm
 #' @export
 #'
@@ -572,6 +636,21 @@
 #' compatible indirect treatment comparisons with limited individual patient
 #' data. *Research Synthesis Methods*, 13(6), 716-744.
 #' \doi{10.1002/jrsm.1565}
+#'
+#' Firth D (1993). Bias reduction of maximum likelihood estimates.
+#' *Biometrika*, 80(1), 27-38. \doi{10.1093/biomet/80.1.27}
+#'
+#' Heinze G, Schemper M (2002). A solution to the problem of separation in
+#' logistic regression. *Statistics in Medicine*, 21(16), 2409-2419.
+#' \doi{10.1002/sim.1047}
+#'
+#' Kosmidis I, Firth D (2021). Jeffreys-prior penalty, finiteness and
+#' shrinkage in binomial-response generalized linear models. *Biometrika*,
+#' 108(1), 71-82. \doi{10.1093/biomet/asaa052}
+#'
+#' Puhr R, Heinze G, Nold M, Lusa L, Geroldinger A (2017). Firth's logistic
+#' regression with rare events: accurate effect estimates and predictions?
+#' *Statistics in Medicine*, 36(14), 2302-2317. \doi{10.1002/sim.7273}
 #'
 #' @examples
 #' \dontrun{
