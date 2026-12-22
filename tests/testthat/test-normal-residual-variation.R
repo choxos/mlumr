@@ -175,6 +175,13 @@ test_that("the residual and between-study SDs cannot vanish together", {
   # One patient beyond the rank is not enough for two scales.
   expect_error(fit(d[1:3, ]), "engine reached")
   expect_error(fit(transform(d, y = c(0, 0.1, 1, 1))), "engine reached")
+  # It is for two log Student t priors, or for one of them without a mean.
+  log_t <- function(df) prior_log_student_t(df, 0, 1)
+  expect_error(fit(d[1:3, ], prior_het = log_t(1)), "go to zero together")
+  expect_error(fit(d[1:3, ], prior_het = log_t(5)), "engine reached")
+  expect_error(fit(d[1:3, ], prior_het = log_t(5), prior_sigma = log_t(5)),
+               "go to zero together")
+  expect_error(fit(d, prior_het = log_t(5)), "go to zero together")
   # Either log-normal prior keeps the pair away from the origin.
   ln <- prior_lognormal(0, 1)
   expect_error(fit(d, prior_het = ln), "engine reached")

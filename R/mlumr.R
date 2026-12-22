@@ -127,7 +127,8 @@
   if (isTRUE(d$hierarchical == 1L)) {
     pooled <- .exact_fit(X %*% .pooled_columns(d), y)
     if (pooled$exact && n - pooled$rank >= .two_scale_excess(
-      d$prior_sigma_dist, d$prior_het_dist
+      c(d$prior_sigma_dist, d$prior_het_dist),
+      c(d$prior_sigma_df, d$prior_het_df)
     )) {
       why <- paste0("The treatments' mean intercepts and the covariates fit ",
                     "the IPD outcome exactly")

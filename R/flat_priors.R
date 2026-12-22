@@ -559,10 +559,13 @@
 }
 
 # The patients beyond the rank at which two scales that vanish together give a
-# divergent integral: one for each prior whose density is finite at zero, and
-# at least one. The log Student t puts more mass there than any power.
-.two_scale_excess <- function(...) {
-  max(1L, sum(c(...) != .prior_dist_codes[["log_student_t"]]))
+# divergent integral: two for priors with a finite density at zero, and one for
+# two log Student t priors, which put more mass there than any power. Where one
+# is a log Student t, a single patient leaves the log of its scale, which has
+# a mean for more than one degree of freedom.
+.two_scale_excess <- function(dist, df) {
+  log_t <- dist == .prior_dist_codes[["log_student_t"]]
+  if (all(log_t) || (any(log_t) && df[log_t] <= 1)) 1L else 2L
 }
 
 # The rank of X, and whether it fits y exactly to numerical precision
@@ -757,7 +760,7 @@
   if (scale && isTRUE(d$hierarchical == 1L) &&
         !.vanishes_at_zero(d$prior_het_dist)) {
     designs[[2L]] <- list(map = .pooled_columns(d), excess = .two_scale_excess(
-      code, d$prior_het_dist
+      c(code, d$prior_het_dist), c(d$prior_aux_df, d$prior_het_df)
     ))
   }
   for (g in seq_len(d$n_aux_group)) {
