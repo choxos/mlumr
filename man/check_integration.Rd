@@ -188,8 +188,8 @@ strata, whether or not distributions were declared, as no point is drawn
 at any correlation.
 
 \strong{Joint arms} (\code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}), in data of
-either shape. Each of an arm's four cells, the crossings of its two
-tables, is judged as a row, under its study's stored specification, and
+either shape. Each of an arm's cells, the crossings of the rows of its
+two tables, is judged as a row, under its study's stored specification, and
 the result holds \code{cells}, one line per arm, cell and covariate. A cell's
 points are judged against the law they are drawn from: the first table's
 latent score given both cell conditions, the second given the first, and

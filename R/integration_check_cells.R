@@ -1,7 +1,7 @@
 # check_integration() for the cells of joint arms -----------------------------
 #
-# A joint arm (set_agd(subgroup_method = "joint")) is integrated over four
-# cells, the crossings of its two tables, each with its own points
+# A joint arm (set_agd(subgroup_method = "joint")) is integrated over the
+# cells of its two tables, the crossings of their rows, each with its own points
 # (.joint_cell_points()), probability and reported share
 # (.joint_reported_shares()). Each cell is judged as a row: its points
 # against the conditional law they are drawn from, at twice n_int, and its
@@ -31,15 +31,17 @@
 #' the scores in the cell. Every variance is a mean of squared deviations
 #' from the mean, never a raw second moment less the squared mean, which
 #' loses the variance of a covariate whose location is large against its
-#' spread.
+#' spread. A table on a nominal group sets no bounds on a score: the cell is
+#' that of the other table's row at a correlation of zero, and the group's
+#' code has its declared masses over the row's levels, renormalized.
 #' @return A list by covariate: `type` (`"continuous"`, `"discrete"` or
 #'   `"constant"`), `mean`, `sd`, and for a discrete one `levels` and `cdf`.
 #' @noRd
 .cell_law <- function(cl, cell, st, row, covs) {
-  lv <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))[[cell]]
-  i1 <- cl$z[[1L]][[lv[[1L]]]]
-  i2 <- cl$z[[2L]][[lv[[2L]]]]
-  rho <- cl$rho
+  iz <- .cell_bounds(cl, cell)
+  i1 <- iz[[1L]]
+  i2 <- iz[[2L]]
+  rho <- if (cl$cor_source == "independent") 0 else cl$rho
   # The table covariates by name among `covs`, the generator's dimensions:
   # `cl$j` indexes the model's covariates, which differ when a categorical
   # group's indicators come before a table covariate.
@@ -58,6 +60,20 @@
   for (v in seq_along(covs)) {
     d <- st$ds[[covs[[v]]]]
     discrete <- unname(get_distribution_type(d, data = row)) != "continuous"
+    codes <- if (v %in% j) .cell_codes(cl, cell)[[match(v, j)]]
+    if (!is.null(codes)) {
+      lt <- .distr_level_tail(d, row)
+      p <- diff(c(0, 1 - lt$upper, 1))
+      held <- c(lt$k, lt$k[[length(lt$k)]] + 1) %in% codes
+      cdf <- cumsum(p * held)[seq_along(lt$k)] / sum(p[held])
+      out[[covs[[v]]]] <- if (sum(held) == 1L) {
+        list(type = "constant", mean = codes[codes %in% c(lt$k, max(lt$k) + 1)],
+             sd = 0)
+      } else {
+        .discrete_law(lt, cdf)
+      }
+      next
+    }
     if (v %in% j) {
       first <- v == j[[1L]]
       ends <- range(if (first) Z1 else Z2)
@@ -289,12 +305,12 @@
 #' The covariate is `X = F^-1(Phi(Z))` for its table's score `Z`, so
 #' `X <= k` is `Z <= t_k`, `t_k = qnorm(P(X <= k))`, at every level `k` of
 #' the declared margin (`.distr_level_tail()`). In the cell `Z` lies in `iz`
-#' and the other table's score in `io`, each a half line, so
+#' and the other table's score in `io`, at least one of them a half line, so
 #' `P(X <= k | cell)` is the probability of `Z in iz`, `Z <= t_k` and the
-#' other score in `io` over the cell's probability: an orthant, or the
+#' other score in `io` over the cell's probability: a rectangle, or the
 #' difference of two, of the bivariate normal law at the latent correlation
-#' (`.log_orthant()`), exactly rather than by quadrature over the steps of
-#' `X`.
+#' (`.levels_log_rect()`), exactly rather than by quadrature over the steps
+#' of `X`.
 #' @param d The covariate's declared distribution; `row` its row.
 #' @param iz,io The latent intervals of the covariate's table and the other
 #'   table in the cell.
@@ -304,23 +320,21 @@
 .cell_table_levels <- function(d, row, iz, io, rho) {
   lt <- .distr_level_tail(d, row)
   if (!length(lt$k)) return(list(type = "constant", mean = lt$lo, sd = 0))
-  so <- .joint_side(io)
-  orth <- function(sign, at) {
-    exp(.log_orthant(at, so[["at"]], sign * so[["sign"]] * rho))
+  rect <- function(h, band, r) exp(.levels_log_rect(h, band, r)[["a"]])
+  # P(lo < Z <= hi, the other score in `io`).
+  upto <- if (io[[1L]] == -Inf || io[[2L]] == Inf) {
+    so <- .joint_side(io)
+    function(hi) rect(so[["at"]], c(iz[[1L]], hi), so[["sign"]] * rho)
+  } else if (iz[[1L]] == -Inf) {
+    function(hi) rect(hi, io, rho)
+  } else {
+    function(hi) rect(-iz[[1L]], io, -rho) - rect(-hi, io, -rho)
   }
-  sz <- .joint_side(iz)
-  p_cell <- orth(sz[["sign"]], sz[["at"]])
   thr <- stats::qnorm(lt$upper, lower.tail = FALSE)
   joint <- vapply(thr, function(t) {
-    if (iz[[1L]] == -Inf) {
-      orth(1, min(iz[[2L]], t))
-    } else if (t <= iz[[1L]]) {
-      0
-    } else {
-      p_cell - orth(-1, -t)
-    }
+    if (t <= iz[[1L]]) 0 else upto(min(iz[[2L]], t))
   }, 0)
-  .discrete_law(lt, pmin(pmax(joint / p_cell, 0), 1))
+  .discrete_law(lt, pmin(pmax(joint / upto(iz[[2L]]), 0), 1))
 }
 
 
@@ -352,13 +366,48 @@
 }
 
 
-#' Can the law of a cell be computed: a finite correlation and table bounds
-#' that are numbers
+#' The latent bounds of each table's row in a cell: the whole line at a
+#' table on a nominal group, which has no score
+#' @noRd
+.cell_bounds <- function(cl, cell) {
+  at <- .joint_cell_index(length(cl$log_pi) / 2L)
+  list(cl$z[[1L]][[at$row[[cell]]]] %||% c(-Inf, Inf),
+       cl$z[[2L]][[at$col[[cell]]]] %||% c(-Inf, Inf))
+}
+
+
+#' The level codes each table's row holds in a cell, `NULL` at a table that
+#' is not on a nominal group
+#' @noRd
+.cell_codes <- function(cl, cell) {
+  at <- .joint_cell_index(length(cl$log_pi) / 2L)
+  list(cl$codes[[1L]][[at$row[[cell]]]], cl$codes[[2L]][[at$col[[cell]]]])
+}
+
+
+#' The declared probability of each row of each table of a joint arm
+#' @noRd
+.cell_margins <- function(cl, st, row) {
+  lapply(1:2, function(t) {
+    if (is.null(cl$codes[[t]])) {
+      return(vapply(cl$z[[t]], function(z) {
+        if (is.null(z)) 0 else stats::pnorm(z[[2L]]) - stats::pnorm(z[[1L]])
+      }, 0))
+    }
+    d <- st$ds[[cl$covs[[t]]]]
+    m <- .categorical_masses(eval_distr_arg(d$args$prob, row, d$envir),
+                             .spec_groups(st)[[cl$covs[[t]]]]$reference)
+    vapply(cl$codes[[t]], function(s) sum(m[s + 1L]), 0)
+  })
+}
+
+
+#' Can the law of a cell be computed: a finite correlation, unless the two
+#' tables are independent by declaration, and table bounds that are numbers
 #' @noRd
 .cell_law_defined <- function(cl, cell) {
-  lv <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))[[cell]]
-  bounds <- c(cl$z[[1L]][[lv[[1L]]]], cl$z[[2L]][[lv[[2L]]]])
-  is.finite(cl$rho) && !anyNA(bounds)
+  (cl$cor_source == "independent" || is.finite(cl$rho)) &&
+    !anyNA(unlist(.cell_bounds(cl, cell)))
 }
 
 
@@ -389,7 +438,7 @@
 #' @param arms Names of the joint arms to judge, among `data$joint_cells`.
 #' @return A data frame, one line per arm, cell and covariate: `agd_row`
 #'   (the arm's record row), `study`, `treatment`, `node`, `cell`
-#'   (`"11"`, `"10"`, `"01"`, `"00"`, first table's level first), `rho`,
+#'   (`.joint_cell_index()`, first table's level first), `rho`,
 #'   `covariate`, `mean_current`, `mean_doubled`, `mean_target`,
 #'   `sd_current`, `sd_doubled`, `sd_target` (the cell's law), `grid_error`,
 #'   `resolution_error`, `probability`, `probability_error`,
@@ -436,14 +485,12 @@
     }
     # The cell probabilities against the declared margins: the two tables'
     # level probabilities from the declared distributions, and one in all.
-    margin <- vapply(1:2, function(t) {
-      zz <- cl$z[[t]]$level
-      stats::pnorm(zz[[2L]]) - stats::pnorm(zz[[1L]])
-    }, 0)
+    margin <- .cell_margins(cl, st, row)
     pi <- exp(cl$log_pi)
+    by_row <- matrix(pi, 2L, byrow = TRUE)
     prob_err <- .max_or_nan(c(abs(sum(pi) - 1),
-                              abs(pi[[1L]] + pi[[2L]] - margin[[1L]]),
-                              abs(pi[[1L]] + pi[[3L]] - margin[[2L]]),
+                              abs(rowSums(by_row) - margin[[1L]]),
+                              abs(colSums(by_row) - margin[[2L]]),
                               cl$pi_check[["abs_dev"]])) / 1e-8
     big_n <- agd[[".n"]][[k]]
     # A cell of probability zero holds no patient and no point; any other
@@ -621,7 +668,7 @@
   if (is.null(cells)) return(invisible())
   worst <- function(col) .max_or_nan(cells[[col]])
   arms <- unique(cells[, c("study", "treatment")])
-  cat(sprintf("Joint arms: %d, %s; four cells each%s.\n", nrow(arms),
+  cat(sprintf("Joint arms: %d, %s; the cells of two tables each%s.\n", nrow(arms),
               paste(sprintf("%s (%s)", arms$study, arms$treatment),
                     collapse = ", "),
               if (any(!is.na(cells$node))) {

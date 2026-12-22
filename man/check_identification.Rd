@@ -106,10 +106,11 @@ or \code{NA}).}
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows}, \code{margins} (the outcome summaries of
 those rows: one per row, and for an arm declared with
-\code{subgroup_method = "joint"} its free outcome margins, three or more) and \code{role} (\code{"within-study"},
-\code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
-\code{"follow-up times"}, \code{"curve shapes"}, \code{"category shapes"}, joined
-by "and" when several apply, or \code{"borrows"}).}
+\code{subgroup_method = "joint"} its free outcome margins, three or
+more) and \code{role} (\code{"within-study"}, \code{"between-study"},
+\code{"row variances"}, \code{"row distributions"}, \code{"follow-up times"},
+\code{"curve shapes"}, \code{"category shapes"}, joined by "and" when several
+apply, or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_margins} (as \code{margins} above), \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
