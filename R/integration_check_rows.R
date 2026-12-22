@@ -240,7 +240,7 @@
     }
   }
   # The cells of joint arms, judged as rows.
-  out <- .with_joint_cell_checks(out, data)
+  out <- .with_joint_cell_checks(out, data, if (!is.null(cor)) doubled)
   if (verbose) {
     .print_study_check(out, n_int_orig, n_int_double, agd)
     .print_joint_cells(out)

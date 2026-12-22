@@ -184,6 +184,23 @@ test_that("cell probabilities that miss the declared margins are named", {
   expect_identical(bad$verdict$cell_probabilities, "review")
 })
 
+test_that("a correlation given to the check reaches the cells", {
+  # Points of independent tables, checked at a latent correlation of 0.6:
+  # the cells' laws are those of data integrated at 0.6.
+  at <- matrix(c(1, 0.6, 0.6, 1), 2L)
+  d <- .cj_data(diag(2))
+  want <- .cj_check(.cj_data(at))$cells
+  law <- c("cell", "covariate", "rho", "mean_target", "sd_target",
+           "probability", "reported_share", "mean_doubled", "sd_doubled")
+  ck <- suppressWarnings(do.call(check_integration, c(
+    list(d$dat, verbose = FALSE, cor = at, cor_adjust = "none"), d$ds
+  )))
+  expect_equal(ck$cells[law], want[law], tolerance = 1e-5)
+  expect_equal(ck$cells$mean_current, .cj_check(d)$cells$mean_current)
+  expect_identical(ck$verdict$cell_moments, "review")
+  expect_identical(ck$verdict$cell_resolution, "review")
+})
+
 test_that("a joint arm of data with several studies is judged by its study", {
   src <- readLines(test_path("test-subgroup-joint-readers.R"))
   i <- grep("^.jr_network_raw <- function", src)
@@ -200,6 +217,17 @@ test_that("a joint arm of data with several studies is judged by its study", {
   expect_identical(arm$points, "joint cells")
   expect_identical(arm$cell_moments, "close")
   expect_true(all(is.na(ck$rows$cell_moments[ck$rows$agd_row != 2L])))
+  # A correlation given for the arm's study replaces the estimate and its
+  # nodes; the cells are then judged at it.
+  given <- dat$integration_specs$studies[["S3"]]$cor
+  given[] <- -0.4
+  diag(given) <- 1
+  at <- suppressWarnings(check_integration(dat, verbose = FALSE,
+                                           cor = list(S3 = given)))
+  expect_true(all(is.na(at$cells$node)))
+  expect_length(unique(at$cells$rho), 1L)
+  expect_lt(at$cells$rho[[1L]], -0.2)
+  expect_identical(at$verdict$cell_moments, "review")
   # A cell point that is not a number fails the arm's row loudly, and a
   # drawn row's point that is not a number fails that row.
   # (The arm's cells are rebuilt at the nodes of its estimated correlation,

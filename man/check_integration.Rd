@@ -198,7 +198,9 @@ each other covariate given both, its moments computed by quadrature
 binary table covariate, by equality; a binary or count one through its
 cumulative probabilities). The budgets are those of a row: \code{grid_error}
 for the points against that law, \code{resolution_error} for the points against
-the cell rebuilt at twice \code{n_int}. \code{probability_error} is the largest
+the cell rebuilt at twice \code{n_int}. With \code{cor}, the law, the cell's
+probability and the rebuilt cell are those at that correlation
+(\code{rho}). \code{probability_error} is the largest
 departure, over the arm, of the cell probabilities from one in all and
 from the declared margins of the two tables, in units of \code{1e-8}.
 The reported share of each cell (\code{reported_share}, the share the arm's

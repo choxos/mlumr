@@ -327,6 +327,8 @@
 #'
 #' @param data The data checked; `doubled` the same data rebuilt at twice
 #'   `n_int` under the stored construction (`.regenerate_integration()`).
+#'   Where `doubled` was drawn from another latent matrix, the correlation
+#'   check_integration() was given, its cells are the law judged against.
 #' @param node The node of a pooled latent correlation, `NA` otherwise.
 #' @return A data frame, one line per arm, cell and covariate: `agd_row`
 #'   (the arm's record row), `study`, `treatment`, `node`, `cell`
@@ -348,8 +350,10 @@
     cl <- cells[[nm]]
     cl2 <- doubled$joint_cells[[nm]]
     k <- cl$row
-    st <- Filter(function(s) k %in% s$rows,
-                 data$integration_specs$studies)[[1L]]
+    spec_of <- function(d) {
+      Filter(function(s) k %in% s$rows, d$integration_specs$studies)[[1L]]
+    }
+    st <- spec_of(data)
     row <- as.list(agd[k, , drop = FALSE])
     # A declared categorical group, a further covariate of the cells, is
     # judged on its level code, as the rows are.
@@ -366,6 +370,12 @@
     X2 <- .collapse_checked(cl2$X, groups, sprintf(
       "The cell points of joint arm %s at twice n_int", arm
     ), .cell_weights(cl2), unit = "cell", labels = names(cl2$log_pi))
+    # The points are read; what follows is the law they are judged against.
+    st2 <- spec_of(doubled)
+    if (!identical(unname(st$copula_cor), unname(st2$copula_cor))) {
+      st <- st2
+      cl <- cl2
+    }
     # The cell probabilities against the declared margins: the two tables'
     # level probabilities from the declared distributions, and one in all.
     margin <- vapply(1:2, function(t) {
@@ -460,28 +470,30 @@
 #' (`.joint_pooling_nodes()`); its cells are judged at each node, on the data
 #' of that node (`.joint_node_data()`), the `node` column naming it. Any
 #' other arm is judged once, `node` `NA`.
+#' @param doubled With a correlation given to check_integration(), the data
+#'   rebuilt at it and at twice `n_int`; `NULL` rebuilds `data` as stored.
 #' @return A list: `cells` (`.joint_cell_table()`, rounded) and `verdict`
 #'   (`cell_moments`, `cell_resolution`, `cell_probabilities`,
 #'   `cell_shares`), `NULL` without joint arms.
 #' @noRd
-.joint_cell_checks <- function(data) {
+.joint_cell_checks <- function(data, doubled = NULL) {
   if (!length(data$joint_cells)) return(NULL)
-  n2 <- data$n_int * 2L
-  nodes <- suppressMessages(.joint_pooling_nodes(data))
-  one <- function(d, node) {
-    doubled <- suppressMessages(suppressWarnings(
-      .regenerate_integration(d, n_int = n2)
-    ))$data
-    .joint_cell_table(d, doubled, node)
+  quiet <- function(x) suppressMessages(suppressWarnings(x))
+  nodes <- suppressMessages(.joint_pooling_nodes(doubled %||% data))
+  at_node <- function(d, k) {
+    if (is.null(k)) d else quiet(.joint_node_data(d, nodes, k))
   }
-  cells <- if (is.null(nodes)) {
-    one(data, NA_integer_)
-  } else {
-    do.call(rbind, lapply(seq_len(nrow(nodes)), function(k) {
-      one(suppressMessages(suppressWarnings(.joint_node_data(data, nodes, k))),
-          nodes$node[[k]])
-    }))
+  one <- function(k = NULL) {
+    d <- at_node(data, k)
+    d2 <- if (is.null(doubled)) {
+      quiet(.regenerate_integration(d, n_int = data$n_int * 2L))$data
+    } else {
+      at_node(doubled, k)
+    }
+    .joint_cell_table(d, d2, if (is.null(k)) NA_integer_ else nodes$node[[k]])
   }
+  cells <- if (is.null(nodes)) one() else
+    do.call(rbind, lapply(seq_len(nrow(nodes)), one))
   verdict <- list(
     cell_moments = .error_verdict(cells$grid_error, "close"),
     cell_resolution = .error_verdict(cells$resolution_error, "stable"),
@@ -501,8 +513,8 @@
 #' (`cell_moments`, `cell_resolution`, `cell_probabilities`, `cell_shares`;
 #' `NA` on other rows), which enter its `worst` and its `status`.
 #' @noRd
-.with_joint_cell_checks <- function(out, data) {
-  jc <- .joint_cell_checks(data)
+.with_joint_cell_checks <- function(out, data, doubled = NULL) {
+  jc <- .joint_cell_checks(data, doubled)
   if (is.null(jc)) return(out)
   out$verdict <- c(out$verdict, jc$verdict)
   out$cells <- jc$cells

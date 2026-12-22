@@ -1297,7 +1297,9 @@ unnest_integration <- function(data) {
 #' binary table covariate, by equality; a binary or count one through its
 #' cumulative probabilities). The budgets are those of a row: `grid_error`
 #' for the points against that law, `resolution_error` for the points against
-#' the cell rebuilt at twice `n_int`. `probability_error` is the largest
+#' the cell rebuilt at twice `n_int`. With `cor`, the law, the cell's
+#' probability and the rebuilt cell are those at that correlation
+#' (`rho`). `probability_error` is the largest
 #' departure, over the arm, of the cell probabilities from one in all and
 #' from the declared margins of the two tables, in units of `1e-8`.
 #' The reported share of each cell (`reported_share`, the share the arm's
@@ -1790,7 +1792,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   }
 
   # The cells of joint arms, judged as rows.
-  out <- .with_joint_cell_checks(out, data)
+  # Under choices of the call, those of the doubled grid just drawn.
+  chosen <- !replay_latent &&
+    !(is.null(cor) && is.null(cor_adjust) && is.null(cor_mapping) &&
+        is.null(cor_margins) && is.null(cor_repair))
+  out <- .with_joint_cell_checks(out, data, if (chosen) data_doubled)
   if (verbose) .print_joint_cells(out)
   .warn_not_finite(out)
   invisible(out)
