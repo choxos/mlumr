@@ -164,6 +164,18 @@ test_that("parts are reweighted on their own and mixed at fixed proportions", {
   expect_equal(out2$fine_mean - out2$mean, 0.6 / 6, tolerance = 1e-12)
 })
 
+test_that("parts that hold the same draws give the error of one of them", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  one <- .rc_toy(S = 400L, mu_f = 0.05)
+  single <- .resolution_assess(list(one), 1, tolerance = 0.05)$estimands
+  four <- .resolution_assess(rep(list(one), 4L), rep(0.25, 4L),
+                             tolerance = 0.05)$estimands
+  expect_equal(four$mcse, single$mcse, tolerance = 1e-12)
+  expect_equal(four$fine_mcse, single$fine_mcse, tolerance = 1e-12)
+  expect_identical(four$verdict, single$verdict)
+})
+
 test_that("the overall verdict is the worst and says what to do", {
   est <- data.frame(verdict = c("within tolerance", "beyond tolerance"))
   comp <- data.frame(trusted = TRUE)

@@ -848,7 +848,9 @@
 #' reweighted on its own and the components are then combined at their fixed
 #' proportions, as the fit combines them: the fitted mean is
 #' `sum(p_k m_c,k)`, the fitted SD that of the mixture, the finer mean
-#' `sum(p_k m_f,k)`, and the Monte Carlo SE `sqrt(sum(p_k^2 mcse_k^2))`.
+#' `sum(p_k m_f,k)`, and the Monte Carlo SE at most `sum(p_k mcse_k)`: the
+#' parts are sampled at one seed, so their errors are not independent, and
+#' equal parts have equal draws.
 #' Every quantity is then in units of the fitted posterior SD.
 #'
 #' Verdicts: an estimand is not assessed when the draws of a component have
@@ -900,8 +902,10 @@
   sd_c <- sqrt(drop((v_c + (m_c - mean_c)^2) %*% p))
   mean_f <- drop(m_f %*% p)
   mean_i <- drop(m_i %*% p)
-  mcse <- sqrt(drop(se^2 %*% p^2))
-  fine_mcse <- sqrt(drop(se_f^2 %*% p^2))
+  # The parts are sampled at the fit's one seed, so their errors can move
+  # together: the sum bounds the error whatever their correlation.
+  mcse <- drop(se %*% p)
+  fine_mcse <- drop(se_f %*% p)
   defined <- undefined == 0
   # An estimand that does not vary over the draws has no posterior SD; it
   # is within tolerance when it does not move.
@@ -1165,7 +1169,9 @@
 #' imputation and a fit pooled over an estimated latent correlation node by
 #' node; each part is reweighted on its own, and the parts are combined at
 #' the proportions the fit mixes them in (equal for imputations; 1/6, 2/3,
-#' 1/6 for the nodes), so the reweighting does not change the mixture.
+#' 1/6 for the nodes), so the reweighting does not change the mixture. The
+#' parts are sampled at the same seed, so their Monte Carlo errors are added
+#' at those proportions rather than combined as independent ones.
 #'
 #' **Refitting.** With `refit = TRUE` a fit whose verdict is not within
 #' tolerance is refitted at the finer number of points, with its own
