@@ -5,7 +5,7 @@
 \alias{psoriasis_studies_agd}
 \title{Plaque psoriasis: aggregate data of five studies (binary, ordered)}
 \format{
-A data frame with 11 rows, one per arm, and 15 columns:
+A data frame with 11 rows, one per arm, and 18 columns:
 \describe{
 \item{study, treatment}{study and treatment labels; the treatments are
 etanercept (\code{ETN}), secukinumab 150 mg and 300 mg
@@ -14,9 +14,11 @@ etanercept (\code{ETN}), secukinumab 150 mg and 300 mg
 PASI 100 responders; each count includes the responders at the higher
 levels}
 \item{pasi75_n, pasi90_n, pasi100_n}{the denominators, equal within a row}
-\item{age_mean, age_sd, bsa_mean, bsa_sd, weight_mean, weight_sd}{means and
-standard deviations of age, body-surface area (percent) and weight}
-\item{prevsys_prop}{proportion with previous systemic treatment}
+\item{age_mean, age_sd, bsa_mean, bsa_sd, weight_mean, weight_sd,
+durnpso_mean, durnpso_sd}{means and standard deviations of age,
+body-surface area (percent), weight and duration of psoriasis}
+\item{prevsys_prop, psa_prop}{proportions with previous systemic treatment
+and with psoriatic arthritis}
 }
 }
 \source{

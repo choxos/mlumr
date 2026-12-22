@@ -5,7 +5,7 @@
 \alias{psoriasis_studies_ipd}
 \title{Plaque psoriasis: patients of four studies (binary, ordered)}
 \format{
-A data frame with 3327 rows and 10 columns:
+A data frame with 3327 rows and 12 columns:
 \describe{
 \item{study, treatment}{study and treatment labels; the treatments are
 etanercept (\code{ETN}), ixekizumab every two or four weeks
@@ -14,9 +14,10 @@ etanercept (\code{ETN}), ixekizumab every two or four weeks
 \item{pasi75, pasi90, pasi100}{binary PASI 75, PASI 90 and PASI 100
 response indicators; a PASI 100 responder is also a PASI 90 and a
 PASI 75 responder, so the three give one ordered outcome}
-\item{age, bsa, weight, prevsys}{patient covariates (age in years,
-body-surface area in percent, weight in kg, and previous systemic
-treatment as a 1/0 indicator)}
+\item{age, bsa, weight, durnpso, prevsys, psa}{patient covariates (age in
+years, body-surface area in percent, weight in kg, duration of psoriasis
+in years, and previous systemic treatment and psoriatic arthritis as 1/0
+indicators)}
 }
 }
 \source{

@@ -1,12 +1,15 @@
 # The example datasets of several studies are read by the setup functions.
 
 test_that("the psoriasis studies set up as binary and ordered data", {
-  covs <- c("age", "bsa", "weight", "prevsys")
-  means <- c("age_mean", "bsa_mean", "weight_mean", "prevsys_prop")
-  sds <- c("age_sd", "bsa_sd", "weight_sd", NA)
-  types <- c("continuous", "continuous", "continuous", "binary")
+  covs <- c("age", "bsa", "weight", "durnpso", "prevsys", "psa")
+  means <- c("age_mean", "bsa_mean", "weight_mean", "durnpso_mean",
+             "prevsys_prop", "psa_prop")
+  sds <- c("age_sd", "bsa_sd", "weight_sd", "durnpso_sd", NA, NA)
+  types <- rep(c("continuous", "binary"), c(4L, 2L))
   patients <- psoriasis_studies_ipd[!is.na(psoriasis_studies_ipd$weight), ]
   aggregate <- psoriasis_studies_agd
+  # Shares are proportions, as the setup functions read them.
+  expect_true(all(aggregate$prevsys_prop < 1 & aggregate$psa_prop < 1))
   expect_false("PBO" %in% c(patients$treatment, aggregate$treatment))
 
   dat <- suppressMessages(suppressWarnings(combine_data(
@@ -21,7 +24,9 @@ test_that("the psoriasis studies set up as binary and ordered data", {
     age = distr(qgamma, mean = age_mean, sd = age_sd),
     bsa = distr(qgamma, mean = bsa_mean, sd = bsa_sd),
     weight = distr(qgamma, mean = weight_mean, sd = weight_sd),
-    prevsys = distr(qbern, prob = prevsys_mean)
+    durnpso = distr(qgamma, mean = durnpso_mean, sd = durnpso_sd),
+    prevsys = distr(qbern, prob = prevsys_mean),
+    psa = distr(qbern, prob = psa_mean)
   )))
   expect_s3_class(dat, "mlumr_data")
   expect_setequal(dat$treatments$treatment,

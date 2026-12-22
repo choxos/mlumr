@@ -126,7 +126,7 @@
 #' and UNCOVER-3, for analyses of several treatments; pair with
 #' \code{\link{psoriasis_studies_agd}}.
 #'
-#' @format A data frame with 3327 rows and 10 columns:
+#' @format A data frame with 3327 rows and 12 columns:
 #' \describe{
 #'   \item{study, treatment}{study and treatment labels; the treatments are
 #'     etanercept (\code{ETN}), ixekizumab every two or four weeks
@@ -135,9 +135,10 @@
 #'   \item{pasi75, pasi90, pasi100}{binary PASI 75, PASI 90 and PASI 100
 #'     response indicators; a PASI 100 responder is also a PASI 90 and a
 #'     PASI 75 responder, so the three give one ordered outcome}
-#'   \item{age, bsa, weight, prevsys}{patient covariates (age in years,
-#'     body-surface area in percent, weight in kg, and previous systemic
-#'     treatment as a 1/0 indicator)}
+#'   \item{age, bsa, weight, durnpso, prevsys, psa}{patient covariates (age in
+#'     years, body-surface area in percent, weight in kg, duration of psoriasis
+#'     in years, and previous systemic treatment and psoriatic arthritis as 1/0
+#'     indicators)}
 #' }
 #'
 #' @details The arms are:
@@ -170,7 +171,7 @@
 #' and JUNCTURE, for analyses of several treatments; pair with
 #' \code{\link{psoriasis_studies_ipd}}.
 #'
-#' @format A data frame with 11 rows, one per arm, and 15 columns:
+#' @format A data frame with 11 rows, one per arm, and 18 columns:
 #' \describe{
 #'   \item{study, treatment}{study and treatment labels; the treatments are
 #'     etanercept (\code{ETN}), secukinumab 150 mg and 300 mg
@@ -179,9 +180,11 @@
 #'     PASI 100 responders; each count includes the responders at the higher
 #'     levels}
 #'   \item{pasi75_n, pasi90_n, pasi100_n}{the denominators, equal within a row}
-#'   \item{age_mean, age_sd, bsa_mean, bsa_sd, weight_mean, weight_sd}{means and
-#'     standard deviations of age, body-surface area (percent) and weight}
-#'   \item{prevsys_prop}{proportion with previous systemic treatment}
+#'   \item{age_mean, age_sd, bsa_mean, bsa_sd, weight_mean, weight_sd,
+#'     durnpso_mean, durnpso_sd}{means and standard deviations of age,
+#'     body-surface area (percent), weight and duration of psoriasis}
+#'   \item{prevsys_prop, psa_prop}{proportions with previous systemic treatment
+#'     and with psoriatic arthritis}
 #' }
 #' @details The placebo arms of the randomized source trials are dropped only
 #'   for illustration; see \code{\link{psoriasis_studies_ipd}}.

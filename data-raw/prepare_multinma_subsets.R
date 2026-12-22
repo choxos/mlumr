@@ -56,6 +56,7 @@ tidy <- function(df, study_col, trt_col, subject = FALSE) {
 # Unanchored MAIC ESS 203.2 / 345 (58.9%).
 pi <- e$plaque_psoriasis_ipd
 pi$prevsys <- as.integer(pi$prevsys)  # logical in recent multinma
+pi$psa <- as.integer(pi$psa)
 psoriasis_ipd <- tidy(
   pi[pi$studyc == "UNCOVER-2" & pi$trtc == "IXE_Q4W",
      c("studyc", "trtc", "pasi75", "age", "bsa", "weight", "prevsys")],
@@ -105,18 +106,19 @@ names(ndmm_agd_covs)[match(c("iss_stage3", "response_cr_vgpr", "male"),
 psoriasis_studies_ipd <- tidy(
   pi[pi$trtc != "PBO",
      c("studyc", "trtc", "pasi75", "pasi90", "pasi100",
-       "age", "bsa", "weight", "prevsys")],
+       "age", "bsa", "weight", "durnpso", "prevsys", "psa")],
   "studyc", "trtc", subject = TRUE)
 
 psoriasis_studies_agd <- tidy(
   pa[pa$trtc != "PBO",
      c("studyc", "trtc", "pasi75_r", "pasi75_n", "pasi90_r", "pasi90_n",
        "pasi100_r", "pasi100_n", "age_mean", "age_sd", "bsa_mean", "bsa_sd",
-       "weight_mean", "weight_sd", "prevsys")],
+       "weight_mean", "weight_sd", "durnpso_mean", "durnpso_sd",
+       "prevsys", "psa")],
   "studyc", "trtc")
-names(psoriasis_studies_agd)[names(psoriasis_studies_agd) == "prevsys"] <-
-  "prevsys_prop"
-psoriasis_studies_agd$prevsys_prop <- psoriasis_studies_agd$prevsys_prop / 100
+shares <- match(c("prevsys", "psa"), names(psoriasis_studies_agd))
+names(psoriasis_studies_agd)[shares] <- c("prevsys_prop", "psa_prop")
+psoriasis_studies_agd[shares] <- psoriasis_studies_agd[shares] / 100
 
 ndmm_studies_ipd <- tidy(
   ni[ni$trtf != "Pbo",
