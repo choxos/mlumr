@@ -64,8 +64,8 @@ survival aggregate data are refused by name. Must be \code{NULL}.}
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).
 A covariate cannot be named as an internal column, and a column of class
-\code{integer64} is read as the doubles it converts to, also where it labels
-studies or treatments.
+\code{integer64} is read as the doubles it converts to, and one that only
+labels studies, arms or treatments as its digits.
 }
 \description{
 Prepare comparator aggregate survival data for an unanchored indirect

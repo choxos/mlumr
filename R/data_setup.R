@@ -61,7 +61,7 @@
 #'   as character, whatever the class of their columns: a factor or numeric
 #'   label enters as the text it prints as, and its level order plays no
 #'   part. A column of class `integer64` is read as the doubles it converts
-#'   to, also where it labels studies or treatments. For
+#'   to, and one that only labels studies or treatments as its digits. For
 #'   `family = "ordered"`, the outcome is stored as the position of each
 #'   patient's category in `categories` (1 for the lowest), the categories
 #'   are kept as `categories`, and `category_counts` counts the patients in
@@ -941,8 +941,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
 #'   study labels are stored as character, a column of class `integer64` is
-#'   read as the doubles it converts to (also where it labels studies or
-#'   treatments), and a covariate cannot be named as an internal column.
+#'   read as the doubles it converts to (one that only labels studies or
+#'   treatments, as its digits), and a covariate cannot be named as an
+#'   internal column.
 #' @export
 #'
 #' @examples
@@ -1245,7 +1246,7 @@ set_agd <- function(data, treatment,
   cols
 }
 
-#' Columns of 64-bit integers as doubles
+#' Columns of 64-bit integers as doubles, or as text where they are labels
 #'
 #' A column of class `integer64` (from bit64) keeps its class through
 #' arithmetic, so a size times a follow-up of 0.25 is truncated to a whole
@@ -1253,11 +1254,12 @@ set_agd <- function(data, treatment,
 #' columns as doubles before any check, after checking that every value
 #' survives the conversion (read back as `integer64`, it is the value given):
 #' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
-#' @param cols Names of the columns the constructor reads.
-#' A column also read as a study or treatment label is converted too, and
-#' the label is read from the doubles. A column of class `integer64` read
-#' only as a label is not converted, but bit64's namespace is loaded for it
-#' too, so its labels are its digits and not its raw bits.
+#' Every reader of a data frame of the user comes through here: base R reads
+#' the raw bits of such a column, in `complete.cases()` and `as.matrix()` too.
+#' @param cols Names of the columns read as numbers. A column that is also a
+#'   study or treatment label is a double too, and the label is read from it.
+#'   Any other column of class `integer64` can only be a label and becomes its
+#'   digits, which no range limits.
 #' @noRd
 .as_double_columns <- function(data, cols) {
   for (cl in names(data)) {
@@ -1269,7 +1271,10 @@ set_agd <- function(data, treatment,
       stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
                    cl), call. = FALSE)
     }
-    if (!cl %in% unlist(cols)) next
+    if (!cl %in% unlist(cols)) {
+      data[[cl]] <- as.character(x)
+      next
+    }
     # bit64 warns of lost precision at 2^53 and above, where it is checked
     # here: compared as 64-bit integers, so exactly; a double past the range
     # of integer64 reads back as NA.

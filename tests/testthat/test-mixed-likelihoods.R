@@ -329,6 +329,22 @@ test_that("integer64 labels are read as their digits, never as raw bits", {
   # either way, so the subprocess above is the check.
 })
 
+test_that("a study label of class integer64 does not remove its patients", {
+  skip_if_not_installed("bit64")
+  # The raw bits of -1 are a missing double.
+  d <- data.frame(trt = "A", y = c(1, 0, 1, 0))
+  d$id <- bit64::as.integer64(c(-1, 1, -1, 1))
+  expect_no_warning(ipd <- set_ipd(d, "trt", "y", study = "id"))
+  expect_identical(ipd$data$.study, c("-1", "1", "-1", "1"))
+  # A label is text, so it is not limited to the integers a double holds.
+  d$id <- bit64::as.integer64(rep(c("9007199254740992", "9007199254740993"), 2))
+  expect_identical(unique(set_ipd(d, "trt", "y", study = "id")$data$.study),
+                   c("9007199254740992", "9007199254740993"))
+  d$id[2] <- NA
+  expect_error(set_ipd(d, "trt", "y", study = "id"),
+               "has no label in row(s) 2", fixed = TRUE)
+})
+
 test_that("integer64 pooling weights are read as their values, never as raw bits", {
   skip_if_not_installed("bit64")
   i64 <- bit64::as.integer64

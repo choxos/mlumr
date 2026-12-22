@@ -61,6 +61,19 @@ test_that("conditional summaries validate arguments and newdata", {
 })
 
 
+test_that("newdata columns of class integer64 are read as their values", {
+  skip_if_not_installed("bit64")
+  fit <- make_conditional_fit()
+  whole <- data.frame(x = c(0, 60))
+  long <- data.frame(x = bit64::as.integer64(c(0, 60)))
+  expect_identical(conditional_predict(fit, newdata = long),
+                   conditional_predict(fit, newdata = whole))
+  long$x <- bit64::as.integer64(c("0", "9007199254740993"))
+  expect_error(conditional_predict(fit, newdata = long),
+               "holds whole numbers a double cannot hold exactly")
+})
+
+
 test_that("conditional link effects use eta differences directly", {
   fit <- make_conditional_fit()
 

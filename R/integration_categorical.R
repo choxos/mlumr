@@ -1703,7 +1703,8 @@ print.mlumr_categorical <- function(x, ...) {
   groups <- .data_groups(object$data)
   for (g in groups) {
     if (!all(g$indicators %in% names(newdata))) next
-    ind <- as.matrix(newdata[, g$indicators, drop = FALSE])
+    ind <- as.matrix(.as_double_columns(newdata[, g$indicators, drop = FALSE],
+                                        g$indicators))
     if (!is.numeric(ind)) next
     bad <- (!is.na(ind) & !(ind == 0 | ind == 1))
     rows <- which(rowSums(ind, na.rm = TRUE) > 1 | rowSums(bad) > 0)

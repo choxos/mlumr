@@ -678,6 +678,10 @@ test_that("predict() refuses newdata rows that break a declared group", {
   expect_error(mlumr:::.check_newdata_categorical(
     fit, data.frame(x = 0, g2 = 0.5, g3 = 0)
   ), "breaks the categorical group")
+  if (requireNamespace("bit64", quietly = TRUE)) {
+    long <- data.frame(x = 0, g2 = bit64::as.integer64(1), g3 = 0)
+    expect_no_error(mlumr:::.check_newdata_categorical(fit, long))
+  }
 })
 
 test_that("the expansion and the collapse of the points are inverse", {

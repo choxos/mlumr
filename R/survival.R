@@ -297,8 +297,8 @@
 #'
 #' @return An object of class `mlumr_agd_surv` (also inheriting `mlumr_agd`).
 #'   A covariate cannot be named as an internal column, and a column of class
-#'   `integer64` is read as the doubles it converts to, also where it labels
-#'   studies or treatments.
+#'   `integer64` is read as the doubles it converts to, and one that only
+#'   labels studies, arms or treatments as its digits.
 #' @seealso [set_agd()] for non-survival aggregate data;
 #'   `multinma::set_agd_surv()` is the ML-NMR equivalent.
 #' @export

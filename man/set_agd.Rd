@@ -169,8 +169,9 @@ ordered outcome are given in \code{categories}.}
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
 study labels are stored as character, a column of class \code{integer64} is
-read as the doubles it converts to (also where it labels studies or
-treatments), and a covariate cannot be named as an internal column.
+read as the doubles it converts to (one that only labels studies or
+treatments, as its digits), and a covariate cannot be named as an
+internal column.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect

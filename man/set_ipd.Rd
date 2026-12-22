@@ -89,7 +89,7 @@ named as an internal column. Treatment and study labels are stored
 as character, whatever the class of their columns: a factor or numeric
 label enters as the text it prints as, and its level order plays no
 part. A column of class \code{integer64} is read as the doubles it converts
-to, also where it labels studies or treatments. For
+to, and one that only labels studies or treatments as its digits. For
 \code{family = "ordered"}, the outcome is stored as the position of each
 patient's category in \code{categories} (1 for the lowest), the categories
 are kept as \code{categories}, and \code{category_counts} counts the patients in
