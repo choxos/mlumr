@@ -157,8 +157,9 @@ jobs:
     runs-on: ubuntu-latest
     # The matrix skips every skip_on_cran() test, so this job runs the whole
     # suite through cmdstanr and finishes with an rstan smoke test, rstan
-    # being the default engine. Not on push: the hour or so it takes is not
-    # spent again on the push that merges a pull request.
+    # being the default engine. The test files run in parallel processes, one
+    # per core. Not on push: the time it takes is not spent again on the push
+    # that merges a pull request.
     if: github.event_name != 'push'
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -190,9 +191,55 @@ jobs:
         run: |
           pkgload::load_all(".")
           options(mlumr.stan_engine = "cmdstanr")
-          res <- testthat::test_dir("tests/testthat", package = "mlumr",
-                                    reporter = "summary", stop_on_failure = FALSE)
+          cores <- parallel::detectCores()
+          run <- function(x, f) {
+            out <- parallel::mclapply(x, f, mc.cores = cores,
+                                      mc.preschedule = FALSE)
+            # A process that stopped gives an error object, one that was
+            # killed gives NULL.
+            lost <- !vapply(out, is.list, logical(1))
+            if (any(lost)) {
+              print(out[lost])
+              stop("No result from: ", paste(x[lost], collapse = ", "))
+            }
+            out
+          }
+          # The programs are built first: two test files must not write one
+          # executable at the same time.
+          programs <- list.files("inst/stan", "[.]stan$", full.names = TRUE)
+          invisible(run(programs, function(file) {
+            dir <- mlumr:::.cmdstanr_compile_dir(
+              sub("[.]stan$", "", basename(file)), file
+            )
+            list(cmdstanr::cmdstan_model(file, dir = dir)$exe_file())
+          }))
+          # One forked process per test file, as many at a time as there are
+          # cores. The sampling files take longest, so they start first.
+          files <- list.files("tests/testthat", "^test.*[.]R$")
+          size <- file.size(file.path("tests/testthat", files))
+          files <- files[order(!grepl("-stan[.]R$", files), -size)]
+          parts <- run(files, function(file) {
+            name <- sub("[.]R$", "", sub("^test-", "", file))
+            log <- utils::capture.output(
+              res <- testthat::test_dir(
+                "tests/testthat", package = "mlumr", reporter = "summary",
+                filter = paste0("^", gsub(".", "[.]", name, fixed = TRUE), "$"),
+                stop_on_failure = FALSE
+              )
+            )
+            time <- sum(as.data.frame(res)$real)
+            cat(sprintf("\n%s: %.0f seconds\n", file, time),
+                paste0(log, "\n"), sep = "")
+            list(unclass(res))
+          })
+          res <- structure(unlist(lapply(parts, `[[`, 1L), recursive = FALSE),
+                           class = "testthat_results")
           df <- as.data.frame(res)
+          # Every file must report; one that matches no filter would be lost.
+          silent <- setdiff(files, df$file)
+          if (length(silent)) {
+            stop("No test ran in: ", paste(silent, collapse = ", "))
+          }
           cat("pass", sum(df$passed), "fail", sum(df$failed),
               "skip", sum(df$skipped), "\n")
           # A test that aborts is recorded in `error`, not `failed`.
