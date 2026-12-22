@@ -201,6 +201,47 @@ test_that("a correlation given to the check reaches the cells", {
   expect_identical(ck$verdict$cell_resolution, "review")
 })
 
+test_that("an arm with a given correlation is judged once beside a pooled one", {
+  # The correlation of S3 is estimated, so its cells are judged at the three
+  # nodes; that of S4 is given, so its stored points are.
+  joint <- function(study) {
+    set_agd(data.frame(
+      trt = "C", study = study,
+      sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+      n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+      x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+      x2_mean = c(0.4, NA, NA, NA, NA)
+    ), "trt", outcome_n = "n", outcome_r = "r",
+    cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+    study = "study", subgroup = "sub", subgroup_method = "joint")
+  }
+  given <- matrix(c(1, 0.3, 0.3, 1), 2,
+                  dimnames = rep(list(c("x1", "x2")), 2))
+  dat <- suppressWarnings(add_integration(
+    combine_data(ipd = list(.net_ipd("A", "S1", 30),
+                            .net_ipd("B", "S2", 20, shift = 0.3)),
+                 agd = list(joint("S3"), joint("S4"))),
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean),
+    n_int = 64L, cor = list(S4 = given),
+    cor_margins = list(x2 = distr(qbern, prob = 0.4)), verbose = FALSE
+  ))
+  check <- function(d) suppressWarnings(check_integration(d, verbose = FALSE))
+  ck <- check(dat)
+  node <- split(ck$cells$node, ck$cells$study)
+  expect_identical(sort(unique(node$S3)), 1:3)
+  expect_true(all(is.na(node$S4)))
+  expect_length(node$S4, length(node$S3) / 3)
+  expect_identical(ck$verdict$cell_moments, "close")
+  # A stored point of S4 that is not a number is not drawn anew.
+  at <- which(vapply(dat$joint_cells, `[[`, "", "study") == "S4")
+  dat$joint_cells[[at]]$X[1L, 1L, "x1"] <- NaN
+  bad <- check(dat)
+  expect_identical(bad$verdict$cell_moments, "not finite")
+  expect_identical(bad$rows$status[bad$rows$study == "S4"], "not finite")
+  expect_false(any(is.nan(bad$cells$grid_error[bad$cells$study == "S3"])))
+})
+
 test_that("a joint arm of data with several studies is judged by its study", {
   src <- readLines(test_path("test-subgroup-joint-readers.R"))
   i <- grep("^.jr_network_raw <- function", src)

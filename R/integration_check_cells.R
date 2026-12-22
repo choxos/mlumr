@@ -386,6 +386,7 @@
 #'   Where `doubled` was drawn from another latent matrix, the correlation
 #'   check_integration() was given, its cells are the law judged against.
 #' @param node The node of a pooled latent correlation, `NA` otherwise.
+#' @param arms Names of the joint arms to judge, among `data$joint_cells`.
 #' @return A data frame, one line per arm, cell and covariate: `agd_row`
 #'   (the arm's record row), `study`, `treatment`, `node`, `cell`
 #'   (`"11"`, `"10"`, `"01"`, `"00"`, first table's level first), `rho`,
@@ -395,9 +396,10 @@
 #'   `reported_share`, `share_z` (`.share_z()`) and `share_error`, its
 #'   absolute value over 3. An error that is not a number is kept as `NaN`.
 #' @noRd
-.joint_cell_table <- function(data, doubled, node = NA_integer_) {
+.joint_cell_table <- function(data, doubled, node = NA_integer_,
+                              arms = names(data$joint_cells)) {
   agd <- data$agd$data
-  cells <- data$joint_cells
+  cells <- data$joint_cells[arms]
   if (!length(cells)) return(NULL)
   covs <- data$covariates
   n_int <- data$n_int
@@ -524,8 +526,8 @@
 #' A joint arm whose latent correlation was estimated from patient-level data
 #' with a standard error is fitted at the three nodes of its distribution
 #' (`.joint_pooling_nodes()`); its cells are judged at each node, on the data
-#' of that node (`.joint_node_data()`), the `node` column naming it. Any
-#' other arm is judged once, `node` `NA`.
+#' of that node (`.joint_node_data()`), the `node` column naming it. An arm
+#' of any other study is judged once, on its stored points, `node` `NA`.
 #' @param doubled With a correlation given to check_integration(), the data
 #'   rebuilt at it and at twice `n_int`; `NULL` rebuilds `data` as stored.
 #' @return A list: `cells` (`.joint_cell_table()`, rounded) and `verdict`
@@ -539,6 +541,9 @@
   at_node <- function(d, k) {
     if (is.null(k)) d else quiet(.joint_node_data(d, nodes, k))
   }
+  pooled <- vapply(data$joint_cells, function(cl) {
+    cl$study %in% attr(nodes, "studies")
+  }, NA)
   one <- function(k = NULL) {
     d <- at_node(data, k)
     d2 <- if (is.null(doubled)) {
@@ -546,10 +551,11 @@
     } else {
       at_node(doubled, k)
     }
-    .joint_cell_table(d, d2, if (is.null(k)) NA_integer_ else nodes$node[[k]])
+    .joint_cell_table(d, d2, if (is.null(k)) NA_integer_ else nodes$node[[k]],
+                      names(which(pooled == !is.null(k))))
   }
-  cells <- if (is.null(nodes)) one() else
-    do.call(rbind, lapply(seq_len(nrow(nodes)), one))
+  cells <- rbind(do.call(rbind, lapply(seq_len(NROW(nodes)), one)),
+                 if (!all(pooled)) one())
   verdict <- list(
     cell_moments = .error_verdict(cells$grid_error, "close"),
     cell_resolution = .error_verdict(cells$resolution_error, "stable"),
