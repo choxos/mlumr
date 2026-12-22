@@ -506,3 +506,59 @@ test_that("the comparisons do not depend on the session's contrast option", {
   # Two parameterizations of one Cox model agree to its convergence.
   expect_equal(other, default, tolerance = 1e-8)
 })
+
+test_that("a hazard ratio and an RMST of the same patients covary", {
+  # Two arms with one event time, 1, and the rest censored at 2. The RMST to
+  # 2 is `2 - d / n`, and where the arms have equal shares of dead both the
+  # log hazard ratio and the RMST difference are, to first order, multiples
+  # of the difference of the shares: their correlation is -1.
+  arm <- function(trt, study, n, d) {
+    data.frame(trt = trt, study = study, time = rep(1:2, c(d, n - d)),
+               status = rep(1:0, c(d, n - d)), x_mean = 0, x_sd = 1)
+  }
+  curves <- function(...) {
+    combine_data(list(), lapply(list(...), function(d) {
+      set_agd_surv(d, "trt", time = "time", status = "status",
+                   study = "study", cov_means = "x_mean", cov_sds = "x_sd",
+                   cov_types = "continuous")
+    }))
+  }
+  n <- 400
+  fit <- naive(curves(arm("A", "S1", n, 160), arm("B", "S2", n, 160)),
+               rmst_horizon = 2)
+  V <- attr(fit, "vcov")
+  expect_equal(unname(cov2cor(V)[1, 2]), -1, tolerance = 1e-6)
+
+  # Three arms, against a bootstrap of the patients of each arm.
+  dat <- .sim_survival_several("three")
+  res <- naive(dat)
+  V <- attr(res, "vcov")
+  expect_gt(min(eigen(V, symmetric = TRUE)$values), -1e-10 * max(V))
+  h <- attr(res, "rmst_horizon")
+  stack <- .surv_stack(dat)
+  withr::local_seed(2026)
+  draws <- replicate(400, {
+    s <- do.call(rbind, lapply(split(stack, stack$arm), function(d) {
+      d[sample.int(nrow(d), replace = TRUE), ]
+    }))
+    b <- c(0, stats::coef(survival::coxph(
+      survival::Surv(.time, event) ~ arm, data = s
+    )))
+    r <- summary(survival::survfit(survival::Surv(.time, event) ~ arm,
+                                   data = s), rmean = h)$table[, "rmean"]
+    c(b[1] - b[2], b[1] - b[3], b[2] - b[3],
+      r[1] - r[2], r[1] - r[3], r[2] - r[3])
+  })
+  expect_equal(unname(cov2cor(V)[1:3, 4:6]),
+               unname(cor(t(draws))[1:3, 4:6]), tolerance = 0.1)
+
+  # Without a patient-level influence the covariance is not known.
+  dat$agd$pseudo_ipd$.start_time <- dat$agd$pseudo_ipd$.time / 2
+  dat$agd$pseudo_ipd$.status[1:3] <- 3L
+  res <- naive(dat)
+  V <- attr(res, "vcov")
+  hr <- res$effect == "HR"
+  expect_true(all(is.na(V[hr, !hr])))
+  expect_true(all(is.finite(V[hr, hr])) && all(is.finite(V[!hr, !hr])))
+  expect_true(all(is.finite(res$se)))
+})

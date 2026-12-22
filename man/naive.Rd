@@ -164,7 +164,12 @@ factor when each treatment has one arm), as \code{\link[=mlumr]{mlumr()}} has wi
 \code{aux_by = "none"}: the Cox model, or where a time is left- or
 interval-censored the piecewise-constant baseline of the two-treatment
 comparison, which \code{method} and \code{knots} attributes name. The arms'
-coefficients covary, and \code{vcov} carries their covariance. A partial
+coefficients covary, and \code{vcov} carries their covariance. It also holds
+the covariance of the hazard ratios with the RMST rows, which read the
+same patients: from the change of the Cox coefficients and of the
+Kaplan-Meier RMST per unit weight of each patient, scaled to the
+reported standard errors. Under the piecewise-constant baseline that
+covariance is not estimated and those entries are \code{NA}. A partial
 likelihood monotone in a coefficient, or a fit that did not converge, is
 refused, as with two treatments. The RMST of each arm is that of its own
 nonparametric estimate, Kaplan-Meier with delayed entry where the arm
