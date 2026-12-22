@@ -1377,3 +1377,34 @@ test_that("two populations under one study label have tiles of their own", {
   expect_identical(nrow(unique(tiles[c("x", "y")])), 4L)
   expect_identical(levels(plot(res)$data$study1), c("S (IPD)", "S (AgD)"))
 })
+
+test_that("a rare declared prevalence keeps its moments", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  # Below the probability at which a support without a known law is cut.
+  p <- 1e-13
+  expect_equal(mom(distr(qbern, prob = p)), c(p, sqrt(p)), tolerance = 1e-12)
+  expect_equal(mom(distr(stats::qpois, lambda = p)), c(p, sqrt(p)),
+               tolerance = 1e-12)
+  expect_equal(mom(distr(stats::qbinom, size = 3, prob = p)),
+               c(3 * p, sqrt(3 * p)), tolerance = 1e-12)
+  # Each law's own moments, the parameters read from the row and by position.
+  row <- list(a = 0.3, s = 4)
+  expect_equal(mom(distr(stats::qbinom, s, a), row), c(1.2, sqrt(0.84)))
+  expect_equal(mom(distr(stats::qgeom, a, lower.tail = FALSE), row),
+               c(0.7 / 0.3, sqrt(0.7) / 0.3))
+  expect_equal(mom(distr(stats::qnbinom, size = s, prob = a), row),
+               c(4 * 0.7 / 0.3, sqrt(4 * 0.7) / 0.3))
+  expect_equal(mom(distr(stats::qnbinom, size = s, mu = a), row),
+               c(0.3, sqrt(0.3 + 0.09 / 4)))
+  dat <- add_integration(
+    combine_data(.pop_ipd("A", rep(0:1, c(30, 10))),
+                 set_agd(data.frame(trt = "B", n = 50, r = 20, x_mean = p),
+                         "trt", outcome_n = "n", outcome_r = "r",
+                         cov_means = "x_mean", cov_types = "binary")),
+    n_int = 32, verbose = FALSE, x = distr(qbern, prob = x_mean)
+  )
+  smd <- compare_populations(dat, method = "smd")
+  sd_a <- stats::sd(rep(0:1, c(30, 10)))
+  expect_equal(smd$smd, (0.25 - p) / sqrt((39 * sd_a^2 + 49 * p) / 88),
+               tolerance = 1e-10)
+})

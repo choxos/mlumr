@@ -218,7 +218,9 @@
 #' declared group whose indicators are compared, the share of each level (the
 #' reference under the group's `reference_label`), from the patients of a
 #' patient-level study and from the points at their masses of an aggregate
-#' one, which equal the declared probabilities. With a nominal group, the
+#' one. The shares of a drawn row are those its points realize: under the
+#' ranked construction each cumulative share is within `1 / (2 n_int)` of
+#' the declared probability. With a nominal group, the
 #' attribute `nominal_independence` holds the table of
 #' [nominal_independence()] stored by [add_integration()], and the print
 #' method shows the pairs with a clear association.
@@ -587,8 +589,9 @@ compare_populations <- function(data,
 
 #' Mean and SD of one declared distribution in one aggregate row
 #'
-#' A continuous margin by `.continuous_moments()`. An integer-valued one
-#' (binary or count) from `P(X > k)` at every level `k` of its support, each
+#' In closed form for the discrete laws that have one
+#' (`.closed_moments()`). A continuous margin by `.continuous_moments()`.
+#' Another integer-valued one (binary or count) from `P(X > k)` at every level `k` of its support, each
 #' found by bisection on the quantile function: the mean is the lower end
 #' plus their sum, so a Bernoulli margin has its prevalence `p` and variance
 #' `p (1 - p)` exactly. A margin declared with `lower.tail = FALSE` is read
@@ -600,7 +603,10 @@ compare_populations <- function(data,
 .distr_moments <- function(d, row, covariate, study) {
   q <- function(u) eval_distr(d, u, row)
   out <- tryCatch({
-    if (get_distribution_type(d, data = row) == "continuous") {
+    closed <- .closed_moments(d, row)
+    if (!is.null(closed)) {
+      closed
+    } else if (get_distribution_type(d, data = row) == "continuous") {
       .continuous_moments(d, row, q)
     } else {
       lv <- .distr_level_tail(d, row)
@@ -630,6 +636,40 @@ compare_populations <- function(data,
     stop(sprintf(msg, covariate, study), call. = FALSE)
   }
   c(out[[1L]], sqrt(out[[2L]]))
+}
+
+#' Mean and variance of a discrete margin with a closed form
+#'
+#' Read off the parameters, so that a support cut at a quantile never
+#' decides them: a prevalence of 1e-13 is a variable, not a constant.
+#' @return `c(mean, variance)`, or `NULL` for another quantile function or
+#'   for parameters that are not single valid numbers.
+#' @noRd
+.closed_moments <- function(d, row) {
+  is_fun <- function(f) identical(d$qfun, f)
+  if (!any(vapply(list(qbern, .qcategorical_level, stats::qbinom,
+                       stats::qpois, stats::qgeom, stats::qnbinom),
+                  is_fun, logical(1)))) {
+    return(NULL)
+  }
+  a <- lapply(d$args, eval_distr_arg, data = row, enclos = d$envir)
+  out <- if (is_fun(qbern)) {
+    c(a$prob, a$prob * (1 - a$prob))
+  } else if (is_fun(.qcategorical_level)) {
+    p <- .categorical_masses(a$prob, a$reference %||%
+                               "first")[[a$level + 1L]]
+    c(p, p * (1 - p))
+  } else if (is_fun(stats::qbinom)) {
+    a$size * a$prob * c(1, 1 - a$prob)
+  } else if (is_fun(stats::qpois)) {
+    c(a$lambda, a$lambda)
+  } else if (is_fun(stats::qgeom)) {
+    (1 - a$prob) / a$prob * c(1, 1 / a$prob)
+  } else {
+    mu <- a$mu %||% (a$size * (1 - a$prob) / a$prob)
+    c(mu, mu + mu^2 / a$size)
+  }
+  if (length(out) == 2L && all(is.finite(out)) && all(out >= 0)) out
 }
 
 #' The levels of an integer-valued declared margin
