@@ -165,7 +165,8 @@
 #' keeps its weight, so the covariances are taken within the parts and
 #' averaged at those weights; the SD is that of all the draws of the mixture.
 #' The Monte Carlo error is that of the mean of the centered products at the
-#' vertex found (`.resolution_mc_error()`), within each part.
+#' vertex found (`.resolution_mc_error()`) within each part, added at the
+#' weights.
 #' @param parts A list, one per part: `score` (draws by level), `est` (the
 #'   same draws by estimand), `chain_id` and `weight`.
 #' @param sd The posterior SD of each estimand.
@@ -187,7 +188,9 @@
       x <- p$g[, e] * rowSums(p$s[, up, drop = FALSE])
       .resolution_mc_error(x - mean(x), p$chain_id)
     }, numeric(1))
-    size[[e]] * sqrt(sum((weight * se)^2))
+    # The parts are sampled at one seed, so their errors can move together:
+    # the sum bounds the error whatever their correlation.
+    size[[e]] * sum(weight * se)
   }, numeric(1))
   data.frame(movement = size * rowSums(pmax(c_all, 0)), mcse = mcse)
 }

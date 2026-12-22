@@ -740,3 +740,16 @@ test_that("power-scaling refuses the pooled draws and takes a node's fit", {
   expect_error(priorsense::create_priorsense_data(fit),
                "Power-scaling is refused for a fit pooled over the three nodes")
 })
+
+test_that("the error of a movement over equal parts is that of one part", {
+  withr::local_seed(2026)
+  part <- function(weight) {
+    list(score = cbind(x, -x), est = cbind(x + e), chain_id = rep(1:4, 100),
+         weight = weight)
+  }
+  x <- stats::rnorm(400)
+  e <- stats::rnorm(400)
+  one <- .joint_association_movement(list(part(1)), 1)
+  three <- .joint_association_movement(lapply(c(1, 4, 1) / 6, part), 1)
+  expect_equal(three, one, tolerance = 1e-12)
+})
