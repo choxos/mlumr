@@ -598,7 +598,10 @@
 #' Each boundary between two rows of a table gives the patients (and the
 #' events, and for binary rows the non-events) below a cut, at `c` itself
 #' when the lower row closes there and just below `c` otherwise. Across the
-#' tables of one covariate these counts cannot fall as the cut rises.
+#' tables of one covariate these counts cannot fall as the cut rises. Every
+#' two boundaries are compared: between neighbors alone, differences within
+#' `tol` could add up, and the order of the tables would decide which cuts at
+#' one value are neighbors.
 #' @noRd
 .check_subgroup_nesting <- function(v, in_table, tab, iv, tol, family,
                                     label) {
@@ -626,9 +629,10 @@
     }))
     if (is.null(pts)) next
     pts <- pts[order(pts$cut, pts$closed), , drop = FALSE]
-    for (i in seq_len(nrow(pts) - 1L)) {
-      a <- pts[i, ]
-      b <- pts[i + 1L, ]
+    pairs <- which(upper.tri(diag(nrow(pts))), arr.ind = TRUE)
+    for (k in seq_len(nrow(pairs))) {
+      a <- pts[pairs[k, 1L], ]
+      b <- pts[pairs[k, 2L], ]
       tie <- a$cut == b$cut && a$closed == b$closed
       for (f in names(counts)) {
         d <- b[[f]] - a[[f]]
