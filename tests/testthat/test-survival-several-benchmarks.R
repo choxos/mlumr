@@ -330,6 +330,7 @@ test_that("left- and interval-censored arms take the piecewise baseline", {
   both <- net
   both$agd$pseudo_ipd$.delay_time[4] <- 0.01
   res <- suppressWarnings(naive(both))
+  expect_setequal(res$effect, c("HR", "RMSTD", "RMSTR"))
   expect_true(all(is.na(res$estimate[res$effect != "HR"])))
   expect_true(all(is.finite(res$estimate[res$effect == "HR"])))
 })
