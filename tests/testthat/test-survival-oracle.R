@@ -147,6 +147,47 @@ test_that("nuisance slopes that alias each other use one report between them", {
   expect_true(is.na(v$identified))
 })
 
+test_that("a slope must be separated at zero slopes beside the shape", {
+  # Patients of B all with their event at one time, x3 = 2 x2 in them, and
+  # an arm of B with one report. At zero slopes the patients do not separate
+  # the shape from the intercept, so the arm's report cannot settle both the
+  # shape and what tells x2 from x3; at other values it can.
+  dat <- .ssi_data(
+    data.frame(trt = c("A", "B"), study = c("S1", "S2"), x1_mean = 0,
+               x1_sd = 1, x2_mean = 0, x2_sd = 1),
+    data.frame(trt = c("B", "C"), study = c("S3", "S4"), x1_mean = c(1, 0),
+               x1_sd = 1, x2_mean = c(0.5, 0), x2_sd = 1)
+  )
+  dat <- .so_third(dat, function(x) 2 * x[, 2L], "patients")
+  dat <- .so_reports(dat, c("full", "events", "events", "full"))
+  for (dist in c("weibull", "lognormal")) {
+    b <- .so_both(dat, dist)$table
+    b <- b[b$label %in% "B", ]
+    expect_identical(b$oracle, c("TRUE", "shape", "shape"), label = dist)
+    expect_identical(b$identified, c(TRUE, NA, NA), label = dist)
+  }
+  # The shape column against differences of the Weibull log likelihood.
+  d <- data.frame(.time = c(2, 2, 2, 2, 4, 2),
+                  .start_time = c(0, 0, 0, 1, 0, 0),
+                  .delay_time = c(0, 0, 0.5, 0, 0, 0.5),
+                  .status = c(0, 1, 1, 3, 2, 2))
+  loglik <- function(mu, ls) {
+    haz <- function(u) exp(mu) * u^exp(ls)
+    from <- ifelse(d$.status == 3, d$.start_time, d$.delay_time)
+    haz(d$.delay_time) + ifelse(
+      d$.status == 0, -haz(d$.time),
+      ifelse(d$.status == 1,
+             mu + ls + (exp(ls) - 1) * log(d$.time) - haz(d$.time),
+             log(exp(-haz(from)) - exp(-haz(d$.time))))
+    )
+  }
+  mu <- log(1 / 8)
+  h <- 1e-5
+  expect_equal(.zero_slope_shape(d),
+               (loglik(mu, h) - loglik(mu, -h)) /
+                 (loglik(mu + h, 0) - loglik(mu - h, 0)), tolerance = 1e-8)
+})
+
 test_that("patients all censored at one time leave the slopes a free scale", {
   dat <- .so_reports(.so_arms(), c("censored", "full", "full", "full"))
   a <- .so_x1_of(.so_both(dat, "lognormal"), "A")

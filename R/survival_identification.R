@@ -767,6 +767,13 @@
 #' other intercepts can settle the shape, such an intercept is set aside:
 #' the rows of the others must separate the slope.
 #'
+#' The count bounds the rank at every value. At zero slopes the rank can be
+#' lower: reports of one time, status and entry then all move the shape and
+#' the intercept in one ratio, so patients who report one time cannot spare
+#' the report an arm of the same intercept needs. The location rule has no
+#' shape, so the slope must also be separated with the shape of its reports
+#' at zero slopes beside the locations (`.zero_slope_shape()`).
+#'
 #' A shape group counts as one unknown, a lower bound for the distributions
 #' with more (the generalized gamma and the flexible baselines). The counts
 #' are of stored values, with no tolerance and no draw.
@@ -798,12 +805,14 @@
                                            ncol = length(covs))))
   }
   columns <- c(".time", ".start_time", ".delay_time", ".status")
-  obs <- unique(data.frame(
+  obs <- data.frame(
+    row = c(seq_along(layout$mu_ipd), length(layout$mu_ipd) + arm),
     mu = c(layout$mu_ipd, layout$mu_agd[arm]),
     law = c(if (length(ipd)) text(ipd[covs]), law[arm]),
     flat = c(rep(TRUE, length(layout$mu_ipd)), flat[arm]),
     rbind(ipd[columns], pseudo[columns])
-  ))
+  )
+  obs <- obs[!duplicated(obs[-1L]), ]
   again <- duplicated(obs[c("mu", "law")])
   n <- tabulate(obs$mu[!(obs$flat & again)], layout$n_mu)
   # The points of each intercept, spread into the slope parameters. Before
@@ -852,6 +861,13 @@
   }
   if (identical(baseline, "none")) return(!claims(enters, n, p))
   of_mu <- .survival_shape_groups(data, layout, aux_by)$of_mu
+  shape <- .zero_slope_shape(obs) * outer(of_mu[obs$mu], unique(of_mu), "==")
+  zero <- .within_group_design(cbind(design$z[obs$row, , drop = FALSE],
+                                     shape), obs$mu)
+  if (!.identified_on(zero$x, p, zero$tol) ||
+        !.column_separated(zero$x, p)) {
+    return(TRUE)
+  }
   known <- of_mu[obs$mu[obs$flat & again]]
   free <- setdiff(of_mu, known)
   enters <- cbind(enters, outer(of_mu, free, "=="))
@@ -877,6 +893,35 @@
     n[loose] <- 0L
   }
   !claims(enters, n, p)
+}
+
+#' The shape a report informs at zero slopes, per unit of its intercept
+#'
+#' The derivative of a report's log likelihood in the log shape over that in
+#' the intercept, for a Weibull baseline with shape 1 whose cumulative
+#' hazard at the last time is 1/2. At zero slopes the information of the
+#' reports has the rank of their covariate means beside this column, within
+#' the intercepts. Separation at one baseline is separation at almost
+#' every one, since the derivatives are analytic in the baseline.
+#' @param obs Reports, with `.time`, `.start_time`, `.delay_time`, `.status`.
+#' @noRd
+.zero_slope_shape <- function(obs) {
+  t <- obs[[".time"]]
+  entry <- obs[[".delay_time"]]
+  status <- obs[[".status"]]
+  rate <- 1 / (2 * max(t))
+  # The cumulative hazard and its derivative in the log shape.
+  haz <- function(u) rate * u
+  dhaz <- function(u) ifelse(u > 0, rate * u * log(pmax(u, 1e-300)), 0)
+  # An event in (from, t]: `from` is the entry of a left-censored time.
+  from <- ifelse(status == 3, obs[[".start_time"]], entry)
+  w <- 1 / expm1(haz(t) - haz(from))
+  part <- function(h, event) {
+    ifelse(status == 0, h(entry) - h(t),
+           ifelse(status == 1, event + h(entry) - h(t),
+                  h(entry) - h(from) + (h(t) - h(from)) * w))
+  }
+  part(dhaz, 1 + log(t)) / part(haz, 1)
 }
 
 #' The reason of a slope the reported times cannot settle

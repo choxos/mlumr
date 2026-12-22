@@ -442,8 +442,10 @@ profile or arm at one time, status and entry) against the intercepts,
 shapes and slopes they inform, and a slope the count leaves out is not
 established. Slopes that alias each other at every patient and integration
 point of an intercept count there as many times as they move its linear
-predictors in separate directions. It also sets aside a shape group that
-reports nothing but survival to one time: under an accelerated failure time
+predictors in separate directions. At zero slopes the slope must also be
+separated beside the shape its reports inform. It also sets aside an
+intercept that reports nothing but survival to one time, unless the other
+intercepts can settle its shape: under an accelerated failure time
 distribution the scale of the baseline and the slopes can then grow
 together at an unchanged likelihood, however many patients there are. A
 shape group counts as one unknown, fewer than a generalized gamma or a
