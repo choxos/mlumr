@@ -41,7 +41,7 @@ navbar:
       - text: Preparing data and integration points
         href: articles/data-preparation.html
       - text: Outcome types
-      - text: Binary outcomes
+      - text: Binary and ordered outcomes
         href: articles/binary-outcomes.html
       - text: Continuous outcomes
         href: articles/continuous-outcomes.html

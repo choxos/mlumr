@@ -1,5 +1,5 @@
 ---
-title: "Binary outcomes: an unanchored PASI 75 comparison"
+title: "Binary and ordered outcomes: plaque psoriasis"
 output: rmarkdown::html_vignette
 bibliography: ../inst/REFERENCES.bib
 link-citations: yes
@@ -37,223 +37,367 @@ options(mc.cores = parallel::detectCores())
 ```
 
 This vignette is a complete worked example of an **unanchored** indirect
-comparison for a **binary** endpoint, using plaque-psoriasis trial data bundled
-with mlumr (`psoriasis_ipd` / `psoriasis_agd`, copied from the GPL-3 `multinma`
-package [@multinma]). It is the unanchored, two-study analogue of multinma's
-`plaque_psoriasis` ML-NMR example
-[@Phillippo2020]. For the shared data-preparation machinery see
-`vignette("data-preparation")`; for sampler/prior/diagnostic detail see
-`vignette("fitting-and-diagnostics")`; for how to choose between methods see
-`vignette("choosing-a-method")`.
+comparison for a **binary** and for an **ordered categorical** endpoint, using
+plaque-psoriasis trial data bundled with mlumr (`psoriasis_studies_ipd` /
+`psoriasis_studies_agd`, from the GPL-3 `multinma` package [@multinma]). It is
+the unanchored counterpart of multinma's plaque-psoriasis example, which
+recreates the ML-NMR analyses of @Phillippo2020 and @Phillippo2022, and has two
+parts, as that example does:
 
-> **About these data.** `psoriasis_ipd` / `psoriasis_agd` are copied *verbatim*
-> from `multinma`; they were not re-simulated for mlumr. multinma's patient
-> records are themselves **simulated** to resemble the published UNCOVER-2
-> [@Griffiths2015] and FIXTURE [@Langley2014] trials. mlumr bundles **one arm
-> from each trial**: ixekizumab Q4W from UNCOVER-2 and secukinumab 300 mg from
-> FIXTURE. Both trials also randomized patients to **placebo and etanercept**,
-> and those arms are **deliberately omitted** here. Keeping them would connect
-> the two trials through a common comparator and make an *anchored* comparison
-> possible, which is not the problem this vignette is about. The unanchored
-> framing is a construction for illustration.
+1. the **initial analysis** takes PASI 75 as a binary outcome;
+2. the **extended analysis** takes PASI 75, PASI 90 and PASI 100 together as
+   one ordered outcome, and ends by setting it beside the binary one.
+
+For the shared data-preparation machinery see `vignette("data-preparation")`;
+for sampler/prior/diagnostic detail see `vignette("fitting-and-diagnostics")`;
+for how to choose between methods see `vignette("choosing-a-method")`.
+
+> **About these data.** The records are copied from `multinma`; they were not
+> re-simulated for mlumr. multinma's patient records are themselves
+> **simulated** to resemble the published trials. Every active arm of the nine
+> trials is kept, and the **placebo arms are deliberately omitted**. Keeping
+> them would connect the trials through a common comparator and make an
+> *anchored* comparison possible, which is not the problem this vignette is
+> about. The unanchored framing is a construction for illustration.
 >
-> **Hypothetical single-arm trials.** UNCOVER-2 and FIXTURE are randomized
-> trials. Dropping their common reference arms (placebo and etanercept) turns
-> them into hypothetical single-arm trials and leaves fully disconnected
-> evidence; we do this only to illustrate ML-UMR. In practice, randomized
-> trials should never be analyzed this way: ML-NMR (for example with
-> `multinma`) or another appropriate method should be used for them. ML-UMR
-> should only be used for fully unanchored, single-arm comparisons.
+> **Hypothetical single-arm trials.** All nine are randomized trials. Here
+> their control arms are dropped and each remaining arm is read as a
+> single-arm trial, only to illustrate ML-UMR. The arms of one trial keep its
+> study label, but each arm gets an intercept of its own, so the randomization
+> between them is not used: mlumr has no likelihood for relative effects. In
+> practice, connected randomized trials should never be analyzed this way:
+> ML-NMR (for example with `multinma`) or another appropriate method should be
+> used for them. ML-UMR should only be used for fully unanchored, single-arm
+> comparisons.
 
 ## The clinical question
 
-We want the relative efficacy of two interleukin inhibitors on **PASI 75**
-response (≥ 75% improvement in the Psoriasis Area and Severity Index) at week
-12, when:
+We want the relative efficacy of six active treatments at week 12 on the
+Psoriasis Area and Severity Index (PASI). **PASI 75** is an improvement of at
+least 75%; PASI 90 and PASI 100 are improvements of at least 90% and of 100%.
+The treatments are
+ixekizumab every two weeks (`IXE_Q2W`) or every four (`IXE_Q4W`), secukinumab
+150 mg (`SEC_150`) or 300 mg (`SEC_300`), ustekinumab (`UST`) and etanercept
+(`ETN`).
 
-* **Index (IPD).** We hold individual patient data for **ixekizumab Q4W**
-  (`IXE_Q4W`) from the UNCOVER-2 trial [@Griffiths2015].
-* **Comparator (AgD).** Only published aggregate data are available for
-  **secukinumab 300 mg** (`SEC_300`) from the FIXTURE trial [@Langley2014].
+* **Patient-level data (IPD).** Four studies, UNCOVER-1, UNCOVER-2 and
+  UNCOVER-3 (of which UNCOVER-2 and UNCOVER-3 are reported in
+  @Griffiths2015) and IXORA-S, cover both ixekizumab regimens, etanercept and
+  ustekinumab.
+* **Aggregate data (AgD).** Five studies, CLEAR, ERASURE, FEATURE, FIXTURE and
+  JUNCTURE (ERASURE and FIXTURE are reported in @Langley2014), publish an event
+  count and a baseline table for each arm. Both secukinumab doses are known
+  from aggregate data alone.
 
-The two trials share no common arm, so the comparison is **unanchored** and
+Without the control arms the comparison between studies is **unanchored** and
 relies on the shared-effect-modifier / conditional-constancy assumptions
-discussed in `vignette("introduction")`. ML-UMR adjusts for cross-trial
-differences in prognostic factors by standardizing the IPD model to the
-comparator population (and vice versa).
+discussed in `vignette("introduction")`. ML-UMR adjusts for differences between
+the study populations in prognostic factors by standardizing every arm's model
+to one named population.
+
+## What follows multinma's example, and what differs
+
+The modeling choices follow multinma's example where mlumr has a counterpart,
+so that the two can be read side by side: the probit link, the five covariates
+(duration of psoriasis, previous systemic treatment, body surface area, weight
+and psoriatic arthritis) on the same scales, their marginal distributions,
+slopes shared within classes of treatments, and external target populations.
+
+What differs follows from the evidence each method uses. ML-NMR models relative
+effects within the randomized trials, so its assumption concerns effect
+modifiers only. Without the placebo arms there is no anchored contrast. ML-UMR
+models the outcome of every arm, and a contrast between trials is valid only if
+the covariates capture every difference between their populations that matters
+for the outcome, prognostic factors included. Three parts of multinma's example
+have no counterpart here: random study-specific *relative* effects and the
+unrelated mean effects model, because mlumr has no relative effects to give them
+(its hierarchical intercepts let the *absolute* outcome of a treatment vary
+between studies; see `vignette("choosing-a-method")`), and slopes of their own
+for each secukinumab dose, for the reason given under *Covariate balance and
+identification*.
+
+# Initial analysis: PASI 75 as a binary outcome
+
+multinma's initial analysis uses four of the nine studies; here both parts use
+all nine.
 
 ## The ML-UMR model
 
-On the index IPD, ML-UMR fits an individual-level logistic regression for the
-probability of PASI 75 response,
-$$\operatorname{logit}\Pr(y_{ik}=1\mid x_i)=\mu_k+x_i^\top\beta_k,$$
-where $\mu_k$ is a treatment-specific intercept and $\beta_k$ the vector of
-prognostic-factor coefficients. The aggregate comparator does not contribute
-patient rows; instead its likelihood is the individual model **integrated over
-the comparator covariate distribution** $f_{\text{AgD}}(x)$ implied by the
-published moments,
-$$\bar p_k=\Pr(Y=1\mid \text{AgD population})=\int\operatorname{logit}^{-1}(\mu_k+x^\top\beta_k)\,f_{\text{AgD}}(x)\,dx,$$
+On the patient-level studies, ML-UMR fits an individual-level probit regression
+for the probability of PASI 75 response,
+$$\Phi^{-1}\{\Pr(y_{ia}=1\mid x_i)\}=\mu_a+x_i^\top\beta_{k(a)},$$
+where $\mu_a$ is the intercept of arm $a$, a treatment within a study, and
+$\beta_{k(a)}$ the vector of prognostic-factor coefficients of its treatment
+$k(a)$. An aggregate arm does not contribute patient rows; instead its
+likelihood is the individual model **integrated over the arm's covariate
+distribution** $f_a(x)$ implied by the published moments,
+$$\bar p_a=\int\Phi(\mu_a+x^\top\beta_{k(a)})\,f_a(x)\,dx,$$
 which mlumr approximates with quasi-Monte Carlo integration points (see *Setting
 up the ML-UMR data*). This is the same population-adjustment device as ML-NMR
-[@Phillippo2020], specialized to the unanchored two-study case.
+[@Phillippo2020], specialized to unanchored evidence.
 
 Two variants differ only in how the prognostic effects are shared across
 treatments:
 
-* **SPFA** (shared prognostic factors) assumes $\beta_{\text{index}}=\beta_{\text{comparator}}=\beta$, the conditional-constancy / shared-effect-modifier assumption.
-* **Relaxed** frees them, $\beta_{\text{index}}\neq\beta_{\text{comparator}}$, allowing effect modification at the cost of identifiability (the comparator coefficients are informed only by the single AgD likelihood term).
+* **SPFA** (shared prognostic factors) assumes one $\beta$ for every treatment,
+  the conditional-constancy / shared-effect-modifier assumption.
+* **Relaxed** gives treatments, or classes of treatments, coefficients of their
+  own, allowing effect modification at the cost of identifiability: a treatment
+  with aggregate data alone informs its coefficients only through a few rows.
 
 Population-standardized treatment effects are formed by averaging the
-$\operatorname{logit}^{-1}$ predictions over a target population and contrasting
-the treatments, yielding effects in **both** the index and comparator
-populations.
+$\Phi$ predictions over a target population and contrasting
+the treatments, yielding effects in **every** study population, or in a
+population given as data.
 
 SPFA is the unanchored analogue of the shared-effect-modifier assumption used in
 *anchored* comparisons, but it is a **stronger** assumption, so transportability
-is correspondingly harder to justify [@ChandlerIshak2025]. A useful consequence, reported
-from simulation [@ChandlerIshak2025]: in the scenarios that study examined, the
-**comparator-population** effect was recovered with little bias even when SPFA
-was violated, because the prognostic coefficients are anchored by the index IPD,
-whereas the **index-population** effect was biased when SPFA was wrongly imposed
-under strong effect modification. Read that as evidence from the data-generating
-mechanisms, effect sizes and sample sizes that were simulated, not as a
-guarantee that the comparator-population estimand tolerates any violation. (Restricted to the comparator population, the SPFA
+is correspondingly harder to justify [@ChandlerIshak2025]. A useful consequence,
+reported from simulation of two studies, one with patient data (the index) and
+one with aggregate data (the comparator) [@ChandlerIshak2025]: in the scenarios
+that study examined, the **comparator-population** effect was recovered with
+little bias even when SPFA was violated, because the prognostic coefficients are
+anchored by the index IPD, whereas the **index-population** effect was biased
+when SPFA was wrongly imposed under strong effect modification. Read that as
+evidence from the data-generating mechanisms, effect sizes and sample sizes that
+were simulated, not as a guarantee that the comparator-population estimand
+tolerates any violation. (Restricted to the comparator population, the SPFA
 estimand has the same standardization target as unanchored STC. The estimators
 still differ: ML-UMR fits a joint likelihood in which the aggregate outcome
 informs the comparator intercept, whereas STC regresses on the IPD alone.)
 
+## The data
+
 ```{r data}
-# IPD + AgD bundled with mlumr (copied from multinma's plaque_psoriasis, GPL-3).
-data("psoriasis_ipd")
-data("psoriasis_agd")
+# Bundled with mlumr (from multinma's plaque_psoriasis, GPL-3).
+data("psoriasis_studies_ipd")
+data("psoriasis_studies_agd")
 
-covs <- c("age", "bsa", "weight", "prevsys")   # adjustment set for this example
+covs <- c("durnpso", "prevsys", "bsa", "weight", "psa")   # adjustment set
 
-# --- Index IPD: UNCOVER-2, ixekizumab Q4W -----------------------------------
-ipd <- psoriasis_ipd
-ipd$bsa     <- ipd$bsa / 100      # body-surface area: % -> proportion
-ipd <- ipd[ipd$study == "UNCOVER-2" & ipd$treatment == "IXE_Q4W", ]
-ipd <- ipd[stats::complete.cases(ipd[, c("pasi75", covs)]), ]
+# multinma's scales: body surface area as a proportion, weight per 10 kg and
+# duration of psoriasis per 10 years.
 
-# --- Comparator AgD: FIXTURE, secukinumab 300 mg ----------------------------
-agd <- psoriasis_agd
-agd$bsa_mean    <- agd$bsa_mean / 100
-agd$bsa_sd      <- agd$bsa_sd / 100
-agd <- agd[agd$study == "FIXTURE" & agd$treatment == "SEC_300", ]
+# --- Patients: UNCOVER-1, UNCOVER-2, UNCOVER-3 and IXORA-S -------------------
+ipd <- psoriasis_studies_ipd
+ipd$bsa <- ipd$bsa / 100
+ipd$weight <- ipd$weight / 10
+ipd$durnpso <- ipd$durnpso / 10
+ipd <- ipd[stats::complete.cases(ipd[, covs]), ]   # 4 patients have no weight
+
+# --- Aggregates: CLEAR, ERASURE, FEATURE, FIXTURE and JUNCTURE ---------------
+agd <- psoriasis_studies_agd
+for (v in c("bsa_mean", "bsa_sd")) agd[[v]] <- agd[[v]] / 100
+for (v in c("weight_mean", "weight_sd", "durnpso_mean", "durnpso_sd")) {
+  agd[[v]] <- agd[[v]] / 10
+}
 ```
 
-A glimpse of the individual patient data (one row per patient) and the single
-aggregate comparator row:
+A glimpse of the individual patient data (one row per patient) and the
+aggregate rows, one per arm:
 
 ```{r data-head}
 knitr::kable(head(ipd[, c("study", "treatment", "pasi75", covs)]),
-   caption = "Index IPD (UNCOVER-2, ixekizumab Q4W), first rows")
+   row.names = FALSE, caption = "Patient-level data, first rows")
+knitr::kable(table(ipd$study, ipd$treatment),
+   caption = "Patients by study and treatment")
 knitr::kable(agd[, c("study", "treatment", "pasi75_r", "pasi75_n",
-           "age_mean", "bsa_mean", "weight_mean", "prevsys_prop")],
-   caption = "Comparator AgD (FIXTURE, secukinumab 300 mg)")
-```
-
-## Covariate balance
-
-Population adjustment is motivated by the fact that the two trial populations
-differ on prognostic factors. Comparing the index sample means against the
-published comparator means shows the imbalance we must adjust for:
-
-```{r balance}
-balance <- data.frame(
-  Covariate  = c("Age (years)", "Body-surface area (prop.)",
-                 "Weight (kg)", "Previous systemic (prop.)"),
-  Index_IXE  = c(mean(ipd$age), mean(ipd$bsa), mean(ipd$weight), mean(ipd$prevsys)),
-  Comparator_SEC = c(agd$age_mean, agd$bsa_mean, agd$weight_mean, agd$prevsys_prop)
-)
-knitr::kable(balance, caption = "Prognostic-factor balance: index vs comparator population")
+           "durnpso_mean", "prevsys_prop", "bsa_mean", "weight_mean", "psa_prop")],
+   digits = 3, caption = "Aggregate data, one row per arm")
 ```
 
 ## Setting up the ML-UMR data
 
-`set_ipd()` takes the patient-level data; `set_agd()` takes the comparator
-event count (`outcome_r`), sample size (`outcome_n`), and covariate summaries.
-Covariate column suffixes (`_mean`, `_sd`) are stripped to match the IPD names.
+`set_ipd()` takes the patient-level data of one study; `set_agd()` takes the
+event counts (`outcome_r`), sample sizes (`outcome_n`), and covariate summaries
+of the aggregate arms. Covariate column suffixes (`_mean`, `_sd`) are stripped
+to match the IPD names. `combine_data()` takes lists of sources, and says in a
+message how it reads the arms of a trial that has several.
 
-```{r setup-data}
-ipd_obj <- set_ipd(ipd, treatment = "treatment", outcome = "pasi75", covariates = covs)
+```{r setup-data, message = TRUE}
+ipd_sources <- lapply(split(ipd, ipd$study), set_ipd,
+                      treatment = "treatment", outcome = "pasi75",
+                      covariates = covs, study = "study")
 
-agd_obj <- set_agd(agd, treatment = "treatment",
-                   outcome_n = "pasi75_n", outcome_r = "pasi75_r",
-                   cov_means = c("age_mean", "bsa_mean", "weight_mean", "prevsys_prop"),
-                   cov_sds   = c("age_sd", "bsa_sd", "weight_sd", NA),
-                   cov_types = c("continuous", "continuous", "continuous", "binary"))
+cov_means <- c("durnpso_mean", "prevsys_prop", "bsa_mean", "weight_mean", "psa_prop")
+cov_sds   <- c("durnpso_sd", NA, "bsa_sd", "weight_sd", NA)
+cov_types <- c("continuous", "binary", "continuous", "continuous", "binary")
+set_rows <- function(rows) {
+  set_agd(rows, treatment = "treatment", study = "study",
+          outcome_n = "pasi75_n", outcome_r = "pasi75_r",
+          cov_means = cov_means, cov_sds = cov_sds, cov_types = cov_types)
+}
 
-dat <- combine_data(ipd_obj, agd_obj)
-dat
+net <- combine_data(ipd = unname(ipd_sources), agd = set_rows(agd))
 ```
 
-The comparator covariate distribution is represented by quasi-Monte Carlo
-integration points drawn from each covariate's marginal, correlated via a
+The covariate distribution of each aggregate arm is represented by quasi-Monte
+Carlo integration points drawn from each covariate's marginal, correlated via a
 Gaussian copula calibrated from the IPD. The marginals are the ones multinma's
-own plaque-psoriasis example uses: gammas for the right-skewed age and weight,
-a logit-normal for body-surface area (a proportion, so it must stay inside
-`(0, 1)`), and a Bernoulli for previous systemic therapy. We use a modest
-`n_int = 64` here so the vignette builds quickly; a real analysis would use
-several hundred or more (see `vignette("data-preparation")`).
+own plaque-psoriasis example uses: gammas for the right-skewed duration and
+weight, a logit-normal for body surface area (a proportion, so it must stay
+inside `(0, 1)`), and Bernoulli distributions for previous systemic treatment
+and psoriatic arthritis. The example takes 512 points, the number mlumr suggests
+for five covariates; the default for a binary outcome is 256. A function holds
+the declaration, since the same one serves every dataset below:
 
 ```{r integration}
-dat <- add_integration(
-  dat, n_int = 64,
-  # Marginals follow multinma's own plaque-psoriasis example: gamma for the
-  # right-skewed continuous covariates, logit-normal for body surface area
-  # (a proportion), Bernoulli for the binary one. mlumr's qgamma() and
-  # qlogitnorm() accept a mean and sd directly, so the published baseline
-  # table can be used as printed.
-  age     = distr(qgamma,     mean = age_mean,    sd = age_sd),
-  bsa     = distr(qlogitnorm, mean = bsa_mean,    sd = bsa_sd),
-  weight  = distr(qgamma,     mean = weight_mean, sd = weight_sd),
-  prevsys = distr(qbern,      prob = prevsys_mean)
-)
+add_points <- function(data) {
+  # mlumr's qgamma() and qlogitnorm() accept a mean and SD directly, so the
+  # published baseline table can be used as printed.
+  add_integration(
+    data, n_int = 512,
+    durnpso = distr(qgamma,     mean = durnpso_mean, sd = durnpso_sd),
+    prevsys = distr(qbern,      prob = prevsys_mean),
+    bsa     = distr(qlogitnorm, mean = bsa_mean,     sd = bsa_sd),
+    weight  = distr(qgamma,     mean = weight_mean,  sd = weight_sd),
+    psa     = distr(qbern,      prob = psa_mean))
+}
+net <- add_points(net)
+net
 ```
 
-`check_integration()` confirms the quasi-Monte Carlo points reproduce the
-requested covariate moments, run it whenever covariates are correlated or
-`n_int` is small:
+The printed tables are the layout every later function reads: treatments
+numbered in the order they first appear, patient-level sources first, and one
+arm per treatment within each study. Every contrast below compares an earlier
+treatment with a later one.
+
+`check_integration()` checks whether the quasi-Monte Carlo points reproduce
+the declared covariate distributions, whether those distributions match the
+reported summaries, and how far the points move at twice their number; run it
+whenever covariates are correlated or `n_int` is small. For data of several
+treatments or studies it judges every aggregate row, and needs no arguments,
+since the points carry their declarations:
 
 ```{r check-int}
-check_integration(
-  dat,
-  age     = distr(qgamma,     mean = age_mean,    sd = age_sd),
-  bsa     = distr(qlogitnorm, mean = bsa_mean,    sd = bsa_sd),
-  weight  = distr(qgamma,     mean = weight_mean, sd = weight_sd),
-  prevsys = distr(qbern,      prob = prevsys_mean)
-)
+int_check <- check_integration(net)
+knitr::kable(int_check$rows[, c("study", "treatment", "resolution",
+                                "target_moments", "target_correlation",
+                                "resolution_correlation", "worst", "status")],
+             digits = 2, caption = "Integration check, one row per aggregate arm")
+```
+
+The errors are in units of their budget, so a value at or below 1 is within
+it. The margins of every arm are. The four marked for review exceed only the
+budget for the change of the correlations when the points are doubled, the
+largest by about a third; the correlation of a binary with a continuous
+covariate settles slowly. What that costs an estimand is the question of `check_resolution()`, which
+`vignette("fitting-and-diagnostics")` runs on a fit of these data.
+
+## Covariate balance and identification
+
+Population adjustment is motivated by the fact that the study populations
+differ on prognostic factors. The means of the patient-level arms against the
+published ones show the imbalance we must adjust for:
+
+```{r balance}
+ipd_means <- aggregate(ipd[, covs], ipd["study"], mean)
+agd_means <- do.call(rbind, lapply(split(agd, agd$study), function(d) {
+  w <- d$pasi75_n / sum(d$pasi75_n)
+  data.frame(study = d$study[1], durnpso = sum(w * d$durnpso_mean),
+             prevsys = sum(w * d$prevsys_prop), bsa = sum(w * d$bsa_mean),
+             weight = sum(w * d$weight_mean), psa = sum(w * d$psa_prop))
+}))
+knitr::kable(rbind(cbind(data = "IPD", ipd_means), cbind(data = "AgD", agd_means)),
+             digits = 2, row.names = FALSE,
+             caption = "Mean of each prognostic factor by study")
+```
+
+`compare_populations()` measures how far apart the study populations are on
+all covariates together, before anything is fitted. The pairs with the lowest
+overlap are those whose comparison leans hardest on the outcome model.
+
+```{r populations}
+compare_populations(net)
+```
+
+`check_identification()` reports, for a planned layout, which studies inform
+each slope. With shared slopes every patient-level study informs all five. With
+a slope group for every treatment the two secukinumab doses, which have no
+patients, would have slopes of their own resting on aggregate rows that their
+study intercepts absorb, and `mlumr()` would refuse that layout. That holds for
+one covariate at a time as well, so the step of multinma's example that relaxes
+the sharing covariate by covariate, which rests on the randomized contrasts of
+the secukinumab trials, has no unanchored counterpart. Following
+multinma's analysis, the relaxed model below shares the slopes within each
+class of treatments instead: the interleukin-17 inhibitors ixekizumab and
+secukinumab, the interleukin-12/23 inhibitor ustekinumab, and the tumor
+necrosis factor inhibitor etanercept. Each class holds patients.
+
+```{r identification}
+classes <- c(IXE_Q2W = "IL-17", IXE_Q4W = "IL-17",
+             SEC_150 = "IL-17", SEC_300 = "IL-17",
+             UST = "IL-12/23", ETN = "TNF alpha")
+check_identification(net, model = "relaxed", slope_class = classes,
+                     link = "probit")
 ```
 
 ## Frequentist benchmarks
 
 The unadjusted (naive) comparison ignores the covariate imbalance; STC adjusts
-for it by parametric G-computation. Both are fast and serve as reference points.
+for it by parametric G-computation. Both are fast and serve as reference
+points. `naive()` contrasts the crude outcomes, here with the arms of each
+treatment pooled by their patients. `stc()` fits an outcome model to each
+patient-level arm and standardizes it to a target. An aggregate arm is known
+only in its own population, so in the population of FIXTURE the adjusted
+contrasts are those of the patient-level arms with one another and with
+FIXTURE's own arms.
 
 ```{r benchmarks}
-res_naive <- naive(dat)
-res_stc   <- stc(dat)
+res_naive <- naive(net, link = "probit", pool = "treatment", weights = "n")
 res_naive
-res_stc
+```
+
+STC needs the maximum likelihood fit of each arm's outcome model, and here one
+arm has none: of the 118 patients on ixekizumab every two weeks in IXORA-S only
+seven missed PASI 75, and each of those had used a systemic therapy before, so
+the coefficient of that covariate has no finite estimate. `stc()` refuses and
+names the arm:
+
+```{r stc-separated}
+tryCatch(stc(net, population = "FIXTURE", link = "probit"),
+         error = function(e) conditionMessage(e))
+```
+
+ML-UMR has no such difficulty with these data, because its slopes are shared
+between arms and have a prior. The STC benchmark is therefore formed on the
+three UNCOVER studies, with FIXTURE as the target:
+
+```{r stc}
+uncover <- grepl("UNCOVER", names(ipd_sources))
+net_stc <- add_points(
+  combine_data(ipd = unname(ipd_sources[uncover]),
+               agd = set_rows(agd[agd$study == "FIXTURE", ])))
+res_stc <- as.data.frame(stc(net_stc, population = "FIXTURE", link = "probit"))
+res_stc <- res_stc[res_stc$adjustment == "adjusted" & res_stc$effect == "LOR", ]
+knitr::kable(res_stc[grepl("SEC_300", res_stc$contrast),
+                     c("contrast", "estimate", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "STC log odds ratios against secukinumab 300 mg, population of FIXTURE")
 ```
 
 ## Fitting the ML-UMR models
 
 The binomial family supports `"logit"` (default), `"probit"`, and `"cloglog"`
-links. We fit both the shared-prognostic-factor model (**SPFA**) and the
-**relaxed** model (treatment-specific prognostic effects, allowing effect
-modification). Because age is on a ~50-unit scale, `autoscale = TRUE` keeps the
-coefficient prior's contribution on a common SD scale. The numerical scale is
-still an application-specific choice and should be checked predictively.
+links; the analysis takes the probit link, as multinma's example does, and
+compares it with the logit under *Model comparison*. We fit both the
+shared-prognostic-factor model (**SPFA**) and the **relaxed** model
+(prognostic effects by class, allowing effect modification between classes).
+Data of this shape have no default `model`, so the slope rule is always stated.
+Each arm has its own intercept (`intercepts = "study"`, the default). The
+covariates are on different scales, body surface area between 0 and 1 and weight
+around 9, and `autoscale = TRUE` keeps the coefficient prior's contribution on a
+common SD scale. The numerical scale is still an application-specific choice and
+should be checked predictively.
 
 ```{r fit}
-fit_spfa <- mlumr(dat, model = "spfa", link = "logit",
+fit_spfa <- mlumr(net, model = "spfa", link = "probit",
                   prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
                   chains = 4, iter = 2000, warmup = 1000,
                   seed = 2026, refresh = 0)
 
-fit_relaxed <- mlumr(dat, model = "relaxed", link = "logit",
+fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes,
+                     link = "probit",
                      prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
                      chains = 4, iter = 2000, warmup = 1000,
                      seed = 2026, refresh = 0)
@@ -261,9 +405,13 @@ fit_relaxed <- mlumr(dat, model = "relaxed", link = "logit",
 summary(fit_spfa)
 ```
 
+The fit keeps the names of the Stan program: `mu[a]` is the intercept of arm
+`a`, `beta[s,c]` the slope of covariate `c` in slope group `s`, and
+`fit_spfa$layout` maps them to studies, treatments and groups.
+
 ### Priors
 
-These fits use $\mu_k\sim\mathrm{N}(0,10^2)$ for the intercepts and
+These fits use $\mu_a\sim\mathrm{N}(0,10^2)$ for the intercepts and
 $\beta\sim\mathrm{N}(0,2.5^2)$ for the coefficients, the latter **autoscaled**
 by each covariate's standard deviation. Autoscaling puts contributions on a
 common SD scale; it does not establish that 2.5 is appropriate for a particular
@@ -274,17 +422,17 @@ the autoscaled scales:
 prior_summary(fit_spfa)
 ```
 
-The data are substantially more informative than the priors, the posterior intercepts are
-much tighter than the $\mathrm{N}(0,10)$ prior:
+The data are substantially more informative than the priors; the posterior
+intercepts are much tighter than the $\mathrm{N}(0,10)$ prior:
 
 ```{r prior-post, fig.height = 2.6}
-plot_prior_posterior(fit_spfa, pars = c("mu_index", "mu_comparator"))
+plot_prior_posterior(fit_spfa, pars = c("mu[1]", "mu[21]"))
 ```
 
 ### Handling quasi-complete separation
 
 With small or sparse binary data, rare events, or a covariate that almost
-perfectly predicts the outcome, the maximum-likelihood logistic fit can diverge
+perfectly predicts the outcome, the maximum-likelihood fit can diverge
 (*quasi-complete separation*), and a flat or very wide prior lets the posterior
 chase it to implausibly large coefficients. A proper, substantively calibrated
 coefficient prior regularizes separated directions. Gelman et al. [-@Gelman2008]
@@ -295,7 +443,7 @@ accepts a Student-t (or Cauchy) prior:
 
 ```{r separation, eval = FALSE}
 # Student-t coefficients (df 3-7 is a robust default), autoscaled as above:
-fit_sep <- mlumr(dat, model = "spfa",
+fit_sep <- mlumr(net, model = "spfa", link = "probit",
                  prior_beta = prior_student_t(df = 5, 0, 2.5, autoscale = TRUE))
 # prior_cauchy(0, 2.5) is the df = 1 special case (heaviest tails).
 ```
@@ -306,9 +454,10 @@ report how the result changes across the scales examined.
 ### Convergence
 
 `mlumr()` warns automatically about divergences, treedepth saturation, high
-$\hat R$, and low effective sample size. They are clean here:
+$\hat R$, and low effective sample size. The numbers behind those checks:
 
-```{r diagnostics}
+```{r diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_spfa)   # no warning when every check passes
 data.frame(
   n_divergent  = fit_spfa$diagnostics$n_divergent,
   max_treedepth = fit_spfa$diagnostics$n_max_treedepth,
@@ -320,133 +469,858 @@ data.frame(
 ## Treatment effects
 
 `marginal_effects()` reports three population-standardized binary effect
-measures in each population: the **log odds ratio** (`LOR`), the **risk
-difference** (`RD`), and the **risk ratio** (`RR`). Because ML-UMR targets
-*both* populations, you get a population-specific effect for each.
+measures: the **log odds ratio** (`LOR`), the **risk difference** (`RD`), and
+the **risk ratio** (`RR`). They compare standardized probabilities, so the log
+odds ratio is one of logits whatever the fitted link; the contrast on the probit
+scale is a conditional effect, below. The target is named in `population`: a study, every
+patient-level study (`".ipd"`), every aggregate one (`".agd"`), or every study
+(`".all"`). Most treatments have arms in several studies, so there are many
+contrasts of arms; `pool = "treatment"` averages the arms of each treatment with
+stated weights, here the patients of each arm, on the scale of the effect. The
+`weights` attribute holds the normalized weights.
 
 ```{r effects}
-me_spfa <- marginal_effects(fit_spfa, effect = "all")
-knitr::kable(me_spfa, caption = "SPFA population-standardized effects (IXE_Q4W vs SEC_300)")
+me_spfa <- marginal_effects(fit_spfa, population = "FIXTURE", effect = "all",
+                            pool = "treatment", weights = "n")
+knitr::kable(me_spfa, digits = 3,
+             caption = "SPFA population-standardized effects, population of FIXTURE")
 ```
 
-A forest plot makes the value of adjustment visible, on the **log odds
-ratio**. ML-UMR is shown in **both** target populations. The
-**index population** is normally the decision-relevant one for HTA, since
-cost-effectiveness models are built for the population a reimbursement
-decision is about, which is usually the index trial's
-[@ChandlerIshakTransport]. STC is standardized to the comparator population;
-the naive contrast is not standardized to either population. Showing the
-comparator ML-UMR row provides the like-for-like STC comparison.
+A forest plot of the contrasts with secukinumab 300 mg makes the value of
+adjustment visible, on the **log odds ratio**. ML-UMR is shown in two target
+populations, FIXTURE (aggregate) and UNCOVER-2 (patients). Which one is
+decision-relevant is a question about the application: cost-effectiveness
+models are built for the population a reimbursement decision is about, often
+close to that of the trial with patient data [@ChandlerIshakTransport]. The
+naive contrast is not standardized to either population.
 
-```{r forest, fig.height = 3.6}
-me_spfa_b <- marginal_effects(fit_spfa, effect = "lor", population = "both")
-me_rel_b  <- marginal_effects(fit_relaxed, effect = "lor", population = "both")
-# One row per (model, population); `pop()` pulls the requested one.
-pop <- function(d, which) d[d$population == which, ]
-forest_df <- data.frame(
-  label = c("Naive (unstandardized)", "STC (comparator)",
-            "ML-UMR SPFA (index)", "ML-UMR SPFA (comparator)",
-            "ML-UMR relaxed (index)", "ML-UMR relaxed (comparator)"),
-  est = c(res_naive$link_effect, res_stc$link_effect,
-          pop(me_spfa_b, "Index")$mean, pop(me_spfa_b, "Comparator")$mean,
-          pop(me_rel_b, "Index")$mean, pop(me_rel_b, "Comparator")$mean),
-  lo  = c(res_naive$ci_lower, res_stc$ci_lower,
-          pop(me_spfa_b, "Index")$q2.5, pop(me_spfa_b, "Comparator")$q2.5,
-          pop(me_rel_b, "Index")$q2.5, pop(me_rel_b, "Comparator")$q2.5),
-  hi  = c(res_naive$ci_upper, res_stc$ci_upper,
-          pop(me_spfa_b, "Index")$q97.5, pop(me_spfa_b, "Comparator")$q97.5,
-          pop(me_rel_b, "Index")$q97.5, pop(me_rel_b, "Comparator")$q97.5)
+```{r forest, fig.height = 5}
+vs_sec <- function(x, label) {
+  x <- as.data.frame(x)
+  x <- x[grepl("SEC_300", x$contrast), ]
+  data.frame(label = paste0(x$contrast, ": ", label), est = x$mean,
+             lo = x$q2.5, hi = x$q97.5)
+}
+lor_in <- function(fit, pop) {
+  marginal_effects(fit, population = pop, effect = "lor",
+                   pool = "treatment", weights = "n")
+}
+nv <- as.data.frame(res_naive)
+nv <- nv[nv$effect == "LOR" & grepl("SEC_300", nv$contrast), ]
+forest_df <- rbind(
+  data.frame(label = paste0(nv$contrast, ": naive"), est = nv$estimate,
+             lo = nv$lower, hi = nv$upper),
+  vs_sec(lor_in(fit_spfa, "UNCOVER-2"), "SPFA (UNCOVER-2)"),
+  vs_sec(lor_in(fit_spfa, "FIXTURE"), "SPFA (FIXTURE)"),
+  vs_sec(lor_in(fit_relaxed, "UNCOVER-2"), "relaxed (UNCOVER-2)"),
+  vs_sec(lor_in(fit_relaxed, "FIXTURE"), "relaxed (FIXTURE)")
 )
+forest_df <- forest_df[order(forest_df$label), ]
 mlumr_forest(forest_df, ref_line = 0,
              x = "Log odds ratio",
-             title = "PASI 75: ixekizumab vs secukinumab",
-             subtitle = "Unadjusted vs population-adjusted, in both target populations")
+             title = "PASI 75: contrasts with secukinumab 300 mg",
+             subtitle = "Unadjusted vs population-adjusted, in two target populations")
 ```
 
-The full set of standardized effects in both populations, as a table:
+The contrasts of the individual arms are there too, without `pool`. In the
+population of FIXTURE they stand beside the STC contrasts, whose target is the
+same:
 
-```{r effects-both}
-knitr::kable(marginal_effects(fit_relaxed, effect = "all", population = "both"),
-   caption = "Relaxed-model standardized effects, both populations")
+```{r effects-arms}
+me_arms <- as.data.frame(marginal_effects(fit_spfa, population = "FIXTURE",
+                                          effect = "lor"))
+both <- merge(res_stc[, c("contrast", "estimate", "lower", "upper")],
+              me_arms[, c("contrast", "mean", "q2.5", "q97.5")], by = "contrast")
+knitr::kable(both[grepl("SEC_300", both$contrast), ],
+             digits = 3, row.names = FALSE,
+             caption = "STC (estimate, lower, upper) and ML-UMR (mean, q2.5, q97.5) log odds ratios, population of FIXTURE")
 ```
 
-The population-standardized log odds ratios, in both populations, plot straight
-from `marginal_effects()` with its `plot()` method (point estimate and 95%
-credible interval, faceted by measure):
+STC fits each patient-level arm on its own, and ML-UMR fits one model of every
+study with the slopes shared, in which the aggregate studies also inform the
+intercepts. Close agreement is a useful check, not an identity; a large gap
+points to the outcome model or to the shared-slope assumption.
 
-```{r posterior, fig.height = 2.6}
-plot(marginal_effects(fit_spfa, effect = "lor"))
+The population-standardized log odds ratios plot straight from
+`marginal_effects()` with its `plot()` method (point estimate and 95% credible
+interval):
+
+```{r posterior, fig.height = 5}
+plot(lor_in(fit_spfa, "FIXTURE"))
 ```
+
+### A decision population that is no study
+
+A decision population that is none of the studies is given as `newdata`, a
+data frame of covariate profiles averaged with equal weights. Here it is the
+patients of UNCOVER-1, -2 and -3 who had used a systemic therapy before:
+
+```{r newdata}
+target <- ipd[grepl("UNCOVER", ipd$study) & ipd$prevsys == 1, covs]
+me_target <- as.data.frame(marginal_effects(
+  fit_spfa, newdata = target, effect = "lor",
+  pool = "treatment", weights = "n"))
+knitr::kable(me_target[grepl("SEC_300", me_target$contrast), ],
+             digits = 3, row.names = FALSE,
+             caption = "Log odds ratios against secukinumab 300 mg in a decision population")
+```
+
+### External target populations
+
+The population of a decision is often described by a registry or a cohort study
+rather than by a trial. @Phillippo2022 take three for this question: the PsoBest
+registry [@Reich2015; @Augustin2014] and the cohorts of PROSPECT [@Thaci2019]
+and of @Chiricozzi2019. They publish means, SDs and proportions, so profiles are
+drawn from the same marginal distributions as the integration points, joined by
+the rank correlation of the patients here, and passed as `newdata`:
+
+```{r external}
+external <- data.frame(
+  target       = c("PsoBest", "PROSPECT", "Chiricozzi 2019"),
+  durnpso_mean = c(1.82, 1.96, 1.693), durnpso_sd = c(1.41, 1.35, 1.082),
+  prevsys      = c(0.54, 0.9095, 0.9061),
+  bsa_mean     = c(0.24, 0.187, 0.23), bsa_sd = c(0.205, 0.184, 0.1679),
+  weight_mean  = c(8.5, 8.75, 7.83), weight_sd = c(1.91, 2.03, 1.587),
+  psa          = c(0.207, 0.202, 0.2152))
+
+set.seed(2026)
+u <- matrix(rnorm(1000 * length(covs)), ncol = length(covs),
+            dimnames = list(NULL, covs))
+u <- pnorm(u %*% chol(cor(ipd[, covs], method = "spearman")))
+profiles_of <- function(e) {
+  data.frame(
+    durnpso = qgamma(u[, "durnpso"], mean = e$durnpso_mean, sd = e$durnpso_sd),
+    prevsys = qbern(u[, "prevsys"], prob = e$prevsys),
+    bsa     = qlogitnorm(u[, "bsa"], mean = e$bsa_mean, sd = e$bsa_sd),
+    weight  = qgamma(u[, "weight"], mean = e$weight_mean, sd = e$weight_sd),
+    psa     = qbern(u[, "psa"], prob = e$psa))
+}
+targets <- lapply(split(external, external$target), profiles_of)
+
+external_lor <- function(fit) {
+  do.call(rbind, lapply(names(targets), function(nm) {
+    x <- as.data.frame(marginal_effects(fit, newdata = targets[[nm]], effect = "lor",
+                                        pool = "treatment", weights = "n"))
+    cbind(target = nm, x[grepl("SEC_300", x$contrast),
+                         intersect(c("contrast", "cut", "mean", "q2.5", "q97.5"), names(x))])
+  }))
+}
+knitr::kable(external_lor(fit_spfa), digits = 3, row.names = FALSE,
+             caption = "Log odds ratios against secukinumab 300 mg in three external populations")
+```
+
+The effects need only the covariates of the target. An absolute response there
+also depends on everything the covariates miss, and a known response to one
+treatment can calibrate it: `baseline` moves every intercept, draw by draw, so
+that the anchor treatment has the given response. PROSPECT reports 1156 PASI 75
+responders among 1509 patients on secukinumab 300 mg, and @Chiricozzi2019 243
+among 330. The anchor is an arm of the fit; here it is that of FIXTURE:
+
+```{r external-baseline}
+responders <- list(PROSPECT = c(1156, 1509), `Chiricozzi 2019` = c(243, 330))
+calibrated <- do.call(rbind, lapply(names(responders), function(nm) {
+  r <- responders[[nm]]
+  x <- predict(fit_spfa, newdata = targets[[nm]],
+               baseline = distr(qbeta, shape1 = r[1], shape2 = r[2] - r[1]),
+               baseline_trt = "FIXTURE (SEC_300)")
+  cbind(target = nm, as.data.frame(x))
+}))
+knitr::kable(calibrated[calibrated$study %in% c("FIXTURE", "UNCOVER-2", "CLEAR"),
+                        c("target", "study", "treatment", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "PASI 75 response calibrated to that of secukinumab 300 mg in two cohorts")
+```
+
+The calibration removes the uncertainty about the level of the anchor, not that
+about the contrasts between arms of different trials, which stay unanchored.
 
 ## Absolute predictions
 
-Absolute predicted response probabilities for each treatment in each population,
-as a table and as a plot. `plot()` on a `predict()` result draws the
-point-intervals directly, with the two populations distinguished by color:
+`predict()` gives the response probability of every arm standardized to the
+target; an arm's probability changes from one target to another only through
+the covariates.
 
 ```{r predict}
-knitr::kable(predict(fit_spfa, population = "both", type = "response"),
-   caption = "Standardized PASI 75 response probabilities")
+knitr::kable(predict(fit_spfa, population = c("UNCOVER-2", "FIXTURE"),
+                     type = "response"),
+   digits = 3, caption = "Standardized PASI 75 response probability of each arm")
 ```
 
-```{r predict-plot, fig.height = 3}
-plot(predict(fit_spfa, population = "both", type = "response"))
+```{r predict-plot, fig.height = 5}
+plot(predict(fit_spfa, population = "FIXTURE", type = "response"))
 ```
+
+Arms of one treatment in different studies need not agree after
+standardization. What is left between them is the variation between studies
+that the covariates do not explain, which is what an unanchored comparison
+cannot remove; `vignette("choosing-a-method")` models it with hierarchical
+intercepts.
+
+## Ranks
+
+`posterior_ranks()` ranks the treatments within each draw on the standardized
+response in one target, pooling the arms of each treatment with the same
+weights and on the same scale as the pooled contrasts, so one treatment ranks
+above another in a draw exactly when their pooled contrast favors it. A higher
+response is better here (`lower_better = FALSE`). SUCRA is one for a treatment
+ranked first in every draw and zero for one ranked last in every draw.
+
+```{r ranks}
+posterior_ranks(fit_spfa, lower_better = FALSE, population = "FIXTURE",
+                effect = "lor", weights = "n")
+rank_probs <- posterior_rank_probs(fit_spfa, lower_better = FALSE,
+                                   population = "FIXTURE", effect = "lor",
+                                   weights = "n")
+rank_probs
+```
+
+```{r rankogram, fig.height = 4}
+plot(rank_probs)
+```
+
+Ranks summarize the contrasts; they do not replace them. Two treatments with
+nearly equal standardized responses can split a rank between them while their
+contrast is close to zero, so read the rank probabilities beside the pooled
+contrasts above.
 
 ## Conditional effects
 
 Conditional effects evaluate the contrast at specific covariate profiles rather
 than averaging over a population, useful for checking whether the effect is
 plausibly constant across the prognostic range (the SPFA assumption) or varies
-with the covariates:
+with the covariates. Under the relaxed model the contrasts between classes
+change from profile to profile:
 
 ```{r conditional}
-# Weight stays in kilograms in this vignette (IPD mean about 94), unlike
-# `vignette("choosing-a-method")`, which divides it by 10. Profiles must be on
-# the scale the model was fitted on, or the contrast is evaluated outside the
-# covariate support.
-profiles <- data.frame(age = c(40, 55, 70), bsa = c(0.15, 0.30, 0.45),
-                       weight = c(75, 90, 110), prevsys = c(0, 1, 1))
-knitr::kable(conditional_effects(fit_spfa, newdata = profiles),
-   caption = "Conditional log odds ratios at three covariate profiles")
+# Profiles must be on the scale the model was fitted on, here weight per 10 kg
+# and duration per 10 years, or the contrast is evaluated outside the covariate
+# support.
+profiles <- data.frame(durnpso = c(0.5, 1.8, 3), prevsys = c(0, 1, 1),
+                       bsa = c(0.15, 0.30, 0.45), weight = c(7.5, 9, 11),
+                       psa = c(0, 0, 1))
+ce <- as.data.frame(conditional_effects(fit_relaxed, newdata = profiles,
+                                        pool = "treatment", weights = "n"))
+knitr::kable(ce[grepl("SEC_300", ce$contrast), ], digits = 3, row.names = FALSE,
+   caption = "Conditional effects against secukinumab 300 mg at three covariate profiles (link effect: probit scale)")
 ```
 
 ## Model comparison
 
 Compare SPFA against the relaxed model with leave-one-out cross-validation and
-DIC. A markedly better relaxed fit would *suggest* effect modification, but the
-comparator coefficients are weakly identified from a single AgD row, so treat it
-as suggestive and check `prior_sensitivity()` (see
-`vignette("fitting-and-diagnostics")`).
+DIC. A markedly better relaxed fit would *suggest* effect modification between
+the classes; check the slopes behind it and `prior_sensitivity()` (see
+`vignette("fitting-and-diagnostics")`) before reading it that way.
 
 ```{r compare}
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 ```
 
-## Interpretation
+The logit link is the usual alternative. The coefficients of the two links are
+on different scales, so compare the links by their predictive fit and by the
+standardized effects, which are on the same scale under both:
 
-* The **naive** log odds ratio mixes the treatment contrast with between-study
+```{r logit}
+fit_logit <- mlumr(net, model = "spfa", link = "logit",
+                   prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                   chains = 4, iter = 2000, warmup = 1000,
+                   seed = 2026, refresh = 0)
+compare_models(probit = fit_spfa, logit = fit_logit, criterion = "loo")
+links <- merge(as.data.frame(lor_in(fit_spfa, "FIXTURE")),
+               as.data.frame(lor_in(fit_logit, "FIXTURE")),
+               by = "contrast", suffixes = c("_probit", "_logit"))
+knitr::kable(links[grepl("SEC_300", links$contrast),
+                   c("contrast", "mean_probit", "mean_logit", "sd_probit", "sd_logit")],
+             digits = 3, row.names = FALSE,
+             caption = "Log odds ratios under the two links, population of FIXTURE")
+```
+
+## Two treatments: one study of patients against one aggregate study
+
+Often the evidence is the smallest case: one study with patient data on one
+treatment, the **index**, and one published study of another, the
+**comparator**. `combine_data()` then returns data of two treatments, the
+relaxed model needs no slope classes, and the two target populations have names
+of their own, `"index"` and `"comparator"`. The example takes one arm of
+UNCOVER-2 (ixekizumab every four weeks) and one of FIXTURE (secukinumab
+300 mg).
+
+```{r pair-data}
+ipd_pair <- ipd[ipd$study == "UNCOVER-2" & ipd$treatment == "IXE_Q4W", ]
+agd_pair <- agd[agd$study == "FIXTURE" & agd$treatment == "SEC_300", ]
+dat <- combine_data(
+  set_ipd(ipd_pair, treatment = "treatment", outcome = "pasi75", covariates = covs),
+  set_agd(agd_pair, treatment = "treatment",
+          outcome_n = "pasi75_n", outcome_r = "pasi75_r",
+          cov_means = cov_means, cov_sds = cov_sds, cov_types = cov_types))
+dat <- add_points(dat)
+naive_pair <- naive(dat, link = "probit")
+stc_pair <- stc(dat, link = "probit")
+naive_pair
+stc_pair
+```
+
+```{r pair-fit}
+pair_spfa <- mlumr(dat, model = "spfa", link = "probit",
+                   prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                   chains = 4, iter = 2000, warmup = 1000,
+                   seed = 2026, refresh = 0)
+pair_relaxed <- mlumr(dat, model = "relaxed", link = "probit",
+                      prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                      chains = 4, iter = 2000, warmup = 1000,
+                      seed = 2026, refresh = 0)
+pair_table <- rbind(
+  cbind(model = "SPFA",
+        as.data.frame(marginal_effects(pair_spfa, effect = "lor",
+                                       population = "both"))),
+  cbind(model = "relaxed",
+        as.data.frame(marginal_effects(pair_relaxed, effect = "lor",
+                                       population = "both"))))
+knitr::kable(pair_table, digits = 3, row.names = FALSE,
+             caption = "Log odds ratios of the two-treatment fits, in both populations")
+```
+
+Two things differ from the larger analysis. The relaxed model now gives
+secukinumab slopes of its own, which one aggregate row cannot identify: its
+comparator-population estimate stays close to SPFA, but in the index
+population, where the comparator's slopes must be extrapolated over the
+patients, the interval is far wider. Read that as a statement about
+identification, not about effect modification. And one arm per treatment
+leaves nothing to say about the variation between studies: the contrast is that
+of the two arms, whatever other studies of the same treatments would have
+shown.
+
+# Extended analysis: PASI 75, 90 and 100 as one ordered outcome
+
+PASI response is reported at several thresholds, and a patient who reached
+PASI 90 also reached PASI 75. Three separate binary models would ignore that:
+their estimates need not respect the order, and each would use one threshold's
+information. `family = "ordered"` models the categories between the thresholds
+in one cumulative model, as the multinomial model of multinma's extended
+analysis does. The nine studies, the 21 active arms and the five covariates are
+those of the initial analysis.
+
+## The categories
+
+The three thresholds define four categories: below PASI 75, 75 to 89, 90 to 99
+and 100. That is so only if the responses nest, in every patient and in the
+counts of every arm, so check that first:
+
+```{r ord-nesting}
+stopifnot(all(ipd$pasi90 <= ipd$pasi75), all(ipd$pasi100 <= ipd$pasi90),
+          all(agd$pasi75_r <= agd$pasi75_n), all(agd$pasi90_r <= agd$pasi75_r),
+          all(agd$pasi100_r <= agd$pasi90_r),
+          all(agd$pasi90_n == agd$pasi75_n), all(agd$pasi100_n == agd$pasi75_n))
+
+pasi_levels <- c("below 75", "75 to 89", "90 to 99", "100")
+ipd$pasi <- factor(pasi_levels[1 + ipd$pasi75 + ipd$pasi90 + ipd$pasi100],
+                   levels = pasi_levels, ordered = TRUE)
+arm <- paste0(ipd$study, " (", ipd$treatment, ")")
+knitr::kable(prop.table(table(arm, ipd$pasi), 1), digits = 3,
+             caption = "Share of the patients in each category, patient-level arms")
+```
+
+The published counts are inclusive: each one counts the patients at its
+threshold or above, so the number of patients is the count of the lowest
+category or above.
+
+```{r ord-counts}
+knitr::kable(agd[, c("study", "treatment", "pasi75_n", "pasi75_r", "pasi90_r", "pasi100_r")],
+             caption = "Inclusive counts of the aggregate arms")
+```
+
+## The ordered model
+
+With categories $1,\dots,K$ and $F$ the inverse link, the model of a patient on
+arm $a$ is
+$$\Pr(Y > k\mid x) = F(\mu_a + x^\top\beta_{k(a)} - c_k),\qquad c_1 = 0 < c_2 < \dots < c_{K-1}.$$
+There is one linear predictor for every threshold. The first cut point is fixed
+at zero, so $\mu_a$ keeps the meaning it has in the binary model, the linear
+predictor of PASI 75, and the cut points $c_2$ and $c_3$ say how much harder
+PASI 90 and PASI 100 are. $F$ is $\Phi$ under the probit link used here; the
+logit gives the proportional odds model, and the complementary log-log is the
+third choice. An aggregate arm contributes the multinomial probability of its
+counts, each category's probability averaged over the arm's covariate
+distribution.
+
+One linear predictor is an assumption: conditional on the covariates, a
+treatment shifts every threshold by the same amount on the link scale, and so
+does each covariate. The section *Is one shift enough?* checks it.
+
+## Setting up the ordered data
+
+`set_ipd()` takes one category per patient, here an ordered factor whose levels
+give the order. `set_agd()` takes one column of counts per category, and
+`ordered_counts = "inclusive"` says that they count the patients in a category or
+above; counts that increase from one threshold to the next are refused.
+
+```{r ord-data, message = TRUE}
+ord_sources <- lapply(split(ipd, ipd$study), set_ipd,
+                      treatment = "treatment", outcome = "pasi",
+                      covariates = covs, study = "study", family = "ordered")
+set_ordered <- function(rows) {
+  set_agd(rows, treatment = "treatment", study = "study",
+          family = "ordered", categories = pasi_levels,
+          outcome_r = c("pasi75_n", "pasi75_r", "pasi90_r", "pasi100_r"),
+          ordered_counts = "inclusive",
+          cov_means = cov_means, cov_sds = cov_sds, cov_types = cov_types)
+}
+net_ord <- add_points(combine_data(ipd = unname(ord_sources),
+                                   agd = set_ordered(agd)))
+```
+
+`check_integration()` does not take ordered outcomes yet, and need not here: the
+points depend on the covariates and not on the outcome, so these are the points
+checked in the initial analysis.
+
+```{r ord-check}
+identical(net_ord$integration_points, net$integration_points)
+```
+
+## Identification: slopes and boundaries
+
+An ordered model has two things to identify. The slopes are judged as in the
+binary analysis. In addition every cut point must be tied, through boundaries
+that some arm reports, to the boundary of PASI 75, whose cut point is zero. The
+`boundaries` table names the studies that report each one:
+
+```{r ord-identification}
+ord_id <- check_identification(net_ord, model = "relaxed", slope_class = classes,
+                               link = "probit")
+knitr::kable(ord_id$parameters[, c("label", "covariate", "identified")],
+             row.names = FALSE, caption = "Slopes by class of treatments")
+ord_id$boundaries$table
+```
+
+All nine studies report all three boundaries, and every class of treatments has
+patients, so the slopes and the cut points are all identified. A slope of its own
+for each treatment is another matter. Secukinumab has no patients, and each of
+its arms has an intercept that takes up the level of that arm; in the binary
+analysis such slopes are not identified. Here the spacing of an arm's categories
+carries some information on them, but the check cannot establish that it is
+enough, and reports `NA`. Those slopes would rest on aggregate rows alone, so
+the relaxed model below does not use them:
+
+```{r ord-identification-treatment}
+ord_id_trt <- check_identification(net_ord, model = "relaxed", link = "probit",
+                                   verbose = FALSE)
+p <- ord_id_trt$parameters
+knitr::kable(p[grepl("SEC", p$label), c("label", "covariate", "identified")],
+             row.names = FALSE,
+             caption = "Slopes of the secukinumab doses, were each treatment given its own")
+```
+
+## Unadjusted and STC benchmarks
+
+`naive()` compares the crude shares at each threshold, and adds one row per
+contrast, `LINK_EFFECT`, from a cumulative model of the arms without covariates:
+the shift that all thresholds share.
+
+```{r ord-naive}
+naive_ord <- as.data.frame(naive(net_ord, link = "probit",
+                                 pool = "treatment", weights = "n"))
+knitr::kable(naive_ord[grepl("SEC_300", naive_ord$contrast) &
+                         naive_ord$effect %in% c("LOR", "LINK_EFFECT"),
+                       c("contrast", "effect", "cut", "estimate", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "Unadjusted contrasts with secukinumab 300 mg")
+```
+
+`stc()` fits a cumulative model to each patient-level arm and standardizes it.
+It needs no exclusion this time: the arm of IXORA-S whose binary model was
+separated has a finite cumulative fit, because the higher thresholds inform the
+same slopes. An aggregate arm is again known only in its own population:
+
+```{r ord-stc}
+stc_ord <- as.data.frame(stc(net_ord, population = "FIXTURE", link = "probit"))
+stc_ord <- stc_ord[stc_ord$adjustment == "adjusted" & stc_ord$effect == "LOR", ]
+knitr::kable(stc_ord[grepl("FIXTURE (SEC_300)", stc_ord$contrast, fixed = TRUE),
+                     c("contrast", "cut", "estimate", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "STC log odds ratios against secukinumab 300 mg at each threshold, population of FIXTURE")
+```
+
+## Fitting the ordered model
+
+The main fit shares the slopes (SPFA) and the cut points (`cutpoints =
+"shared"`, the default). The relaxed fit has slopes by class of treatments, as in
+the initial analysis and as in multinma's example:
+
+```{r ord-fit}
+fit_ord <- mlumr(net_ord, model = "spfa", link = "probit",
+                 prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                 chains = 4, iter = 2000, warmup = 1000,
+                 seed = 2026, refresh = 0)
+fit_ord_relaxed <- mlumr(net_ord, model = "relaxed", slope_class = classes,
+                         link = "probit",
+                         prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                         chains = 4, iter = 2000, warmup = 1000,
+                         seed = 2026, refresh = 0)
+s_ord <- fit_ord$summary
+knitr::kable(s_ord[grepl("^(beta|cut)\\[", s_ord$variable),
+                   c("variable", "mean", "2.5%", "97.5%", "Rhat")],
+             digits = 3, row.names = FALSE,
+             caption = "Slopes (durnpso, prevsys, bsa, weight, psa) and cut points, probit scale")
+```
+
+### Priors
+
+An ordered fit has a prior for the spacing of the cut points, and its default
+prior of the intercepts is centered so that no category is favored in advance.
+`prior_summary()` prints both:
+
+```{r ord-priors}
+prior_summary(fit_ord)
+```
+
+The default prior of the gaps is a joint one: at a linear predictor where the
+four categories can be equally likely, it is a flat Dirichlet on how the
+categories above the first share their probability. `prior_aux` replaces it by
+independent priors on the gaps. `prior_sensitivity()` with `prior_aux_scales`
+refits with such priors, half normal at each scale; since none of them is the
+default, compare the rows with those of the fit itself. With several hundred
+patients in every category the data settle the cut points; where a category is
+rare, run the sweep:
+
+```{r ord-prior-sensitivity, eval = FALSE}
+prior_sensitivity(fit_ord, prior_beta_scales = NULL,
+                  prior_aux_scales = c(0.5, 1, 2.5),
+                  estimand = list(population = "FIXTURE", effect = "lor",
+                                  pool = "treatment", weights = "n"))
+```
+
+```{r ord-prior-post, fig.height = 2.6}
+plot_prior_posterior(fit_ord, pars = c("mu[1]", "beta[1,4]"))
+```
+
+### Diagnostics
+
+The sampler diagnostics are read as for any fit. `check_row_fit()` adds a
+posterior check of the ordered model. An arm's own intercept fits its level, so
+what is checked is the spacing of its thresholds: the counts each aggregate arm
+reports are compared with those the fit gives it. `check_diagnostics()`, which
+`mlumr()` runs after sampling, warns about the flagged rows:
+
+```{r ord-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_ord)
+data.frame(
+  n_divergent   = fit_ord$diagnostics$n_divergent,
+  max_treedepth = fit_ord$diagnostics$n_max_treedepth,
+  max_Rhat      = round(max(fit_ord$summary$Rhat, na.rm = TRUE), 3),
+  min_ESS       = round(min(fit_ord$summary$n_eff, na.rm = TRUE))
+)
+```
+
+```{r ord-row-fit}
+row_fit <- check_row_fit(fit_ord)
+knitr::kable(row_fit$rows[, c("study", "treatment", "n", "groups", "discrepancy",
+                              "df", "p_value", "flag")],
+             digits = 3, row.names = FALSE,
+             caption = "Fit of each aggregate arm's category pattern")
+```
+
+A row is flagged when its p value is below 0.01. The arm to look at is the
+300 mg arm of FEATURE: 25 of its 59 patients reached PASI 100 and only 10
+stopped between PASI 90 and PASI 100, while the other four arms of that dose
+have more patients between the two thresholds, or nearly as many, as at PASI
+100. It is one of the two smallest trials, and those four arms follow the shared
+spacing, so the flag is a reason to report the arm and to read the check of the
+cut points below, not to give up the model. An unflagged arm is weak evidence
+only: a small change of the spacing is seldom seen in one arm of a few hundred
+patients.
+
+### Slopes shared or by class
+
+```{r ord-compare}
+compare_models(SPFA = fit_ord, Relaxed = fit_ord_relaxed, criterion = "loo")
+```
+
+## Estimands of the ordered fit
+
+### Probabilities of the categories and at each threshold
+
+`predict()` gives the probability of each category, and with
+`type = "cumulative"` the probability of at least each category, which is the
+PASI response at that threshold. In every draw the category probabilities sum to
+one and the cumulative ones fall from threshold to threshold.
+
+```{r ord-predict}
+pr_cat <- as.data.frame(predict(fit_ord, population = "FIXTURE"))
+pr_cum <- as.data.frame(predict(fit_ord, population = "FIXTURE", type = "cumulative"))
+in_fixture <- function(x) x[x$study == "FIXTURE", ]
+knitr::kable(in_fixture(pr_cat)[, c("treatment", "category", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "Probability of each category, arms and population of FIXTURE")
+knitr::kable(in_fixture(pr_cum)[, c("treatment", "cut", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "PASI 75, 90 and 100 response, arms and population of FIXTURE")
+```
+
+```{r ord-predict-plot, fig.height = 7}
+plot(predict(fit_ord, population = "FIXTURE", type = "cumulative"))
+```
+
+### Effects at each threshold
+
+`marginal_effects()` gives the log odds ratio, risk difference and risk ratio at
+every threshold:
+
+```{r ord-effects}
+ord_effects <- function(fit, pop, effect = "lor", ...) {
+  x <- as.data.frame(marginal_effects(fit, population = pop, effect = effect,
+                                      pool = "treatment", weights = "n", ...))
+  x[grepl("SEC_300", x$contrast), ]
+}
+knitr::kable(ord_effects(fit_ord, "FIXTURE")[, c("contrast", "cut", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "Log odds ratios against secukinumab 300 mg at each threshold, population of FIXTURE")
+knitr::kable(ord_effects(fit_ord, "FIXTURE", "rd")[, c("contrast", "cut", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "Risk differences against secukinumab 300 mg at each threshold, population of FIXTURE")
+```
+
+```{r ord-effects-plot, fig.height = 7}
+plot(marginal_effects(fit_ord, population = "FIXTURE", effect = "lor",
+                      pool = "treatment", weights = "n"))
+```
+
+Conditional on the covariates the shift is one number for every threshold, since
+the cut points and the slopes are shared:
+
+```{r ord-conditional}
+ce_ord <- as.data.frame(conditional_effects(fit_ord, newdata = profiles[2, ],
+                                            effect = "link_effect",
+                                            pool = "treatment", weights = "n"))
+knitr::kable(ce_ord[grepl("SEC_300", ce_ord$contrast), ], digits = 3, row.names = FALSE,
+             caption = "Shift of the linear predictor against secukinumab 300 mg (probit scale)")
+```
+
+`conditional_predict()` gives the response probabilities of such a patient on
+each arm:
+
+```{r ord-conditional-predict}
+cp_ord <- as.data.frame(conditional_predict(fit_ord, newdata = profiles[2, ],
+                                            type = "cumulative"))
+knitr::kable(in_fixture(cp_ord), digits = 3, row.names = FALSE,
+             caption = "Response at each threshold for one covariate profile, arms of FIXTURE")
+```
+
+The marginal log odds ratios differ from threshold to threshold all the same:
+the odds ratio belongs to another scale than the probit, and averaging over the
+population is not linear on the probability scale. The effects can be put on
+other scales. `effect = "rd_category"` is the difference in each category's
+probability, and `effect = "md_score"` contrasts the mean of numeric scores you
+give the categories; no scores are assumed. The scores below are the lower ends
+of the categories, a crude stand-in for the percentage improvement:
+
+```{r ord-other-effects}
+knitr::kable(ord_effects(fit_ord, "FIXTURE", "rd_category")[
+  , c("contrast", "category", "mean", "q2.5", "q97.5")],
+  digits = 3, row.names = FALSE,
+  caption = "Differences in category probabilities against secukinumab 300 mg")
+knitr::kable(ord_effects(fit_ord, "FIXTURE", "md_score", scores = c(0, 75, 90, 100))[
+  , c("contrast", "mean", "q2.5", "q97.5")],
+  digits = 2, row.names = FALSE,
+  caption = "Differences in mean score against secukinumab 300 mg")
+```
+
+### Ranks at a threshold
+
+`posterior_ranks()` ranks on the response at one threshold, named by the category
+it starts. Pooled over arms the order can differ between thresholds, so `cut` is
+required:
+
+```{r ord-ranks}
+posterior_ranks(fit_ord, lower_better = FALSE, population = "FIXTURE",
+                effect = "lor", weights = "n", cut = "75 to 89")
+posterior_ranks(fit_ord, lower_better = FALSE, population = "FIXTURE",
+                effect = "lor", weights = "n", cut = "100")
+```
+
+```{r ord-rankogram, fig.height = 4}
+plot(posterior_rank_probs(fit_ord, lower_better = FALSE, population = "FIXTURE",
+                          effect = "lor", weights = "n", cut = "100"))
+```
+
+### External target populations
+
+The three external populations of the initial analysis serve the ordered fit
+unchanged:
+
+```{r ord-external}
+knitr::kable(external_lor(fit_ord), digits = 3, row.names = FALSE,
+             caption = "Log odds ratios against secukinumab 300 mg at each threshold, external populations")
+pr_ext <- as.data.frame(predict(fit_ord, newdata = targets[["PROSPECT"]],
+                                type = "cumulative"))
+knitr::kable(in_fixture(pr_ext)[, c("treatment", "cut", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "Response at each threshold in the PROSPECT population, intercepts of the FIXTURE arms")
+```
+
+Calibrating to an external response rate (`baseline`) is not available for an
+ordered fit: moving one intercept can match the response at one threshold and
+not at the others.
+
+## Is one shift enough?
+
+`cutpoints = "treatment"` gives every treatment cut points of its own, so a
+treatment effect may differ from threshold to threshold. Each treatment must then
+have some arm that reports each threshold, as all do here. This is the direct
+check of the shared cut points:
+
+```{r ord-cutpoints}
+fit_ord_trt <- mlumr(net_ord, model = "spfa", link = "probit",
+                     cutpoints = "treatment",
+                     prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                     chains = 4, iter = 2000, warmup = 1000,
+                     seed = 2026, refresh = 0)
+compare_models(`shared cut points` = fit_ord,
+               `cut points by treatment` = fit_ord_trt, criterion = "loo")
+```
+
+A clear preference for cut points by treatment says that some treatment moves
+patients over the higher thresholds more, or less, than a common shift
+predicts; its effects should then be reported threshold by threshold from that
+fit.
+
+The other check needs no ordered model. A binary fit at PASI 90 and another at
+PASI 100 make no assumption that ties the thresholds together, neither for the
+treatments nor for the covariates. With the binary fit at PASI 75 of the initial
+analysis they give three separate estimates of each contrast, to be set beside
+those of the ordered fit:
+
+```{r ord-binary-fits}
+fit_at <- function(level) {
+  sources <- lapply(split(ipd, ipd$study), set_ipd, treatment = "treatment",
+                    outcome = level, covariates = covs, study = "study")
+  rows <- set_agd(agd, treatment = "treatment", study = "study",
+                  outcome_n = paste0(level, "_n"), outcome_r = paste0(level, "_r"),
+                  cov_means = cov_means, cov_sds = cov_sds, cov_types = cov_types)
+  mlumr(add_points(combine_data(ipd = unname(sources), agd = rows)),
+        model = "spfa", link = "probit",
+        prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+        chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+}
+binary_fits <- list(`at least 75 to 89` = fit_spfa,
+                    `at least 90 to 99` = fit_at("pasi90"),
+                    `at least 100`      = fit_at("pasi100"))
+```
+
+```{r ord-binary-compare}
+separate <- do.call(rbind, lapply(names(binary_fits), function(cut) {
+  x <- as.data.frame(lor_in(binary_fits[[cut]], "FIXTURE"))
+  cbind(cut = cut, x[grepl("SEC_300", x$contrast), c("contrast", "mean", "q2.5", "q97.5")])
+}))
+together <- ord_effects(fit_ord, "FIXTURE")[, c("cut", "contrast", "mean", "q2.5", "q97.5")]
+by_cut <- merge(separate, together, by = c("contrast", "cut"),
+                suffixes = c("_binary", "_ordered"), sort = FALSE)
+by_cut$width_ratio <- (by_cut$q97.5_ordered - by_cut$q2.5_ordered) /
+  (by_cut$q97.5_binary - by_cut$q2.5_binary)
+knitr::kable(by_cut, digits = 3, row.names = FALSE,
+             caption = "Log odds ratios against secukinumab 300 mg: a binary fit at each threshold against the ordered fit, population of FIXTURE")
+```
+
+Read down the thresholds of one contrast. The columns of the ordered fit follow
+one shift; those of the binary fits are free. Where the two part by more than
+their intervals allow, the shift does not describe that treatment. The contrast
+to watch here is that of ixekizumab every two weeks, whose crude log odds ratio
+against secukinumab 300 mg falls from 0.65 at PASI 75 to 0.36 at PASI 100 in the
+unadjusted table above: the ordered fit settles between the two.
+
+## A trial that reports one threshold
+
+Not every publication reports every threshold. A row that gives only a dichotomy
+is still an ordered row, with `NA` in the columns it does not report: its patients
+are known to be below or at least at PASI 75, and nothing finer is assumed.
+
+> **A made example.** All the trials here report all three thresholds. The
+> PASI 90 and PASI 100 counts of JUNCTURE are dropped below to make such a row;
+> the trial did report them, and they serve to judge the predictions.
+
+```{r ord-withheld}
+agd_one <- agd
+withheld <- agd_one$study == "JUNCTURE"
+agd_one[withheld, c("pasi90_r", "pasi100_r")] <- NA
+net_one <- add_points(combine_data(ipd = unname(ord_sources),
+                                   agd = set_ordered(agd_one)))
+check_identification(net_one, model = "spfa", link = "probit",
+                     verbose = FALSE)$boundaries$table
+fit_one <- mlumr(net_one, model = "spfa", link = "probit",
+                 prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                 chains = 4, iter = 2000, warmup = 1000,
+                 seed = 2026, refresh = 0)
+```
+
+For JUNCTURE, in its own population, the probabilities at PASI 90 and 100 now
+come from the cut points the other studies inform. They can be set beside the
+shares that were withheld:
+
+```{r ord-withheld-compare}
+pr <- as.data.frame(predict(fit_one, population = "JUNCTURE", type = "cumulative"))
+pr <- pr[pr$study == "JUNCTURE", ]
+reported <- agd[withheld, ]
+shares <- as.matrix(reported[, c("pasi75_r", "pasi90_r", "pasi100_r")]) / reported$pasi75_n
+dimnames(shares) <- list(reported$treatment, paste("at least", pasi_levels[-1]))
+pr$reported <- shares[cbind(as.character(pr$treatment), as.character(pr$cut))]
+knitr::kable(pr[, c("treatment", "cut", "mean", "q2.5", "q97.5", "reported")],
+             digits = 3, row.names = FALSE,
+             caption = "Response in JUNCTURE at each threshold; only the PASI 75 counts were given to the model")
+```
+
+The intervals are those of the probabilities; the shares of two arms of 60
+patients scatter around them by their own sampling error as well.
+`check_row_fit()` has no spacing to judge in such a row and does not assess it.
+With `cutpoints = "treatment"` a treatment known from dichotomized rows alone
+would leave its upper cut points free, and `mlumr()` refuses such a fit before
+sampling; both secukinumab doses keep other trials that report every threshold.
+
+## The ordered fit against the binary fit at PASI 75
+
+At the lowest threshold the two parts of this article estimate the same quantity,
+from the same patients and the same covariates. The ordered fit also reads how
+far the responders got, which says something about the shift that the count of
+responders at one threshold does not.
+
+```{r ord-vs-binary}
+at75 <- by_cut[by_cut$cut == "at least 75 to 89", ]
+knitr::kable(at75[, c("contrast", "mean_binary", "mean_ordered", "width_ratio")],
+             digits = 3, row.names = FALSE,
+             caption = "PASI 75: binary against ordered fit, and the width of the ordered interval as a share of the binary one")
+```
+
+A ratio below one is what the extra thresholds add in precision. It is paid for
+by the assumption checked above: the ordered interval at PASI 75 is right only if
+the shift seen at the higher thresholds is also the shift at the lowest one.
+
+# Interpretation
+
+* The **naive** log odds ratios mix the treatment contrasts with between-study
   differences, including prognostic-factor imbalance.
-* In this example **STC** and **ML-UMR SPFA** both standardize over the named
-  covariates and broadly agree. ML-UMR reports posterior uncertainty and effects
-  in *both* populations, which matters when the decision population is not the
-  comparator's.
-* The **relaxed** model relaxes the shared-effect assumption but pays for it in
-  precision here, because the comparator-specific coefficients lean on one
-  aggregate row.
-  Its comparator-population estimate stays close to SPFA, but its
-  index-population estimate falls back to about the naive value, with an
-  interval more than two log odds ratios wide (see the both-populations table
-  above). The index-population estimand extrapolates comparator coefficients
-  that a single aggregate row cannot identify, so read that divergence as a
-  statement about identification, not about effect modification.
+* **STC** and **ML-UMR SPFA** both standardize over the named covariates.
+  ML-UMR reports posterior uncertainty, one joint model of every arm, and
+  effects in *every* population, which matters when the decision population is
+  not the one the aggregate data come from.
+* The **relaxed** model lets the prognostic effects differ between classes of
+  treatments. Every class has patients here, so its slopes are identified;
+  where a treatment has aggregate data alone and slopes of its own, as in the
+  two-treatment fit, a divergence from SPFA is a statement about
+  identification, not about effect modification.
+* The **ordered** fit gives one set of estimates for PASI 75, 90 and 100 whose
+  probabilities keep their order in every draw. It assumes that a treatment
+  shifts all thresholds alike on the probit scale. Where the cut points by
+  treatment or the separate binary fits say otherwise for a treatment, report
+  its effects at each threshold from those fits.
+* Arms of the same trial are read as separate single-arm evidence. The
+  contrasts within a trial are therefore less precise than the trial itself
+  would give, and the contrasts between trials rest on the covariates alone.
+  With the control arms at hand, as they are for these trials, ML-NMR is the
+  analysis to do.
 
-> **Data provenance.** `psoriasis_ipd` / `psoriasis_agd` are bundled with mlumr,
-> copied verbatim from the GPL-3 `multinma` package [@multinma]
+> **Data provenance.** `psoriasis_studies_ipd` / `psoriasis_studies_agd` are
+> bundled with mlumr, taken from the GPL-3 `multinma` package [@multinma]
 > (`plaque_psoriasis_ipd` / `plaque_psoriasis_agd`), which provides simulated IPD
-> resembling the UNCOVER-2 [@Griffiths2015] and FIXTURE [@Langley2014] trials.
-> This unanchored two-study framing is for illustration; the trials were not
-> designed for a head-to-head indirect comparison.
+> resembling the UNCOVER and IXORA-S trials and the published summaries of the
+> aggregate trials. The placebo arms are left out. This unanchored framing is
+> for illustration.
 
-## References
+# References

@@ -38,61 +38,59 @@ options(mc.cores = parallel::detectCores())
 
 This vignette is a complete worked example of an **unanchored** indirect
 comparison for a **time-to-event** endpoint, using newly-diagnosed multiple
-myeloma (NDMM) data bundled with mlumr (`ndmm_ipd` / `ndmm_agd` / `ndmm_agd_covs`,
-copied from the GPL-3 `multinma` package [@multinma]); these are the same
-datasets used in multinma's survival ML-NMR example [@Phillippo2025surv]. It is
-the unanchored analogue of that analysis [@ChandlerIshak2026]. See
-`vignette("data-preparation")` for the integration machinery,
-`vignette("fitting-and-diagnostics")` for sampler/prior detail, and
+myeloma (NDMM) data bundled with mlumr (`ndmm_studies_ipd` /
+`ndmm_studies_agd` / `ndmm_studies_agd_covs`, from the GPL-3 `multinma` package
+[@multinma]); these are the five studies of multinma's survival ML-NMR example
+[@Phillippo2025surv]. It is the unanchored analogue of that analysis
+[@ChandlerIshak2026]. See `vignette("data-preparation")` for the integration
+machinery, `vignette("fitting-and-diagnostics")` for sampler/prior detail, and
 `vignette("choosing-a-method")` to choose between methods.
 
-> **About these data.** `ndmm_ipd` / `ndmm_agd` / `ndmm_agd_covs` are copied
-> *verbatim* from `multinma`; they were not re-simulated for mlumr. multinma's
-> IPD is itself **simulated** to resemble the published trials, and its
-> aggregate arms are pseudo-IPD reconstructed from digitized Kaplan-Meier
-> curves [@Leahy2019]. mlumr bundles **one arm from each trial**: lenalidomide
-> from McCarthy2012 (IPD) and thalidomide from Morgan2012 (reconstructed
-> pseudo-IPD). Both trials also randomized patients to **placebo**, and those
-> arms are **deliberately omitted** here. Keeping them would connect the two
-> trials through a common comparator and make an *anchored* comparison
-> possible, which is not the problem this vignette is about. The unanchored
-> framing is a construction for illustration.
+> **About these data.** The records are copied from `multinma`; they were not
+> re-simulated for mlumr. multinma's IPD is itself **simulated** to resemble
+> the published trials, and its aggregate arms are pseudo-IPD reconstructed
+> from digitized Kaplan-Meier curves [@Leahy2019]. Every active arm of the five
+> trials is kept: lenalidomide maintenance in Attal2012, McCarthy2012 and
+> Palumbo2014 (patients) and in Jackson2019 (a reconstructed curve), and
+> thalidomide in Morgan2012 (a reconstructed curve). The trials also randomized
+> patients to **placebo**, and those arms are **deliberately omitted** here.
+> Keeping them would connect the trials through a common comparator and make an
+> *anchored* comparison possible, which is not the problem this vignette is
+> about. The unanchored framing is a construction for illustration.
 >
-> The index arm is McCarthy2012 lenalidomide rather than the other candidate,
-> Palumbo2014: its patients are closer to the Morgan2012 population, which is
-> what an unanchored comparison depends on.
->
-> **Hypothetical single-arm trials.** McCarthy2012 and Morgan2012 are
-> randomized trials. Dropping their common reference arm (placebo) turns them
-> into hypothetical single-arm trials and leaves fully disconnected evidence; we
-> do this only to illustrate ML-UMR. In practice, randomized trials should never
-> be analyzed this way: ML-NMR (for example with `multinma`) or another
-> appropriate method should be used for them. ML-UMR should only be used for
-> fully unanchored, single-arm comparisons.
+> **Hypothetical single-arm trials.** All five are randomized trials. Dropping
+> their control arm leaves one arm of each, read here as a single-arm trial,
+> and fully disconnected evidence; we do this only to illustrate ML-UMR. No
+> trial contributes two arms, so no randomized contrast is left inside the data
+> and each study has one intercept, that of its arm. In practice, connected randomized trials should never be analyzed this way:
+> ML-NMR (for example with `multinma`) or another appropriate method should be
+> used for them. ML-UMR should only be used for fully unanchored, single-arm
+> comparisons.
 
 ## The unanchored survival problem
 
-In an unanchored comparison of two single-arm studies we have individual patient
-data (IPD) for the *index* treatment and only published, aggregate evidence for
-the *comparator*. For survival endpoints that evidence is almost always a
+In an unanchored comparison of single-arm studies we have individual patient
+data (IPD) for some of the studies and only published, aggregate evidence for
+the others. For survival endpoints that evidence is almost always a
 **Kaplan-Meier (KM) curve** plus a baseline-characteristics table.
 
-mlumr handles this exactly as for its other families: the comparator arm is
+mlumr handles this exactly as for its other families: each published arm is
 represented by **reconstructed pseudo-IPD**, event/censoring times digitized
 from the published KM curve (e.g. with the Guyot algorithm), and the model
-integrates the individual-level survival likelihood over the comparator's
-covariate distribution, transporting the index-derived survival model to the
-comparator (or any) population. The *unanchored* setting removes the need for a
+integrates the individual-level survival likelihood over that arm's
+covariate distribution, transporting the survival model the patients inform to
+the population of any study. The *unanchored* setting removes the need for a
 common arm but **still relies on conditional constancy / the
 shared-prognostic-factor assumption** (SPFA).
 
 ## The ML-UMR survival model
 
 For a proportional-hazards distribution ML-UMR models the individual hazard
-$$h(t\mid x)=h_0(t)\exp(\mu_k+x^\top\beta_k),$$
-with a parametric or M-spline baseline $h_0(t)$; accelerated-failure-time
-distributions instead scale time by $\exp(\mu_k+x^\top\beta_k)$. The index IPD
-enters through the usual survival likelihood; the comparator's reconstructed
+$$h(t\mid x)=h_{0a}(t)\exp(\mu_a+x^\top\beta_{k(a)}),$$
+for a patient of arm $a$, on treatment $k(a)$, with a parametric or M-spline
+baseline $h_{0a}(t)$; accelerated-failure-time distributions instead scale time
+by $\exp(\mu_a+x^\top\beta_{k(a)})$. The patients
+enter through the usual survival likelihood; an arm's reconstructed
 pseudo-IPD contributes a likelihood **integrated over its covariate
 distribution** $f_{\text{AgD}}(x)$,
 $$\ell_{\text{AgD}}=\sum_j\log\!\int h(t_j\mid x)^{\delta_j}\,S(t_j\mid x)\,f_{\text{AgD}}(x)\,dx,$$
@@ -101,7 +99,7 @@ quantities follow from the marginal survival
 $\bar S(t)=\mathbb{E}_x[S(t\mid x)]$ and marginal hazard
 $\bar h(t)=\mathbb{E}_x[h(t\mid x)S(t\mid x)]/\mathbb{E}_x[S(t\mid x)]$. Because
 hazard ratios are **non-collapsible**, the marginal log HR is time-varying even
-under conditional PH, so we report it as a curve (`predict(type = "loghr")`)
+under conditional PH, so we report it as a curve over the fitted times
 and lean on the collapsible RMST estimands for scalar summaries.
 
 ## Survival distributions
@@ -122,8 +120,9 @@ Poisson rate ratio. For AFT distributions a population time ratio requires both
 a shared baseline shape and a shared coefficient vector; under the default
 `aux_by = ".study"`, or under the relaxed model, `marginal_effects()` reports
 `EXP_DELTA_ETA` instead and an explicit request for `"tr"` is an error.
-`predict(type = "loghr")` gives the time-varying marginal log hazard ratio curve
-(null 0). The
+`marginal_effects(effect = "hr", at_time = )` gives the time-varying marginal
+hazard ratio at any fitted times. For one patient-level and one aggregate study,
+`predict(type = "loghr")` gives its logarithm as a curve (null 0). The
 `"gengamma"` form is the generalized gamma restricted to positive Lawless shape
 `Q` (`Q = 1 / sqrt(aux2) > 0`); it nests the Weibull, gamma, and (as a limit)
 log-normal, but does not cover negative-`Q` shapes (use an `"mspline"` baseline
@@ -150,74 +149,62 @@ Surv(lower, upper, type = "interval2")  # interval censoring
 
 ## The data: progression-free survival in NDMM
 
-* **Index (IPD).** Patient-level progression-free survival for **lenalidomide**
-  (`Len`) maintenance from the McCarthy2012 study.
-* **Comparator (AgD).** A reconstructed KM curve plus covariate moments for
-  **thalidomide** (`Thal`) from the Morgan2012 study.
+* **Patient-level data (IPD).** Progression-free survival on **lenalidomide**
+  (`Len`) maintenance in Attal2012, McCarthy2012 and Palumbo2014.
+* **Aggregate data (AgD).** A reconstructed KM curve plus covariate moments for
+  lenalidomide in Jackson2019 and for **thalidomide** (`Thal`) in Morgan2012.
 
 We adjust for age, ISS stage III, complete/very-good-partial response, and sex.
+Age stays in years, as in multinma's own NDMM example, so its coefficient reads
+as a per-year log hazard ratio.
 
 ```{r data}
-data("ndmm_ipd")        # bundled with mlumr (copied from multinma, GPL-3)
-data("ndmm_agd")        # reconstructed pseudo-IPD (KM)
-data("ndmm_agd_covs")   # covariate moments for the AgD arm
+data("ndmm_studies_ipd")        # bundled with mlumr (from multinma, GPL-3)
+data("ndmm_studies_agd")        # reconstructed pseudo-IPD (KM)
+data("ndmm_studies_agd_covs")   # covariate moments, one row per AgD arm
 
 covs <- c("age", "iss_stage3", "response_cr_vgpr", "male")
-
-# Index IPD: McCarthy2012, lenalidomide. Age stays in years, as in multinma's
-# own NDMM example, so the coefficient reads as a per-year log hazard ratio.
-ipd_one <- ndmm_ipd[ndmm_ipd$study == "McCarthy2012" & ndmm_ipd$treatment == "Len", ]
-
-# Comparator AgD: Morgan2012, thalidomide (pseudo-IPD + covariate moments).
-agd_one <- ndmm_agd[ndmm_agd$study == "Morgan2012" & ndmm_agd$treatment == "Thal", ]
-cv <- ndmm_agd_covs[ndmm_agd_covs$study == "Morgan2012" & ndmm_agd_covs$treatment == "Thal", ]
-agd_one$age_mean         <- cv$age_mean
-agd_one$age_sd           <- cv$age_sd
-agd_one$iss_stage3_prop       <- cv$iss_stage3_prop        # proportions (binary covariates)
-agd_one$response_cr_vgpr_prop <- cv$response_cr_vgpr_prop
-agd_one$male_prop             <- cv$male_prop
+ipd <- ndmm_studies_ipd
+agd <- merge(ndmm_studies_agd, ndmm_studies_agd_covs, by = c("study", "treatment"))
 ```
 
 ## Covariate balance
 
-Population adjustment is motivated by the fact that the two single-arm populations
-differ on prognostic factors. Comparing the index sample means against the
-published comparator means shows the imbalance we must adjust for:
+Population adjustment is motivated by the fact that the study populations
+differ on prognostic factors. The sample means of the patient-level studies
+against the published means of the others show the imbalance we must adjust for:
 
 ```{r balance}
-balance <- data.frame(
-  Covariate = c("Age (years)", "ISS stage III (prop.)",
-                "CR/VGPR response (prop.)", "Male (prop.)"),
-  Index_Len = c(mean(ipd_one$age), mean(ipd_one$iss_stage3),
-                mean(ipd_one$response_cr_vgpr), mean(ipd_one$male)),
-  Comparator_Thal = c(agd_one$age_mean[1], agd_one$iss_stage3_prop[1],
-                      agd_one$response_cr_vgpr_prop[1], agd_one$male_prop[1])
-)
-knitr::kable(balance, caption = "Prognostic-factor balance: McCarthy2012 Len vs Morgan2012 Thal")
+agd_means <- ndmm_studies_agd_covs[, c("study", "treatment", "age_mean",
+                                       "iss_stage3_prop",
+                                       "response_cr_vgpr_prop", "male_prop")]
+names(agd_means) <- c("study", "treatment", covs)
+ipd_means <- aggregate(ipd[, covs], ipd[, c("study", "treatment")], mean)
+knitr::kable(rbind(cbind(data = "IPD", ipd_means), cbind(data = "AgD", agd_means)),
+             digits = 3, row.names = FALSE,
+             caption = "Mean of each prognostic factor by study")
 ```
 
-The observed Kaplan-Meier curves (index IPD and the reconstructed comparator
-pseudo-IPD) show the crude, unadjusted survival difference:
+The observed Kaplan-Meier curves, of the patients and of the reconstructed
+pseudo-IPD, show the crude, unadjusted survival of each study arm:
 
-```{r km, fig.height = 4.9}
-km_obs <- rbind(
-  data.frame(eventtime = ipd_one$eventtime, status = ipd_one$status,
-             arm = "Lenalidomide"),
-  data.frame(eventtime = agd_one$eventtime, status = agd_one$status,
-             arm = "Thalidomide")
-)
+```{r km, fig.height = 5.2}
+km_cols <- c("eventtime", "status", "study", "treatment")
+km_obs <- rbind(ipd[, km_cols], agd[, km_cols])
+km_obs$arm <- paste0(km_obs$study, " (", km_obs$treatment, ")")
 # The displayed observed curves use ggsurvfit: step lines with censoring marks
 # and a numbers-at-risk table, the standard survival-reporting layout. (The
 # predicted-vs-observed overlay further down draws its KM with mlumr's geom_km().)
-arm_cols <- c("Lenalidomide" = "#00BA38",   # green (index)
-              "Thalidomide" = "#F8766D")    # red (comparator)
+arm_cols <- c("Attal2012 (Len)" = "#00441B", "McCarthy2012 (Len)" = "#238B45",
+              "Palumbo2014 (Len)" = "#74C476", "Jackson2019 (Len)" = "#00BA38",
+              "Morgan2012 (Thal)" = "#F8766D")
 ggsurvfit::survfit2(survival::Surv(eventtime, status) ~ arm, data = km_obs) |>
   ggsurvfit::ggsurvfit(linewidth = 0.7) +
-  ggsurvfit::add_censor_mark(shape = 3, size = 1.6, alpha = 0.7) +
-  ggsurvfit::add_risktable(risktable_stats = "n.risk", size = 3.2) +
+  ggsurvfit::add_censor_mark(shape = 3, size = 1.2, alpha = 0.5) +
+  ggsurvfit::add_risktable(risktable_stats = "n.risk", size = 3) +
   scale_color_manual(values = arm_cols) +
   scale_fill_manual(values = arm_cols) +
-  scale_x_continuous(breaks = seq(0, 60, 10)) +
+  scale_x_continuous(breaks = seq(0, 70, 10)) +
   scale_y_continuous(
     breaks = seq(0, 1, 0.1),                       # gridline at every 0.1
     labels = function(b) ifelse(round(b * 10) %% 2 == 0,  # label 0, 0.2, .., 1
@@ -230,68 +217,124 @@ ggsurvfit::survfit2(survival::Surv(eventtime, status) ~ arm, data = km_obs) |>
 
 ## Setting up the ML-UMR data
 
-The index IPD uses `family = "survival"` with `time`/`status` columns; the
-comparator uses **`set_agd_surv()`**, which takes the reconstructed pseudo-IPD
-*plus* the covariate moments from the baseline table.
+A patient-level source uses `family = "survival"` with `time`/`status` columns;
+a published curve uses **`set_agd_surv()`**, which takes the reconstructed
+pseudo-IPD *plus* the covariate moments from the baseline table. Each study is
+one source, and `combine_data()` takes the two lists.
 
 ```{r setup-data}
-ipd <- set_ipd(ipd_one, treatment = "treatment", covariates = covs,
-               family = "survival", time = "eventtime", status = "status")
+ipd_sources <- lapply(split(ipd, ipd$study), set_ipd, treatment = "treatment",
+                      covariates = covs, family = "survival",
+                      time = "eventtime", status = "status", study = "study")
+agd_sources <- lapply(split(agd, agd$study), set_agd_surv,
+                      treatment = "treatment", time = "eventtime",
+                      status = "status", study = "study",
+                      cov_means = c("age_mean", "iss_stage3_prop",
+                                    "response_cr_vgpr_prop", "male_prop"),
+                      cov_sds   = c("age_sd", NA, NA, NA),
+                      cov_types = c("continuous", "binary", "binary", "binary"))
 
-agd <- set_agd_surv(agd_one, treatment = "treatment",
-                    time = "eventtime", status = "status",
-                    cov_means = c("age_mean", "iss_stage3_prop", "response_cr_vgpr_prop", "male_prop"),
-                    cov_sds   = c("age_sd", NA, NA, NA),
-                    cov_types = c("continuous", "binary", "binary", "binary"))
-
-dat <- suppressWarnings(combine_data(ipd, agd))
-dat <- suppressWarnings(add_integration(
-  dat, n_int = 64,
+net <- combine_data(ipd = unname(ipd_sources), agd = unname(agd_sources))
+net <- suppressWarnings(add_integration(
+  net, n_int = 64,
   # Age is right-skewed, so a gamma marginal, matching multinma's NDMM example.
   age              = distr(qgamma, mean = age_mean, sd = age_sd),
   iss_stage3       = distr(qbern, prob = iss_stage3_mean),
   response_cr_vgpr = distr(qbern, prob = response_cr_vgpr_mean),
   male             = distr(qbern, prob = male_mean)))
-dat
+net
 ```
+
+The 64 integration points are multinma's setting for this example and the
+survival default here. `check_integration()` says what they resolve:
+
+```{r surv-check-int}
+int_check <- check_integration(net)
+```
+
+The margins of both arms are within their budgets. The correlations of the
+points are not: at 64 points they depart from their targets, and move when the
+points are doubled, by several times the budget, and even at 256 the largest
+move is about a quarter over it. Whether that moves an estimand is a different question, and
+`check_resolution()` answers it on a fit, under *Convergence* below.
+
+### Populations and identification
+
+`compare_populations()` measures the overlap of every pair of studies on all
+covariates together. The comparison with thalidomide leans on the overlap of
+the lenalidomide studies with Morgan2012.
+
+```{r surv-populations}
+compare_populations(net)
+```
+
+`check_identification()` reports which studies inform each slope under a planned
+layout. Each reconstructed curve counts as one arm, whatever its number of
+events: for the location of the linear predictor its covariate means are what it
+gives, and it may add to that through its shape. Under shared slopes the
+patient-level studies inform every slope. The table also lists the baseline
+shape groups of `aux_by` and says which shape rests on a reconstructed arm
+alone; such a shape absorbs part of what a curve says beyond its location.
+
+```{r surv-identification}
+check_identification(net, model = "spfa")
+```
+
+`mlumr()` builds the same table before sampling and keeps it with the fit: a
+slope the arms' locations leave exactly aliased stops the fit, one that is not
+established gives a warning, and `check_identification()` of the fit prints the
+table again.
 
 ## Frequentist benchmarks
 
-The **naive** comparison is an unadjusted Cox model (a log hazard ratio), ignoring
-the covariate imbalance. Survival **STC** fits a parametric model to the index IPD
-and transports it to the comparator population by G-computation, returning a
-restricted-mean-survival-time (RMST) difference via `flexsurv`. Both are fast
-frequentist reference points for the Bayesian fit below (the two estimands, log
-HR and RMST difference, are on different scales, so each is compared like for
-like later). By default `stc()` fits each arm on its own, the counterpart of the
-study-specific baselines used below; `aux_by = "none"` fits one baseline shape
-shared by both arms, the counterpart of `mlumr(aux_by = "none")`.
+The **naive** comparison is one unadjusted Cox model of every arm, with the arms
+of each treatment pooled by their patients, ignoring the covariate imbalance.
+Survival **STC** fits a parametric model to each patient-level arm and
+transports it to a target population by G-computation, via `flexsurv`,
+returning a restricted-mean-survival-time (RMST) difference among other
+effects. An aggregate arm is known only in its own population, so against
+thalidomide the target is Morgan2012. Both are fast frequentist reference points
+for the Bayesian fit below. By default `stc()` fits each arm on its own, the
+counterpart of the study-specific baselines used below; `aux_by = "none"` fits
+one baseline shape shared by the arms, the counterpart of
+`mlumr(aux_by = "none")`.
 
 RMST is an integral to a restriction time, so two RMST differences computed to
 different horizons are different estimands and must not be placed side by side.
 Without `rmst_horizon`, `mlumr()` and `stc()` both integrate to the follow-up
-both studies observed, the smaller of the two studies' largest observed times,
-for every baseline, so their defaults agree; a horizon past either study's
-follow-up would extrapolate that study's curve, and both functions warn about
-it. We compute that horizon once here and pass it to every estimator below, so
-each RMST estimate states its horizon rather than leaving it to a default.
+every study observed, the smallest of the studies' largest observed times, for
+every baseline, so their defaults agree; a horizon past a study's follow-up
+would extrapolate that study's curve, and both functions warn about it. We
+compute that horizon once here and pass it to every estimator below, so each
+RMST estimate states its horizon rather than leaving it to a default.
 
 ```{r horizon}
-# The follow-up both arms in THIS analysis actually observed, taken from the two
-# subsets that were combined above rather than from the full bundled datasets.
-# Every RMST estimate in this vignette is integrated to this time, so the forest
-# plot compares like with like.
-tau_rmst <- min(max(ipd_one$eventtime), max(agd_one$eventtime))
+# The follow-up every study in this analysis actually observed. Every RMST
+# estimate in this vignette is integrated to this time, so the forest plot
+# compares like with like.
+tau_rmst <- min(tapply(c(ipd$eventtime, agd$eventtime),
+                       c(ipd$study, agd$study), max))
 tau_rmst
 ```
 
 ```{r benchmarks}
-res_naive <- naive(dat)                            # unadjusted Cox log HR
-res_stc   <- stc(dat, distribution = "weibull", seed = 2026,
-                 rmst_horizon = tau_rmst)          # G-computation RMST diff
-res_naive
-res_stc
+res_naive <- as.data.frame(naive(net, pool = "treatment", weights = "n",
+                                 rmst_horizon = tau_rmst))
+knitr::kable(res_naive, digits = 3, caption = "Naive contrast, unadjusted")
+res_stc <- as.data.frame(stc(net, population = "Morgan2012",
+                             distribution = "weibull", seed = 2026,
+                             rmst_horizon = tau_rmst))
+res_stc <- res_stc[res_stc$adjustment == "adjusted", ]
+knitr::kable(res_stc[, c("contrast", "effect", "estimate", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "STC by G-computation, population of Morgan2012")
 ```
+
+The two benchmarks disagree. The naive hazard ratio favors lenalidomide clearly,
+while adjusted to the population of Morgan2012 none of the three patient-level
+arms is separated from thalidomide. Most of the lenalidomide patients behind the
+naive figure are those of Jackson2019, for which STC has no adjusted contrast,
+since neither arm has patient data.
 
 ## Fitting the ML-UMR models
 
@@ -303,30 +346,33 @@ multinma's `~ (covariates) * .trt` interaction specification, a **relaxed** mode
 that lets the prognostic effects differ by treatment (effect modification). A
 Weibull proportional-hazards model is fit alongside as a parametric comparison.
 The settings (64 integration points, 4 chains of 2000 iterations, cubic M-spline
-with 7 internal knots) match multinma's NDMM example.
+with 7 internal knots) match multinma's NDMM example. Each study has an intercept
+of its own (`intercepts = "study"`, the default), so the four lenalidomide arms
+are not pooled in the model; they are averaged when an effect is reported.
 `prior_aux` (shape/scale) and `prior_smooth` (M-spline smoothing SD) supplement
 the usual priors; see `vignette("fitting-and-diagnostics")`.
 
 The baseline hazard is estimated **separately for each study**
 (`aux_by = ".study"`, the default), as in multinma, where `.study` is always
-part of the stratification. Two single-arm trials rarely share a hazard shape,
+part of the stratification. Single-arm trials rarely share a hazard shape,
 and forcing one on them would impose proportional hazards *across* studies,
 which nothing in an unanchored design supports; a shared shape is available as
-`aux_by = "none"` when the two Kaplan-Meier curves plainly agree. (As in
+`aux_by = "none"` when the Kaplan-Meier curves plainly agree, and
+`aux_by = ".trt"` gives the studies of a treatment one shape. (As in
 multinma, `aux_by = NULL` also means a baseline per study, so `"none"` is a
 mlumr-specific spelling for a model multinma cannot fit.) Identification
 survives because each study gets its **own knots over its own observed
 support** (as in multinma's default `type = "quantile"`) and its spline
 coefficients are a simplex, which pins that study's cumulative hazard to 1 at a
 time the study actually observed. Both halves matter: a single pooled basis
-spanning the longer study would leave the shorter one with basis functions it
+spanning the longest study would leave a shorter one with basis functions it
 never observes, and the likelihood would then be exactly flat along a direction
 that trades the spline scale against the study intercept.
 
 One consequence matters for reading everything below. The marginal hazard ratio
 is time-varying in *any* case, because it weights the covariate distribution by
-each arm's own survival and the two risk sets diverge; with two baseline shapes
-it additionally picks up the ratio of the baselines. So the scalar hazard ratio
+each arm's own survival and the two risk sets diverge; with different baseline
+shapes it additionally picks up the ratio of the baselines. So the scalar hazard ratio
 is only its value at one instant, and the printed result names that instant
 in its **`at_time`** column. Between arms of different baseline shapes, as in
 every fit here (a shape per study, the default), it has no default time:
@@ -334,38 +380,60 @@ every fit here (a shape per study, the default), it has no default time:
 `effect = "hr"` needs `at_time`, one or more fitted prediction times. When the
 arms share one baseline shape (`aux_by = "none"`, or an exponential) its
 default is the $t \rightarrow 0$ limit (`at_time = 0`); an accelerated
-failure time fit has no evaluation time. `predict(type = "loghr")` gives the
+failure time fit has no evaluation time. All fitted times together give the
 whole curve, and the **RMST difference is the estimand that does not depend on
 when you look**.
 
 ```{r fit-mspline}
 # Primary: cubic M-spline baseline (the multinma NDMM survival model)
-fit_mspline <- mlumr(dat, model = "spfa", distribution = "mspline", n_knots = 7,
+fit_mspline <- mlumr(net, model = "spfa", distribution = "mspline", n_knots = 7,
                      rmst_horizon = tau_rmst,
                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
 ```{r fit-mspline-relaxed}
 # Relaxed M-spline: treatment-specific prognostic effects (effect modification),
-# the unanchored analogue of multinma's ~ (covariates) * .trt. beta_comparator is
-# identified only by the reconstructed comparator likelihood, so we regularize it
-# with a tighter autoscaled prior (see the caveat at the end of this vignette).
-fit_mspline_relaxed <- mlumr(dat, model = "relaxed", distribution = "mspline",
+# the unanchored analogue of multinma's ~ (covariates) * .trt. The slopes of
+# thalidomide rest on one reconstructed curve, so they are regularized with a
+# tighter autoscaled prior, which also applies to the slopes of lenalidomide
+# (see the caveat in the section on effect modification).
+fit_mspline_relaxed <- mlumr(net, model = "relaxed", distribution = "mspline",
                              n_knots = 7, rmst_horizon = tau_rmst,
-                             prior_beta_comparator = prior_normal(0, 1, autoscale = TRUE),
+                             prior_beta = prior_normal(0, 1, autoscale = TRUE),
                              chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                              refresh = 0)
 ```
 
+In a call of one patient-level and one aggregate study,
+`prior_beta_comparator` sets the prior of the comparator's slopes alone. Data of
+several studies have no single comparator, so `prior_beta` holds for every
+slope group.
+
 ```{r fit-weibull}
 # Parametric comparison: Weibull proportional hazards
-fit_weibull <- mlumr(dat, model = "spfa", distribution = "weibull",
+fit_weibull <- mlumr(net, model = "spfa", distribution = "weibull",
                      rmst_horizon = tau_rmst,
                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
 ```{r fit-summary}
 summary(fit_mspline)
+b <- fit_mspline$summary[grepl("^beta\\[", fit_mspline$summary$variable), ]
+knitr::kable(data.frame(covariate = covs, b[, c("mean", "2.5%", "97.5%", "Rhat")],
+                        check.names = FALSE),
+             digits = 3, row.names = FALSE,
+             caption = "Shared prognostic effects (conditional log hazard ratios)")
+```
+
+The knots of each study were placed by `make_knots()`, which returns the ones
+`mlumr()` uses for the same data and arguments: one set per study under
+`aux_by = ".study"`, one per treatment under `".trt"`. An edited copy can be
+passed back as `knots`.
+
+```{r knots}
+knots <- make_knots(net, n_knots = 7)
+round(sapply(knots, `[[`, "internal"), 1)
+sapply(knots, `[[`, "boundary")
 ```
 
 ### Priors
@@ -379,16 +447,17 @@ passed to Stan:
 prior_summary(fit_mspline)
 ```
 
-The posterior intercepts (log-baseline scale) versus their $\mathrm{N}(0,10)$ prior:
+The posterior intercepts of McCarthy2012 and Morgan2012 (log-baseline scale)
+versus their $\mathrm{N}(0,10)$ prior:
 
 ```{r prior-post, fig.height = 2.6}
-plot_prior_posterior(fit_mspline, pars = c("mu_index", "mu_comparator"))
+plot_prior_posterior(fit_mspline, pars = c("mu[2]", "mu[5]"))
 ```
 
 ### Convergence
 
 `mlumr()` warns automatically about divergences, treedepth saturation, high
-$\hat R$, and low effective sample size. They are clean here:
+$\hat R$, and low effective sample size. The numbers behind those checks:
 
 ```{r diagnostics}
 data.frame(
@@ -398,6 +467,24 @@ data.frame(
   min_ESS      = round(min(fit_mspline$summary$n_eff, na.rm = TRUE))
 )
 ```
+
+The correlations of the 64 integration points were still moving in the check
+above. `check_resolution()` asks what that is worth on the scale of an estimand:
+it rebuilds the points at twice their number and compares the estimand with its
+posterior SD.
+
+```{r surv-resolution}
+check_resolution(fit_weibull,
+                 effects = list(population = "Morgan2012", effect = "rmstd",
+                                pool = "treatment", weights = "n"),
+                 predictions = NULL)
+```
+
+A shift within the tolerance says that 64 points resolve this estimand although
+their correlations are not exact. Beyond it the remedy is more points, and
+`check_resolution(fit, refit = TRUE)` refits with them. "Not assessed" says that
+the Monte Carlo error of the check is too large to place the shift on either
+side of the tolerance, which more draws or that refit settles.
 
 ## Treatment effects
 
@@ -409,77 +496,97 @@ horizon is a different estimand. With a baseline shape per study, as here, the
 marginal hazard ratio (`HR`, natural scale, null 1) changes with time and has
 no default time, so `effect = "all"` leaves it out; it is asked for at chosen
 fitted times with `at_time`, and each row names its time. For accelerated
-failure time distributions the scalar is a time ratio (`TR`) only when the two
-studies share one baseline shape and one coefficient vector; otherwise it is
+failure time distributions the scalar is a time ratio (`TR`) only when the
+arms share one baseline shape and one coefficient vector; otherwise it is
 the exponentiated linear-predictor contrast (`EXP_DELTA_ETA`). The hazard ratio
-is exponentiated from the log hazard ratio, while `predict(type = "loghr")`
-remains on the log scale:
+is exponentiated from the log hazard ratio:
 
 ```{r effects}
-knitr::kable(marginal_effects(fit_mspline, effect = "all"),
+# Lenalidomide's four arms are averaged with their patients as weights.
+effects_in <- function(fit, population, effect = "all", ...) {
+  marginal_effects(fit, population = population, effect = effect,
+                   pool = "treatment", weights = "n", ...)
+}
+targets <- c("McCarthy2012", "Morgan2012")
+knitr::kable(effects_in(fit_mspline, targets), digits = 3,
    caption = "M-spline population-standardized effects (Len vs Thal)")
+```
+
+`population` names the target, any study or a `newdata` frame. Two are shown:
+McCarthy2012, a study with patient data, and Morgan2012, the population in which
+thalidomide was observed. `pool = "treatment"` averages the arms of lenalidomide
+with the weights stated; without it there is one contrast per lenalidomide arm,
+which shows how much the four studies disagree after adjustment:
+
+```{r surv-effects-arms}
+knitr::kable(marginal_effects(fit_mspline, population = "Morgan2012",
+                              effect = "rmstd"), digits = 2,
+   caption = "RMST difference (months) of each lenalidomide arm vs thalidomide, population of Morgan2012")
 ```
 
 The cumulative hazard ratio is the ratio of the two marginal cumulative
 hazards, `-log` of the standardized survival, at the horizon itself. The
-two-treatment STC benchmark reports the same quantity at the same horizon in
-the comparator population, so the two can be set side by side, but it is not
+STC benchmark reports the same quantity at the same horizon in
+the population of Morgan2012, so the two can be set side by side, but it is not
 a hazard ratio: it is specific to the population, not collapsible, depends on
-the horizon, is unstable when the comparator's cumulative hazard is near zero,
+the horizon, is unstable when a treatment's cumulative hazard is near zero,
 and can hide hazards that cross. The hazard ratio itself, at three fitted
 times, shows how far it moves over follow-up:
 
 ```{r hr-times}
-knitr::kable(marginal_effects(fit_mspline, effect = "hr",
-                              at_time = c(1.4, 22.4, 64.4)),
-   caption = "M-spline marginal hazard ratios at three fitted times (Len vs Thal)")
+# Three of the fit's own prediction times.
+hr_times <- fit_mspline$pred_times[
+  c(1, round(length(fit_mspline$pred_times) / 2), length(fit_mspline$pred_times))]
+knitr::kable(effects_in(fit_mspline, "Morgan2012", "hr", at_time = hr_times),
+   digits = 3,
+   caption = "M-spline marginal hazard ratios at three fitted times (Len vs Thal), population of Morgan2012")
 ```
 
 Because hazard ratios are non-collapsible, the **marginal** hazard ratio is
-time-varying even under conditional PH. Plot `predict(type = "loghr")` directly;
-its `plot()` method draws the credible band, facets by population, and adds the
-null line at 0:
+time-varying even under conditional PH. `at_time` takes all the fitted times, and
+the hazard ratio with its credible band can be drawn over follow-up. (With one
+patient-level and one aggregate study, `plot(predict(fit, type = "loghr"))`
+draws the curve on the log scale; data of several studies have more than one
+pair of arms, so there the contrast is asked of `marginal_effects()`.)
 
-```{r loghr, fig.height = 3.5}
-plot(predict(fit_mspline, type = "loghr"))
+```{r loghr, fig.height = 4.5}
+hr_curve <- as.data.frame(effects_in(fit_mspline, "Morgan2012", "hr",
+                                     at_time = fit_mspline$pred_times))
+ggplot(hr_curve, aes(at_time, mean)) +
+  geom_ribbon(aes(ymin = q2.5, ymax = q97.5), alpha = 0.2) +
+  geom_line() +
+  geom_hline(yintercept = 1, linetype = 2) +
+  scale_y_log10() +
+  labs(x = "Months", y = "Marginal hazard ratio, Len vs Thal",
+       subtitle = "Population of Morgan2012")
 ```
 
-A forest plot of the collapsible RMST difference. The Bayesian estimate is shown
-in the **index population**, which is the decision-relevant target for HTA: cost-
+A forest plot of the collapsible RMST difference. Which population is the
+decision-relevant target is a question about the application: cost-
 effectiveness models are built for the population a reimbursement decision is
-about, and that is normally the index trial's, not the comparator's
-[@ChandlerIshakTransport]. The STC benchmark is a comparator-population estimand by
-construction, so ML-UMR is shown in both populations: the comparator row is the
-like-for-like comparison with STC, and the index row is the decision-relevant
-estimand. (The naive Cox estimate is a log hazard ratio, a different scale, so
-it is reported under *Frequentist benchmarks* above rather than on this axis.)
+about, and that is often close to the trial with patient data
+[@ChandlerIshakTransport]. The STC benchmark against thalidomide is an estimand
+of Morgan2012's population by construction, so ML-UMR is shown in both
+populations: the Morgan2012 rows are the like-for-like comparison with STC.
+STC has one contrast for each patient-level lenalidomide arm.
 
-```{r forest, fig.height = 4.2}
-# Every ML-UMR fit, in both target populations, on the collapsible RMST scale.
+```{r forest, fig.height = 5}
 # Each row must be integrated to the SAME restriction time or the plot compares
 # different estimands, so check that before drawing rather than assuming it.
-rd <- function(fit) marginal_effects(fit, effect = "rmstd", population = "both")
-pop <- function(d, which) d[d$population == which, ]
-rd_ms  <- rd(fit_mspline)
-rd_rel <- rd(fit_mspline_relaxed)
-rd_wb  <- rd(fit_weibull)
-stopifnot(all.equal(unique(c(rd_ms$horizon, rd_rel$horizon, rd_wb$horizon,
-                             res_stc$horizon)), tau_rmst))
-row <- function(d, which) pop(d, which)[, c("mean", "q2.5", "q97.5")]
-bayes <- rbind(row(rd_ms, "Index"),  row(rd_ms, "Comparator"),
-               row(rd_rel, "Index"), row(rd_rel, "Comparator"),
-               row(rd_wb, "Index"),  row(rd_wb, "Comparator"))
-forest_df <- data.frame(
-  label = c("STC (flexsurv, comparator pop.)",
-            "ML-UMR M-spline SPFA (index pop.)",
-            "ML-UMR M-spline SPFA (comparator pop.)",
-            "ML-UMR M-spline relaxed (index pop.)",
-            "ML-UMR M-spline relaxed (comparator pop.)",
-            "ML-UMR Weibull SPFA (index pop.)",
-            "ML-UMR Weibull SPFA (comparator pop.)"),
-  est = c(res_stc$rmst_diff, bayes$mean),
-  lo  = c(res_stc$ci_lower,  bayes$q2.5),
-  hi  = c(res_stc$ci_upper,  bayes$q97.5)
+fits <- list(`M-spline SPFA` = fit_mspline, `M-spline relaxed` = fit_mspline_relaxed,
+             `Weibull SPFA` = fit_weibull)
+bayes <- do.call(rbind, lapply(names(fits), function(nm) {
+  d <- as.data.frame(effects_in(fits[[nm]], targets, "rmstd"))
+  data.frame(label = paste0("ML-UMR ", nm, " (", d$population, ")"),
+             est = d$mean, lo = d$q2.5, hi = d$q97.5, horizon = d$horizon)
+}))
+stc_rmst <- res_stc[res_stc$effect == "RMSTD", ]
+stopifnot(all.equal(unique(bayes$horizon), tau_rmst))
+forest_df <- rbind(
+  data.frame(label = paste0("STC ", sub(" vs .*", "", stc_rmst$contrast),
+                            " (Morgan2012)"),
+             est = stc_rmst$estimate, lo = stc_rmst$lower, hi = stc_rmst$upper),
+  bayes[, c("label", "est", "lo", "hi")]
 )
 mlumr_forest(forest_df, ref_line = 0,
              x = "RMST difference (months)",
@@ -491,7 +598,7 @@ mlumr_forest(forest_df, ref_line = 0,
 
 ## Absolute predictions
 
-Absolute predicted survival summaries (RMST and median) for each treatment, then
+Absolute predicted survival summaries (RMST and median) for each arm, then
 the standardized survival and hazard curves. Median survival is obtained by
 linear interpolation on the fitted `pred_times` grid. If the true median falls
 before the first grid point there is still an exact known point to interpolate
@@ -502,48 +609,69 @@ estimate is still coarser there than a denser grid would give, so pass a
 expected.
 
 ```{r rmst-median}
-knitr::kable(predict(fit_mspline, type = "rmst"),    caption = "Restricted mean survival time")
-knitr::kable(predict(fit_mspline, type = "median"),  caption = "Median survival")
+knitr::kable(predict(fit_mspline, population = "Morgan2012", type = "rmst"),
+             digits = 2, caption = "Restricted mean survival time, population of Morgan2012")
+knitr::kable(predict(fit_mspline, population = "Morgan2012", type = "median"),
+             digits = 2, caption = "Median survival, population of Morgan2012")
 ```
 
-The model-based standardized survival curves. `predict()` returns **both**
-populations and its `plot()` method facets by population, so the index
-population (the decision-relevant target, see above) is shown alongside the
-comparator. `predict()` anchors the model curves at (time = 0, survival = 1);
-one manual scale keeps the index treatment green and the comparator red:
+`posterior_ranks()` ranks the treatments within each draw, here on the RMST to
+the fitted horizon with the arms of lenalidomide pooled by their patients.
+Longer survival is better (`lower_better = FALSE`). With two treatments the
+probability of the first rank is the probability that the pooled RMST
+difference favors that treatment:
 
-```{r surv-curves, fig.height = 4}
-surv_cols <- c(Len = "#00BA38", Thal = "#F8766D")   # green index, red comparator
-plot(predict(fit_mspline, type = "survival")) +
-  scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill"))
+```{r surv-ranks}
+posterior_ranks(fit_mspline, lower_better = FALSE, population = "Morgan2012",
+                type = "rmst", weights = "n")
+```
+
+Ranks on survival at one time (`type = "survival"`, `times = `) can differ from
+those on the RMST when the curves cross, which different shapes allow; state the
+time and report both when they disagree.
+
+The model-based standardized survival curves. The `plot()` method facets by
+population, colors by treatment and gives a line type to each study, and
+`predict()` anchors the model curves at (time = 0, survival = 1). One manual
+scale keeps lenalidomide green and thalidomide red:
+
+```{r surv-curves, fig.height = 4.5}
+surv_cols <- c(Len = "#00BA38", Thal = "#F8766D")
+trt_colors <- scale_color_manual(values = surv_cols,
+                                 aesthetics = c("colour", "fill"))
+plot(predict(fit_mspline, population = targets, type = "survival")) + trt_colors
 ```
 
 Each arm's own observed Kaplan-Meier is a check on the fitted curve for that arm,
 and it can only be read in the population the arm was observed in. `geom_km()`
-(mlumr's analogue of multinma's) draws them; the index arm's KM against the
-index-population curves, and the comparator arm's against the comparator-
-population curves:
+(mlumr's analogue of multinma's) draws them, one curve per study arm; `population`
+names the studies to draw. Each lies under its own arm's predicted curve, in the
+same color and line type:
 
-```{r surv-curves-km, fig.height = 3.4}
-plot(predict(fit_mspline, population = "index", type = "survival")) +
-  geom_km(dat, dat$index_treatment, marks = FALSE) +
-  scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill")) +
-  ggplot2::labs(subtitle = "Index population, with the observed Len KM")
+```{r surv-curves-km, fig.height = 3.8}
+plot(predict(fit_mspline, population = "McCarthy2012", type = "survival")) +
+  geom_km(net, population = "McCarthy2012", marks = FALSE) + trt_colors +
+  ggplot2::labs(subtitle = "Population of McCarthy2012, with its observed Len KM")
 
-plot(predict(fit_mspline, population = "comparator", type = "survival")) +
-  geom_km(dat, dat$comparator_treatment, marks = FALSE) +
-  scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill")) +
-  ggplot2::labs(subtitle = "Comparator population, with the observed Thal KM")
+plot(predict(fit_mspline, population = "Morgan2012", type = "survival")) +
+  geom_km(net, population = "Morgan2012", marks = FALSE) + trt_colors +
+  ggplot2::labs(subtitle = "Population of Morgan2012, with its observed Thal KM")
 ```
 
 The standardized **marginal hazard**, again in both populations. It is
-time-varying, and the two treatments' marginal hazards are non-proportional
+time-varying, and the marginal hazards of the arms are non-proportional
 after integrating over covariates even though the conditional model is PH:
 
-```{r hazard-curve, fig.height = 4}
-plot(predict(fit_mspline, type = "hazard")) +
-  scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill"))
+```{r hazard-curve, fig.height = 4.5}
+plot(predict(fit_mspline, population = targets, type = "hazard")) + trt_colors
 ```
+
+These predictions are for the arms observed. Under hierarchical intercepts a
+prediction can instead be made for a study not observed, and
+`study_effect = "mean"` averages the survival curves over the distribution of
+study effects; an average of curves is not the curve of an average study, and
+the effect on the linear predictor has no such average, so it is not
+available there. `?predict.mlumr_fit` gives the choices.
 
 ## Effect modification (relaxed M-spline model)
 
@@ -553,7 +681,7 @@ the **relaxed** model fitted above (`fit_mspline_relaxed`), which gives each
 treatment its own prognostic coefficients:
 
 ```{r relaxed}
-knitr::kable(marginal_effects(fit_mspline_relaxed, effect = "rmstd"),
+knitr::kable(effects_in(fit_mspline_relaxed, targets, "rmstd"), digits = 2,
    caption = "Relaxed M-spline RMST difference (effect modification, collapsible summary)")
 ```
 
@@ -562,35 +690,118 @@ so there is no single conditional HR. The scalar `HR` is then only the marginal
 hazard ratio at one instant, and the `at_time` column says which: the
 $t \rightarrow 0$ limit for an unstratified fit, and otherwise a time that
 `at_time` must give, since there is no default. Prefer
-`predict(type = "loghr")` for the time-varying contrast, or the collapsible
+the curve over all fitted times for the time-varying contrast, or the collapsible
 RMST estimands (`effect = "rmstd"` / `"rmstr"`), whose horizon is reported
-beside them. **Caveat (unanchored two-study setting).**
-Unlike multinma's connected network, here the comparator coefficients are
-identified *only* through the single reconstructed comparator likelihood, so the
-index-population relaxed estimand extrapolates them over the IPD covariate
-distribution and is correspondingly wide. We regularize `beta_comparator` with a
+beside them. **Caveat (one reconstructed curve).** Unlike multinma's connected
+network, here the only information on the thalidomide coefficients is the
+single reconstructed curve of Morgan2012. Its covariate means locate that curve
+and are absorbed by the study's intercept, so the slopes are reported as not
+established, and the fit warned about them. No layout of these data that gives
+thalidomide slopes of its own does better, since no patient records and no
+second arm of it are held. The relaxed fit is therefore a sensitivity analysis
+beside the shared-slope fit, which is the main one:
+
+```{r relaxed-identification}
+id <- check_identification(fit_mspline_relaxed, verbose = FALSE)
+id$parameters[, c("label", "covariate", "n_ipd", "identified", "basis")]
+```
+
+In the population of McCarthy2012 the relaxed estimand extrapolates those
+slopes over the patients and is correspondingly wide. We regularize them with a
 tighter autoscaled prior (set in the fit above), report both populations so the
-extra width of the index-population estimand is visible rather than hidden, and
-check `prior_sensitivity()`; see the *Relaxed-model identification* notes in
-`NEWS` and `?mlumr`.
+extra width is visible rather than hidden, and check `prior_sensitivity()`; see
+the *Relaxed-model identification* notes in `?mlumr`.
 
 ## Shape regression
 
-Proportional hazards between the arms rests on a shared baseline shape, and `aux_by = ".study"` lets each study have its own. A third route, between those two, lets the shape depend on the covariates: `aux_regression`, multinma's shape regression on mlumr's own shapes. For the Weibull the shape of a patient is the shape of its study at the covariate center times `exp(z' beta_aux)`; for the M-spline a covariate adds `z' beta_aux` to the log-ratio spline coefficients, each covariate's coefficients a random walk over the basis, so it bends the hazard smoothly in time. The coefficients are learned from the patients, who carry their covariates; a reconstructed comparator pseudo-patient averages its likelihood over the comparator's integration points, each with its own shape, and the shape is transported to a population with that population's covariates.
+Proportional hazards between the arms rests on a shared baseline shape, and
+`aux_by = ".study"` lets each study have its own. A third route, between those
+two, lets the shape depend on the covariates: `aux_regression`, multinma's
+shape regression on mlumr's own shapes. For the Weibull the shape of a patient
+is the shape of its study at the covariate center times `exp(z' beta_aux)`;
+for the M-spline a covariate adds `z' beta_aux` to the log-ratio spline
+coefficients, each covariate's coefficients a random walk over the basis, so
+it bends the hazard smoothly in time. The coefficients are learned from the
+patients, who carry their covariates; a reconstructed comparator
+pseudo-patient averages its likelihood over the comparator's integration
+points, each with its own shape, and the shape is transported to a population
+with that population's covariates.
 
-The prior is normal(0, 1) on the change of the log shape per IPD SD of the covariate (`prior_aux_reg`), and for the flexible baselines a half-normal(0, 1) on each covariate's random-walk SD (`prior_aux_reg_smooth`). With a shape that varies with the covariates the hazards of two arms are not proportional in any population, even with one shared shape, so the marginal hazard ratio has no default time, as between studies of different shapes: `marginal_effects()` reads it only at a positive `at_time`, `effect = "chr"` gives the cumulative hazard ratio at the RMST horizon, and the RMST estimands stay the recommended headline. `stc()` takes the same argument and fits the same model by maximum likelihood; `naive()` has no covariates and refuses it.
+The prior is normal(0, 1) on the change of the log shape per IPD SD of the
+covariate (`prior_aux_reg`), and for the flexible baselines a half-normal(0, 1)
+on each covariate's random-walk SD (`prior_aux_reg_smooth`). With a shape that
+varies with the covariates the hazards of two arms are not proportional in any
+population, even with one shared shape, so the marginal hazard ratio has no
+default time, as between studies of different shapes: `marginal_effects()`
+reads it only at a positive `at_time`, `effect = "chr"` gives the cumulative
+hazard ratio at the RMST horizon, and the RMST estimands stay the recommended
+headline.
 
-```{r shape-regression, eval = FALSE}
-fit_weibull_shape <- mlumr(dat, model = "spfa", distribution = "weibull",
+The question it answers here is whether age or ISS stage III changes how the
+hazard moves over follow-up, not only its level. The Weibull fit above is
+extended with both:
+
+```{r shape-regression}
+fit_weibull_shape <- mlumr(net, model = "spfa", distribution = "weibull",
                            aux_regression = ~ age + iss_stage3,
                            rmst_horizon = tau_rmst,
                            chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                            refresh = 0)
-summary(fit_weibull_shape)
-marginal_effects(fit_weibull_shape, effect = "rmstd")
-stc(dat, distribution = "weibull", aux_regression = ~ age + iss_stage3,
-    rmst_horizon = tau_rmst, seed = 2026)
+shape <- fit_weibull_shape$summary
+knitr::kable(shape[grepl("^beta_aux", shape$variable),
+                   c("variable", "mean", "2.5%", "97.5%", "Rhat")],
+             digits = 3, row.names = FALSE,
+             caption = "Coefficients of the log Weibull shape: age, then ISS stage III")
 ```
+
+A positive coefficient raises the Weibull shape, so the hazard of patients
+with a higher value of the covariate rises faster, or falls more slowly, than
+that of the others. A coefficient whose interval covers zero comfortably gives
+no reason to leave the simpler model.
+
+A shape coefficient needs data of its own. It is identified when its covariate
+varies within an arm of patients, as both do in three studies here, or between the covariate
+means of the arms that share a baseline shape. A covariate that varies only
+over the integration points of a reconstructed arm is not established, and the
+fit warns; one that varies nowhere, or is collinear with the others within the
+shape groups, is refused before sampling.
+
+The RMST contrasts of the two Weibull fits show what the extra flexibility
+does to the comparison, and the hazard ratio is read at two fitted times:
+
+```{r shape-regression-effects}
+rmstd_of <- function(fit, label) {
+  cbind(model = label,
+        as.data.frame(effects_in(fit, targets, "rmstd")))
+}
+knitr::kable(rbind(rmstd_of(fit_weibull, "one shape per study"),
+                   rmstd_of(fit_weibull_shape, "shape regression")),
+             digits = 2,
+             caption = "RMST differences with and without the shape regression")
+knitr::kable(effects_in(fit_weibull_shape, "Morgan2012", "hr",
+                        at_time = hr_times[2:3]),
+             digits = 3,
+             caption = "Marginal hazard ratios under the shape regression at two fitted times")
+```
+
+`stc()` takes the same argument and fits the same outcome model by maximum
+likelihood to each patient-level arm; `naive()` has no covariates and refuses it.
+
+```{r shape-regression-stc}
+stc_shape <- as.data.frame(stc(net, population = "Morgan2012",
+                               distribution = "weibull",
+                               aux_regression = ~ age + iss_stage3,
+                               rmst_horizon = tau_rmst, seed = 2026))
+knitr::kable(stc_shape[stc_shape$adjustment == "adjusted" &
+                         stc_shape$effect == "RMSTD",
+                       c("contrast", "estimate", "lower", "upper")],
+             digits = 2, row.names = FALSE,
+             caption = "STC RMST differences under the shape regression")
+```
+
+On a flexible baseline a shape regression uses one set of knots for every arm,
+whatever `aux_by` is, so that a covariate's coefficients refer to the same
+basis functions in each arm; `make_knots(aux_regression = )` returns them.
 
 ## Model comparison
 
@@ -607,117 +818,69 @@ The Weibull fit's own standardized effects, in both populations, so the
 baseline-shape choice can be judged on the estimand and not only on `looic`:
 
 ```{r weibull-effects}
-knitr::kable(marginal_effects(fit_weibull, effect = "all"),
+knitr::kable(effects_in(fit_weibull, targets), digits = 3,
    caption = "Weibull population-standardized effects (Len vs Thal), both populations")
 ```
 
-Its comparator-population cumulative hazard ratio, `r w <- marginal_effects(fit_weibull, effect = "chr", population = "comparator"); sprintf("%.3f (%.3f to %.3f)", w$q50, w$q2.5, w$q97.5)`, sits beside the STC
-benchmark's `r sprintf("%.3f (%.3f to %.3f)", res_stc$chr, exp(res_stc$log_chr_lower), exp(res_stc$log_chr_upper))`, read at the same horizon in the same population.
+Arm by arm, its cumulative hazard ratios sit beside those of the STC benchmark,
+which are read at the same horizon in the same population:
 
-```{r weibull-surv, fig.height = 4}
-plot(predict(fit_weibull, type = "survival")) +
-  scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill"))
+```{r weibull-chr}
+chr <- merge(res_stc[res_stc$effect == "CHR",
+                     c("contrast", "estimate", "lower", "upper")],
+             as.data.frame(marginal_effects(
+               fit_weibull, population = "Morgan2012",
+               effect = "chr"))[, c("contrast", "mean", "q2.5", "q97.5")],
+             by = "contrast")
+knitr::kable(chr, digits = 3,
+   caption = "Cumulative hazard ratios: STC (estimate, lower, upper) and Weibull ML-UMR (mean, q2.5, q97.5)")
+```
+
+```{r weibull-surv, fig.height = 4.5}
+plot(predict(fit_weibull, population = targets, type = "survival")) + trt_colors
 ```
 
 ## Log hazard ratios against the naive estimate
 
-The naive Cox estimate under *Frequentist benchmarks* is a log hazard ratio, so
-it is set against ML-UMR on that scale here, with ML-UMR in both target
-populations. With a baseline shape per study ML-UMR's marginal hazard ratio
-has no default time, so it is read at a time given: t = 1.4 months, the first
-prediction time, the start of follow-up. It is larger later (the table under
-*Treatment effects*), so this compares one instant, not the whole follow-up.
+The naive Cox estimate under *Frequentist benchmarks* is a hazard ratio, so it is
+set against ML-UMR on the log hazard ratio scale here, with ML-UMR in both target
+populations. With a baseline shape per study ML-UMR's marginal hazard ratio has
+no default time, so it is read at a time given: the middle of the three times
+under *Treatment effects*. This compares one instant, not the whole follow-up.
 
 ```{r lhr-table}
-# ML-UMR's marginal log HR in each population at t = 1.4 months, the first
-# prediction time, given explicitly: between arms of different shapes it has
-# no default time.
-lhr_at <- function(fit, pop) {
-  d <- marginal_effects(fit, effect = "hr", population = pop,
-                        at_time = fit$pred_times[1], summary = FALSE)
-  v <- log(d[[1L]])
-  data.frame(mean = mean(v), `2.5%` = unname(stats::quantile(v, 0.025)),
-             `97.5%` = unname(stats::quantile(v, 0.975)), check.names = FALSE)
+# The pooled hazard ratio is averaged on the log scale, so its quantiles map to
+# those of the log hazard ratio.
+lhr_at <- function(fit, population, label) {
+  d <- as.data.frame(effects_in(fit, population, "hr", at_time = hr_times[2]))
+  data.frame(Method = label, Population = d$population, `log HR` = log(d$q50),
+             `2.5%` = log(d$q2.5), `97.5%` = log(d$q97.5), check.names = FALSE)
 }
-
-# `fit$summary` stores coefficients under Stan's positional names, `beta[1]`
-# and so on; only `print()` relabels them as `beta[age]`. Look them up by
-# position so the prose below cannot silently cite an empty result.
-beta_mean <- function(fit, cov) {
-  k <- match(cov, fit$data$covariates)
-  # Fail loudly. An unmatched name gives `beta[NA]`, which matches nothing and
-  # renders as blank prose with no error, which is the failure this helper
-  # exists to avoid. A relaxed fit stores `beta_index[k]` and
-  # `beta_comparator[k]`, so `beta[k]` would be empty there too.
-  stopifnot(length(k) == 1L, !is.na(k), fit$model == "spfa")
-  out <- fit$summary$mean[fit$summary$variable == sprintf("beta[%d]", k)]
-  stopifnot(length(out) == 1L)
-  out
-}
-
-lhr_i     <- lhr_at(fit_mspline, "index")
-lhr_c     <- lhr_at(fit_mspline, "comparator")
-lhr_rel_i <- lhr_at(fit_mspline_relaxed, "index")
-lhr_rel_c <- lhr_at(fit_mspline_relaxed, "comparator")
-
-knitr::kable(data.frame(
-  Method = c("Naive Cox (unadjusted)",
-             "ML-UMR M-spline (SPFA, prognostic only)",
-             "ML-UMR M-spline (SPFA, prognostic only)",
-             "ML-UMR M-spline (relaxed, effect modification)",
-             "ML-UMR M-spline (relaxed, effect modification)"),
-  # The naive Cox row is standardized to no population; it contrasts the two
-  # crude arms. `vignette("choosing-a-method")` uses the same label.
-  Population = c("unstandardized", "index", "comparator", "index", "comparator"),
-  `log HR` = c(res_naive$estimate,
-               lhr_i$mean, lhr_c$mean, lhr_rel_i$mean, lhr_rel_c$mean),
-  `2.5%`   = c(res_naive$ci_lower,
-               lhr_i[["2.5%"]], lhr_c[["2.5%"]],
-               lhr_rel_i[["2.5%"]], lhr_rel_c[["2.5%"]]),
-  `97.5%`  = c(res_naive$ci_upper,
-               lhr_i[["97.5%"]], lhr_c[["97.5%"]],
-               lhr_rel_i[["97.5%"]], lhr_rel_c[["97.5%"]]),
-  check.names = FALSE), digits = 3,
-  caption = "Naive and ML-UMR log hazard ratios (ML-UMR at t = 1.4 months), in both target populations (Len vs Thal)")
+nv <- res_naive[res_naive$effect == "HR", ]
+lhr <- rbind(
+  # The naive Cox row is standardized to no population; it contrasts the crude
+  # arms. `vignette("choosing-a-method")` uses the same label.
+  data.frame(Method = "Naive Cox (unadjusted)", Population = "unstandardized",
+             `log HR` = log(nv$estimate), `2.5%` = log(nv$lower),
+             `97.5%` = log(nv$upper), check.names = FALSE),
+  lhr_at(fit_mspline, targets, "ML-UMR M-spline (SPFA, prognostic only)"),
+  lhr_at(fit_mspline_relaxed, targets,
+         "ML-UMR M-spline (relaxed, effect modification)"))
+knitr::kable(lhr, digits = 3, row.names = FALSE,
+  caption = sprintf("Naive and ML-UMR log hazard ratios (medians; ML-UMR at t = %.3g months), Len vs Thal", hr_times[2]))
 ```
 
-The SPFA and relaxed fits separate in an informative way. In the
-**comparator** population they agree almost exactly (`r sprintf('%.3f', lhr_c$mean)` and
-`r sprintf('%.3f', lhr_rel_c$mean)`). In the **index**
-population SPFA is close to its own comparator value (`r sprintf('%.3f', lhr_i$mean)`), but the relaxed
-model moves to `r sprintf('%.3f', lhr_rel_i$mean)`, roughly twice as far from the null, with an interval to
-match.
-
-This divergence should not be read as evidence of effect modification; it is
-attributable to weak identification. `beta_comparator` is informed only by the
-single reconstructed comparator curve, which constrains `beta'X` but not the
-direction of `beta`. The comparator-population estimand does not require that
-direction to be resolved, whereas the index-population estimand extrapolates it
-across the IPD covariate distribution. `marginal_effects()` reports the
-marginal posterior-to-prior variance change for each comparator coefficient for
-this reason. That quantity is descriptive: a small or negative value can signal
-sensitivity worth investigating, but it is not a fraction of information learned
-from the data and does not establish the source of the index-population result.
-
-Note where SPFA and relaxed agree and where they do not. In the comparator
-population, freeing the comparator coefficients costs precision without moving
-the estimate, which says the shared-effect assumption is not straining the data
-it can actually see. In the index population they part company. Read that as a
-statement about what two single-arm trials can identify rather than as a
-finding about the treatments: the honest summary here is the
-comparator-population contrast and the collapsible RMST difference, with the
-index-population relaxed value reported alongside its width rather than in
-place of them.
+The naive row pools the four lenalidomide studies by their patients. The ML-UMR
+rows average the log hazard ratios of the same four arms with the same weights,
+after adjustment, in one population and at one time. A difference between the
+two is therefore adjustment, the time of reading and non-collapsibility
+together.
 
 A note on estimands, since two kinds of log hazard ratio sit in one table. The
-naive figure is an unadjusted marginal Cox estimate, and ML-UMR reports a
-population-standardized marginal effect. The two ML-UMR SPFA values above are
-close (`delta_index` `r sprintf('%.3f', lhr_i$mean)`, `delta_comparator` `r sprintf('%.3f', lhr_c$mean)`),
-which says the standardization population barely matters here, but they are not
-identical and neither is a conditional contrast. With a baseline hazard per study
-the marginal hazard ratio also varies with time, so these scalars are its value
-at the one time they are read at, t = 1.4 months. Compare the methods on the collapsible RMST
-difference, or on the `predict(type = "loghr")` curve, when the distinction
+naive figure is an unadjusted marginal Cox estimate, an average over follow-up,
+and ML-UMR reports a population-standardized marginal effect at one time.
+Neither is a conditional contrast. Compare the methods on the collapsible RMST
+difference, or on the curve of the hazard ratio over time, when the distinction
 matters.
 
 ML-UMR does not substitute for randomization: where a common comparator exists
@@ -726,42 +889,39 @@ reported so that the contribution of the modeling assumptions is visible.
 
 ## Interpretation
 
-* The **naive** Cox log hazard ratio ignores a real prognostic-factor imbalance
-  between McCarthy2012 (Len) and Morgan2012 (Thal): mean age 57.9 against 65.6
-  years, and 27% against 32% ISS stage 3. Adjusting for it moves the SPFA
-  estimate toward the null, from `r sprintf('%.3f', res_naive$estimate)` to
-  `r sprintf('%.3f', lhr_i$mean)` in the index population.
+* The **naive** Cox hazard ratio ignores a real imbalance of prognostic factors:
+  the patients of the lenalidomide trials with individual data are about ten years
+  younger than those of Morgan2012 (`r sprintf('%.1f', mean(ipd$age))` against
+  `r sprintf('%.1f', agd_means$age[agd_means$study == 'Morgan2012'])` years on
+  average), while those of Jackson2019, the largest lenalidomide study, are of
+  the same age.
 * The prognostic coefficients are the part to check first, because they are what
-  the adjustment is built from. Here they have plausible signs and sizes: age
-  `r sprintf('%.2f', beta_mean(fit_mspline, 'age'))` per year, ISS stage III
-  `r sprintf('%.2f', beta_mean(fit_mspline, 'iss_stage3'))`, and the response
-  and sex coefficients small, with intervals spanning zero.
-* **ML-UMR** adjusts for the imbalance (SPFA `r sprintf('%.3f', lhr_i$mean)` in the index population and
-  `r sprintf('%.3f', lhr_c$mean)` in the comparator, against the naive
-  `r sprintf('%.3f', res_naive$estimate)`). Its intervals are much wider than the
-  naive one, which reflects sampling error alone and carries none of the
-  uncertainty of adjusting. Read the SPFA and relaxed fits together: they agree
-  in the comparator population (`r sprintf('%.3f', lhr_rel_c$mean)`) but diverge in the index population
-  (`r sprintf('%.3f', lhr_rel_i$mean)`), which measures how much of the index-population answer rests on
-  comparator coefficients the aggregate curve cannot identify. ML-UMR adds what
-  the frequentist benchmarks cannot: full posterior uncertainty, and effects in
-  *both* populations.
-* Because the two studies have **their own baseline hazards** (`aux_by =
-  ".study"`, the default) the marginal hazard ratio genuinely varies with time,
+  the adjustment is built from. Look at their signs and sizes in the table under
+  *Fitting the ML-UMR models*: a coefficient with an implausible sign would move
+  the adjusted effect in the wrong direction.
+* **ML-UMR** adjusts for the imbalance of every study at once. The naive interval
+  reflects sampling error alone and carries none of the uncertainty of
+  adjusting, so a narrow one is no evidence of a better estimate. What neither can remove is the variation
+  between the lenalidomide studies that the covariates do not explain; the
+  contrasts by arm under *Treatment effects* show its size, and an average over
+  the four, weighted by patients, is mostly that of Jackson2019.
+* Because the studies have **their own baseline hazards** (`aux_by = ".study"`,
+  the default) the marginal hazard ratio genuinely varies with time,
   and because the hazard ratio is also **non-collapsible** the marginal and
-  conditional contrasts differ under effect modification. Prefer the
-  time-varying log HR curve (`predict(type = "loghr")`) and the collapsible RMST
+  conditional contrasts differ. Prefer the
+  curve of the hazard ratio over the fitted times and the collapsible RMST
   estimands for scalar summaries; the scalar marginal HR is only the contrast at
-  the one time `at_time` names, here t = 1.4 months.
+  the one time `at_time` names.
 * The **relaxed** model frees the shared-effect assumption but, with the
-  comparator coefficients identified from one reconstructed likelihood, pays for
-  it in precision. Reserve ML-UMR for genuinely unanchored evidence; when a common
-  comparator exists, prefer an anchored network meta-analysis.
+  thalidomide coefficients resting on one reconstructed curve, pays for it in
+  precision outside that curve's own population. Reserve ML-UMR for genuinely
+  unanchored evidence; when a common comparator exists, prefer an anchored
+  network meta-analysis.
 
-> **Data provenance.** `ndmm_ipd` / `ndmm_agd` / `ndmm_agd_covs` are bundled with
-> mlumr, copied verbatim from the GPL-3 `multinma` package [@multinma], which
-> provides simulated IPD and reconstructed Kaplan-Meier pseudo-IPD for the
-> aggregate arm [@Leahy2019]. This unanchored two-study framing is for
-> illustration.
+> **Data provenance.** `ndmm_studies_ipd` / `ndmm_studies_agd` /
+> `ndmm_studies_agd_covs` are bundled with mlumr, taken from the GPL-3
+> `multinma` package [@multinma], which provides simulated IPD and
+> reconstructed Kaplan-Meier pseudo-IPD for the aggregate arms [@Leahy2019].
+> The placebo arms are left out. This unanchored framing is for illustration.
 
 ## References

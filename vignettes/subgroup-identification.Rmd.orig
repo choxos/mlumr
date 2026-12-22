@@ -297,6 +297,468 @@ These are sensitivity assumptions, not details that subgroup row count can
 repair. Vary plausible dependence structures and marginal distributions when
 the estimand is sensitive to them.
 
+## Slope groups with several treatments
+
+With more than two treatments there is no single comparator: `model =
+"relaxed"` gives each slope group its own slopes, a group being one treatment
+by default or a class of treatments under `slope_class`, and `relax` names the
+covariates whose slopes differ between groups. A group with patient-level data
+has its slopes informed by its patients. A group with aggregate data only
+meets the question of this vignette once per group: its rows, beyond what its
+intercepts absorb, have to span the directions of its free slopes. The same
+geometry applies, and `check_identification()` takes the planned layout and
+answers it group by group, with the studies that inform each slope.
+
+The simulated example has three treatments in three single-arm studies, with
+a continuous symptom score for which lower is better. Patient data are held
+for A (A-101) and B (B-201).
+Treatment C (C-301) reports its mean outcome overall and in a one-way subgroup
+table by severe disease, the way such tables are usually published; its
+baseline table gives age and the share of severe patients. In the simulation
+the effect of severity is larger on C than on A and B, so C's severity slope
+is the one worth freeing.
+
+The data below get 64 integration points per aggregate study, fewer than the
+default of 256, so that the example builds quickly. `check_integration()` takes
+such data, one verdict for each row of the table; the rows of a subgroup have no
+reported covariate means of their own, so it judges only whether doubling the
+points would move them, and it finds that it would not.
+
+```{r sub-several-data}
+set.seed(2026)
+design <- data.frame(
+  study = c("A-101", "B-201", "C-301"), treatment = c("A", "B", "C"),
+  n = c(200, 200, 300), age_mean = c(0, 0.3, 0.5),
+  severe_p = c(0.35, 0.45, 0.50)
+)
+mean_trt <- c(A = 2, B = 1.6, C = 2.3)
+slope_severe <- c(A = 0.8, B = 0.8, C = 1.4)
+patients <- lapply(seq_len(nrow(design)), function(s) {
+  d <- design[s, ]
+  age <- rnorm(d$n, d$age_mean, 1)
+  severe <- rbinom(d$n, 1, d$severe_p)
+  y <- mean_trt[[d$treatment]] + 0.4 * age +
+    slope_severe[[d$treatment]] * severe + rnorm(d$n, 0, 1)
+  data.frame(study = d$study, treatment = d$treatment, y = y, age = age,
+             severe = severe)
+})
+names(patients) <- design$study
+
+# C-301 publishes its overall row and a table by severity; the covariate
+# summaries are those of the whole arm, given once on the overall row.
+c301 <- patients[["C-301"]]
+summary_row <- function(x, condition) {
+  data.frame(study = "C-301", treatment = "C", subgroup = condition,
+             n = nrow(x), y_mean = mean(x$y), y_se = sd(x$y) / sqrt(nrow(x)))
+}
+agd_c <- rbind(summary_row(c301, NA),
+               summary_row(c301[c301$severe == 0, ], "severe == 0"),
+               summary_row(c301[c301$severe == 1, ], "severe == 1"))
+agd_c$age_mean <- c(mean(c301$age), NA, NA)
+agd_c$age_sd <- c(sd(c301$age), NA, NA)
+agd_c$severe_prop <- c(mean(c301$severe), NA, NA)
+agd_c
+
+ipd_sources <- lapply(patients[c("A-101", "B-201")], set_ipd,
+                      treatment = "treatment", outcome = "y",
+                      family = "normal", covariates = c("age", "severe"),
+                      study = "study")
+agd_source <- set_agd(agd_c, treatment = "treatment", study = "study",
+                      family = "normal", outcome_n = "n",
+                      outcome_mean = "y_mean", outcome_se = "y_se",
+                      cov_means = c("age_mean", "severe_prop"),
+                      cov_sds = c("age_sd", NA),
+                      cov_types = c("continuous", "binary"),
+                      subgroup = "subgroup")
+net <- combine_data(ipd = unname(ipd_sources), agd = agd_source)
+net <- add_integration(net, n_int = 64,
+                       age = distr(qnorm, mean = age_mean, sd = age_sd),
+                       severe = distr(qbern, prob = severe_mean))
+```
+
+The likelihood fits the table, two rows integrated over C-301's covariate
+distribution given each condition; the overall row is kept as reported only.
+With a slope group per treatment and both covariates relaxed, C has an
+intercept and two slopes against two rows that differ only in severity, so the
+rows span one of the two directions C's slopes need:
+
+```{r sub-several-identification}
+check_identification(net, model = "relaxed", link = "identity")
+```
+
+`mlumr()` refuses that layout before sampling, naming the group, the
+covariates and the remedies:
+
+```{r sub-several-refusal}
+tryCatch(mlumr(net, model = "relaxed", seed = 2026, refresh = 0),
+         error = function(e) conditionMessage(e))
+```
+
+Relaxing only severity (`relax = "severe"`) shares the age slope between all
+three treatments, where the patients of A-101 and B-201 inform it, and leaves
+C one intercept and one severity slope, which the two rows of the table can
+separate:
+
+```{r sub-several-identification-relax}
+id_relax <- check_identification(net, model = "relaxed", relax = "severe",
+                                 link = "identity")
+id_relax$parameters[, c("covariate", "label", "shared", "basis",
+                        "studies", "identified", "caution")]
+```
+
+A slope informed by the rows of one study is identified, and nothing more:
+it is a contrast between the two subgroups of one arm, with the precision of
+two aggregate means, and the caution says so. The fit shows how much it
+carries.
+
+```{r sub-several-fit}
+fit_sg <- mlumr(net, model = "relaxed", relax = "severe", link = "identity",
+                prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                refresh = 0)
+fit_sg
+s <- fit_sg$summary
+s[grepl("^beta\\[", s$variable), c("variable", "mean", "sd", "2.5%", "97.5%")]
+```
+
+The slopes in `fit_sg$summary` are `beta[s,c]`, of slope group `s` and
+covariate `c`; `fit_sg$layout` maps the groups to treatments. Compare C's
+severity slope with those of A and B: it rests on the two subgroup means of
+one study, not on patients, and nothing in the data checks it against a
+second study. Because C's severity slope is its own, the contrasts of C now
+depend on the population they are standardized to, through the share of severe
+patients in the target:
+
+```{r sub-several-effects}
+knitr::kable(marginal_effects(fit_sg, population = c("A-101", "C-301"),
+                              effect = "md"),
+             digits = 3,
+             caption = "Mean differences in two study populations, severity slopes by treatment")
+posterior_ranks(fit_sg, lower_better = TRUE, population = c("A-101", "C-301"))
+```
+
+What the table cannot give is a second direction. To free C's age slope as
+well, C would need rows that vary in age within its study (a table by age
+band, or two studies of C under one shared intercept, whose identification
+then rests on the difference between studies); `check_identification()` is
+the place to see whether a planned layout gets there before fitting.
+
+### A table by the levels of a categorical covariate
+
+Tables are often published by the levels of a covariate of three or more
+categories, a disease stage say, which the model holds as indicator columns,
+one per level other than the reference. The indicators are declared as one
+group with `categorical()` in `add_integration()` (see
+`vignette("data-preparation")`), and the table names the group in
+`set_agd(subgroup_categorical = )`, with conditions on the group's levels:
+each level is named by its indicator and the reference by the group's
+`reference_label`. None of the bundled data sets has such a covariate, so the
+example is simulated again: three treatments, patient data for A (A-101) and
+B (B-201), and C (C-301) reporting its mean outcome overall and by stage I, II
+and III, stage I the reference. In the simulation the outcome rises with the
+stage, more steeply on C, so C's stage slopes are the ones worth freeing.
+
+The data below get 64 integration points per aggregate study, fewer than the
+default of 256, so that the example builds quickly; `check_integration()` finds
+them within its budgets.
+
+```{r sub-several-levels-data}
+set.seed(2026)
+lv_design <- data.frame(
+  study = c("A-101", "B-201", "C-301"), treatment = c("A", "B", "C"),
+  n = c(200, 200, 360), age_mean = c(0, 0.3, 0.5)
+)
+lv_mean <- c(A = 2, B = 1.6, C = 2.3)
+lv_stage <- list(A = c(0.5, 1.0), B = c(0.5, 1.0), C = c(0.9, 1.8))
+lv_patients <- lapply(seq_len(nrow(lv_design)), function(s) {
+  d <- lv_design[s, ]
+  stage <- sample(c("I", "II", "III"), d$n, replace = TRUE,
+                  prob = c(0.45, 0.35, 0.20))
+  age <- rnorm(d$n, d$age_mean + 0.3 * (stage == "III"), 1)
+  stage2 <- as.numeric(stage == "II")
+  stage3 <- as.numeric(stage == "III")
+  b <- lv_stage[[d$treatment]]
+  y <- lv_mean[[d$treatment]] + 0.4 * age + b[1] * stage2 + b[2] * stage3 +
+    rnorm(d$n, 0, 1)
+  data.frame(study = d$study, treatment = d$treatment, y = y, age = age,
+             stage2 = stage2, stage3 = stage3)
+})
+names(lv_patients) <- lv_design$study
+
+# C-301 publishes its overall row and a table by stage; the covariate
+# summaries are those of the whole arm, given once on the overall row.
+c301_lv <- lv_patients[["C-301"]]
+lv_row <- function(x, condition) {
+  data.frame(study = "C-301", treatment = "C", subgroup = condition,
+             n = nrow(x), y_mean = mean(x$y), y_se = sd(x$y) / sqrt(nrow(x)))
+}
+in_stage <- function(level) {
+  switch(level,
+         stage1 = c301_lv$stage2 == 0 & c301_lv$stage3 == 0,
+         stage2 = c301_lv$stage2 == 1,
+         stage3 = c301_lv$stage3 == 1)
+}
+agd_lv <- rbind(
+  lv_row(c301_lv, NA),
+  do.call(rbind, lapply(c("stage1", "stage2", "stage3"), function(l) {
+    lv_row(c301_lv[in_stage(l), ], sprintf('stage == "%s"', l))
+  }))
+)
+agd_lv$age_mean <- c(mean(c301_lv$age), NA, NA, NA)
+agd_lv$age_sd <- c(sd(c301_lv$age), NA, NA, NA)
+agd_lv$stage2_prop <- c(mean(c301_lv$stage2), NA, NA, NA)
+agd_lv$stage3_prop <- c(mean(c301_lv$stage3), NA, NA, NA)
+agd_lv
+
+lv_ipd <- lapply(lv_patients[c("A-101", "B-201")], set_ipd,
+                 treatment = "treatment", outcome = "y", family = "normal",
+                 covariates = c("age", "stage2", "stage3"), study = "study")
+lv_agd <- set_agd(agd_lv, treatment = "treatment", study = "study",
+                  family = "normal", outcome_n = "n",
+                  outcome_mean = "y_mean", outcome_se = "y_se",
+                  cov_means = c("age_mean", "stage2_prop", "stage3_prop"),
+                  cov_sds = c("age_sd", NA, NA),
+                  cov_types = c("continuous", "binary", "binary"),
+                  subgroup = "subgroup", subgroup_categorical = "stage")
+lv_net <- combine_data(ipd = unname(lv_ipd), agd = lv_agd)
+lv_net <- add_integration(
+  lv_net, n_int = 64,
+  age = distr(qnorm, mean = age_mean, sd = age_sd),
+  stage = categorical(stage2 = stage2_mean, stage3 = stage3_mean,
+                      reference_label = "stage1")
+)
+```
+
+The group is ordered (the default), so each row of the table is a band of the
+group's latent score: its points all hold that row's level, and its other
+covariates are drawn given the band, so the older patients of stage III in
+the simulation are older at the points of the stage III row as well. The three
+rows differ in stage, and C, with an intercept and two stage slopes, has
+three rows against them:
+
+```{r sub-several-levels-identification}
+lv_id <- check_identification(lv_net, model = "relaxed",
+                              relax = c("stage2", "stage3"),
+                              link = "identity")
+lv_id$parameters[, c("covariate", "label", "shared", "basis", "studies",
+                     "identified", "caution")]
+```
+
+```{r sub-several-levels-fit}
+fit_lv <- mlumr(lv_net, model = "relaxed", relax = c("stage2", "stage3"),
+                link = "identity",
+                prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                refresh = 0)
+s <- fit_lv$summary
+s[grepl("^beta\\[", s$variable), c("variable", "mean", "sd", "2.5%", "97.5%")]
+knitr::kable(marginal_effects(fit_lv, population = c("A-101", "C-301"),
+                              effect = "md"),
+             digits = 3,
+             caption = "Mean differences in two study populations, stage slopes by treatment")
+```
+
+As with the table by severity, C's stage slopes rest on the subgroup means of
+one study. A table may also hold sets of levels, such as
+`'stage %in% c("stage2", "stage3")'` beside `'stage == "stage1"'`; for an
+ordered group each row's levels must be a contiguous range of the order. A
+nominal group (`ordered = FALSE`) takes any set of levels in a row, and since
+its level is drawn independently of the other covariates, the other
+covariates of each row are those of the whole arm.
+
+### Three verdicts, and slopes short as a set
+
+A slope is reported as identified, not identified or not established. *Not
+identified* is an exact statement: some combination of the slopes and the
+intercepts leaves every row unchanged, checked in exact arithmetic on the stored
+values, and `mlumr()` refuses the layout. *Not established* means that neither
+that nor the opposite was shown, and `mlumr()` fits with a warning. Under a
+nonlinear link the second verdict is common, because a row's expected outcome
+also depends on the spread of the covariates within the row, not only on their
+means.
+
+A group can also be short of information as a whole when no single slope can be
+named. The same three arms with a binary outcome show it. C now reports its
+responders overall, by severity and by age; take the table by age alone. Its two
+rows report two numbers, and C has an intercept and two slopes:
+
+```{r sub-sets-data}
+set.seed(2026)
+bin_patients <- lapply(patients, function(d) {
+  d$response <- rbinom(nrow(d), 1, plogis(d$y - 2.5))
+  d
+})
+c301_bin <- bin_patients[["C-301"]]
+bin_row <- function(x, condition) {
+  data.frame(study = "C-301", treatment = "C", subgroup = condition,
+             n = nrow(x), r = sum(x$response))
+}
+agd_bin <- rbind(bin_row(c301_bin, NA),
+                 bin_row(c301_bin[c301_bin$severe == 0, ], "severe == 0"),
+                 bin_row(c301_bin[c301_bin$severe == 1, ], "severe == 1"),
+                 bin_row(c301_bin[c301_bin$age < 0.5, ], "age < 0.5"),
+                 bin_row(c301_bin[c301_bin$age >= 0.5, ], "age >= 0.5"))
+first_row <- function(x) c(x, rep(NA, nrow(agd_bin) - 1))
+agd_bin$age_mean <- first_row(mean(c301_bin$age))
+agd_bin$age_sd <- first_row(sd(c301_bin$age))
+agd_bin$severe_prop <- first_row(mean(c301_bin$severe))
+agd_bin
+
+bin_net <- function(rows, ...) {
+  dat <- combine_data(
+    ipd = unname(lapply(bin_patients[c("A-101", "B-201")], set_ipd,
+                        treatment = "treatment", outcome = "response",
+                        covariates = c("age", "severe"), study = "study")),
+    agd = set_agd(rows, treatment = "treatment", study = "study",
+                  outcome_n = "n", outcome_r = "r",
+                  cov_means = c("age_mean", "severe_prop"),
+                  cov_sds = c("age_sd", NA),
+                  cov_types = c("continuous", "binary"),
+                  subgroup = "subgroup", ...))
+  add_integration(dat, n_int = 64,
+                  age = distr(qnorm, mean = age_mean, sd = age_sd),
+                  severe = distr(qbern, prob = severe_mean))
+}
+one_table <- bin_net(agd_bin[c(1, 4, 5), ])
+```
+
+```{r sub-sets-identification}
+id_set <- check_identification(one_table, model = "relaxed")
+id_set$deficient_sets[, c("label", "covariates", "observables",
+                          "nuisance_rank", "slopes", "deficiency")]
+```
+
+Two numbers cannot determine three unknowns, whatever their values, so `mlumr()`
+refuses the layout, although neither slope alone is shown to be aliased. The
+count is of covariates that vary within the rows: in the table by severity each
+row holds one level, and there the report stays with the two slopes, each not
+established.
+
+```{r sub-sets-refusal}
+tryCatch(mlumr(one_table, model = "relaxed", seed = 2026, refresh = 0),
+         error = function(e) conditionMessage(e))
+```
+
+The remedies are those above: relax fewer covariates, give C the slopes of
+another treatment through `slope_class`, or find more rows. A fit can still be
+wanted as a sensitivity analysis, to see what the prior alone gives in the
+direction the data leave open. `allow_unidentified = "set"` allows it; the fit
+warns, and the finding stays on it and in its `summary()`:
+
+```{r sub-sets-allowed}
+fit_set <- mlumr(one_table, model = "relaxed", allow_unidentified = "set",
+                 prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                 chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                 refresh = 0)
+prior_sensitivity(fit_set, prior_beta_scales = c(0.5, 2),
+                  estimand = list(population = "A-101", effect = "lor"))
+```
+
+A contrast of C that moves with the scale of the slope prior is a statement of
+the prior. An exactly aliased slope is refused whatever `allow_unidentified`
+says.
+
+### Slopes with a mirror image
+
+The rows can also fix the size of a slope and not its sign. The smallest case
+has one covariate, so this step leaves severity out; an analysis would adjust
+for both, as the fits of this article do. Suppose C has two studies that share
+an intercept, and that age is normal with the same mean in both and a different
+spread. Under the logit link the spreads carry information
+on the slope, but reversing its sign and moving the intercept gives every row
+the same expected outcome. In a population with another mean age the two answers
+differ. The check certifies such an image from the declared distributions:
+
+```{r sub-mirror}
+agd_mirror <- set_agd(
+  data.frame(study = c("C-301", "C-302"), treatment = "C", n = 300,
+             r = c(175, 160), age_mean = 0.5, age_sd = c(0.5, 1.5)),
+  treatment = "treatment", study = "study", outcome_n = "n", outcome_r = "r",
+  cov_means = "age_mean", cov_sds = "age_sd", cov_types = "continuous")
+net_mirror <- add_integration(
+  combine_data(
+    ipd = unname(lapply(bin_patients[c("A-101", "B-201")], set_ipd,
+                        treatment = "treatment", outcome = "response",
+                        covariates = "age", study = "study")),
+    agd = agd_mirror),
+  n_int = 64, age = distr(qnorm, mean = age_mean, sd = age_sd))
+id_mirror <- check_identification(net_mirror, model = "relaxed",
+                                  intercepts = "treatment")
+id_mirror$symmetries[, c("label", "covariates", "scope", "transport", "witness")]
+```
+
+`mlumr()` refuses a layout whose image can change a transported answer, unless
+`allow_unidentified` includes `"mirror"`. The posterior of a fit allowed that way
+can have two modes, and the share of the chains in each is not its probability,
+so report the answers of both. The certificate needs symmetric distributions
+(normal, logistic, uniform, or a binary covariate of probability one half) with
+one center for each intercept, and it is sufficient only: slopes it does not
+certify may still have an image.
+
+### Two tables of one arm
+
+C-301 also reports its responders by age. The two tables split the same
+patients, so fitting the rows of both as independent would count every patient
+twice; by default one table is fitted and the other kept as reported only.
+`subgroup_method = "joint"` in `set_agd()` declares that both tables count one
+cohort, and the likelihood is then that of the reported margins together, over
+the four cells the publication does not report. The arm gives three margins,
+its events overall, among the severe and among the older, against an intercept
+and two slopes:
+
+```{r sub-joint-data}
+two_tables <- bin_net(agd_bin, subgroup_method = "joint")
+id_joint <- check_identification(two_tables, model = "relaxed")
+id_joint$parameters[, c("covariate", "label", "basis", "studies",
+                        "identified", "caution")]
+```
+
+`check_integration()` judges the points of the four cells, the probabilities of
+the cells against the declared margins, and the reported share of each cell
+against the declared distribution, on the scale of its sampling error. A cell is
+named by its levels of severity and of age, 1 for severe and for the older. The
+shares are shown at the estimated correlation of the two covariates:
+
+```{r sub-joint-check}
+joint_check <- check_integration(two_tables)
+joint_check$cells[joint_check$cells$node == 2 & joint_check$cells$covariate == "age",
+                  c("study", "cell", "rho", "probability", "reported_share",
+                    "share_z")]
+```
+
+`naive()` reads such an arm through its overall row, since the tables split the
+same patients again and add nothing to the crude outcome. `stc()` standardizes
+the patient-level arms to the reported cohort, the population `mlumr()` uses.
+The correlation of age and severity within the cells is estimated from the
+patients, and both `stc()` and `mlumr()` carry its uncertainty: they work at
+three values of the correlation and pool the results with weights 1/6, 2/3
+and 1/6.
+
+```{r sub-joint-benchmarks}
+naive(two_tables)
+stc_joint <- stc(two_tables, population = "C-301")
+stc_rows <- as.data.frame(stc_joint)
+stc_rows[stc_rows$adjustment == "adjusted" & stc_rows$effect == "LOR",
+         c("contrast", "estimate", "se", "lower", "upper")]
+attr(stc_joint, "joint_pool")$nodes
+```
+
+```{r sub-joint-fit}
+fit_joint <- mlumr(two_tables, model = "relaxed",
+                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                   chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                   refresh = 0)
+s <- fit_joint$summary
+s[grepl("^beta\\[", s$variable), c("variable", "mean", "sd", "2.5%", "97.5%")]
+knitr::kable(marginal_effects(fit_joint, population = c("A-101", "C-301"),
+                              effect = "lor"),
+             digits = 3,
+             caption = "Log odds ratios in two study populations, both tables of C-301 fitted")
+```
+
+Three margins for three unknowns is the least that can do, and each slope of C
+is still a contrast of two subgroups of one arm.
+
 ## Time-to-event outcomes
 
 A comparator curve supplied through `set_agd_surv()` contributes event and

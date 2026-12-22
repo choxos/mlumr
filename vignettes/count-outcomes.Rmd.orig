@@ -168,19 +168,21 @@ dat
 
 The comparator covariate distribution is represented by quasi-Monte Carlo
 integration points drawn from each covariate's marginal (here normals for age and
-log CFU), correlated via a Gaussian copula calibrated from the IPD. We use a
-modest `n_int = 64` here so the vignette builds quickly; a real analysis would use
-several hundred or more (see `vignette("data-preparation")`).
+log CFU), correlated via a Gaussian copula calibrated from the IPD. The example
+uses the default number of points, 256 for a count outcome, because at 64
+points `check_integration()` finds the realized correlation outside its budget
+against its target (see `vignette("data-preparation")`).
 
 ```{r integration}
-dat <- add_integration(dat, n_int = 64,
+dat <- add_integration(dat,
                        age     = distr(qnorm, mean = age_mean, sd = age_sd),
                        log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
 ```
 
-`check_integration()` confirms the quasi-Monte Carlo points reproduce the
-requested covariate moments, run it whenever covariates are correlated or
-`n_int` is small:
+`check_integration()` checks whether the quasi-Monte Carlo points reproduce
+the declared covariate distributions, whether those distributions match the
+reported summaries, and how far the points move at twice their number; run it
+whenever covariates are correlated or `n_int` is small:
 
 ```{r check-int}
 check_integration(
@@ -306,7 +308,7 @@ agd_nb <- set_agd(caries_agd, treatment = "treatment", family = "negbinomial",
                   cov_means = c("age_mean", "log_cfu_mean"),
                   cov_sds   = c("age_sd", "log_cfu_sd"),
                   cov_types = c("continuous", "continuous"))
-dat_nb <- add_integration(combine_data(ipd_nb, agd_nb), n_int = 64,
+dat_nb <- add_integration(combine_data(ipd_nb, agd_nb),
                           age     = distr(qnorm, mean = age_mean, sd = age_sd),
                           log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
 fit_nb <- mlumr(dat_nb, model = "spfa", link = "log",
@@ -520,5 +522,217 @@ compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 > [@Ammar2025] (CC BY 4.0) while preserving its covariate relationships, with a
 > plausible SDF treatment effect imposed for illustration; they are not real
 > patient data. See `data-raw/simulate_external_data.R`.
+
+## Three treatments in six single-arm studies
+
+The caries data hold two arms, so the example of more than two treatments is
+simulated. Three treatments, A, B and C, are compared on the rate of disease
+exacerbations, each in two single-arm studies with follow-up that differs
+between patients. Patient data are held for one study of A (A-101) and one of
+B (B-201): each patient's count of exacerbations and years of follow-up. The
+other four studies (A-102, B-202, C-301 and C-302) publish the number of
+patients, the total count, the total follow-up and a baseline table of age and
+the share of smokers.
+
+> **Simulated data.** Every number in this section comes from the simulation
+> below. Each patient's rate depends on age and smoking with the same slopes
+> on every treatment, plus a small residual effect of each study, and is
+> multiplied by a gamma variable with mean 1 and SD 0.7, so the counts are
+> negative binomial: overdispersed relative to the Poisson.
+
+The data below get 64 integration points per aggregate study, fewer than the
+default of 256, so that the example builds quickly: `add_integration()` raises
+no warning about their margins at that number, and `check_integration()`
+covers only data of two treatments from one patient-level and one aggregate
+source, so it cannot check these points.
+
+```{r count-several-data}
+set.seed(2026)
+design <- data.frame(
+  study      = c("A-101", "B-201", "A-102", "B-202", "C-301", "C-302"),
+  treatment  = c("A", "B", "A", "B", "C", "C"),
+  ipd        = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+  n          = c(200, 180, 240, 220, 230, 210),
+  age_mean   = c(60, 63, 58, 65, 66, 61),
+  smoker_p   = c(0.30, 0.40, 0.25, 0.45, 0.50, 0.35)
+)
+log_rate_trt <- c(A = log(0.9), B = log(0.7), C = log(1.1))
+shape <- 1 / 0.7^2   # gamma multiplier with mean 1 and SD 0.7
+
+patients <- lapply(seq_len(nrow(design)), function(s) {
+  d <- design[s, ]
+  age <- rnorm(d$n, d$age_mean, 8)
+  smoker <- rbinom(d$n, 1, d$smoker_p)
+  years <- runif(d$n, 0.5, 1.5)
+  rate <- exp(log_rate_trt[[d$treatment]] + rnorm(1, 0, 0.1) +
+                0.02 * (age - 60) + 0.4 * smoker) *
+    rgamma(d$n, shape = shape, rate = shape)
+  data.frame(study = d$study, treatment = d$treatment,
+             events = rpois(d$n, rate * years), years = years,
+             age = age, smoker = smoker)
+})
+names(patients) <- design$study
+
+summarize_study <- function(x) {
+  data.frame(study = x$study[1], treatment = x$treatment[1], n = nrow(x),
+             r = sum(x$events), E = sum(x$years), age_mean = mean(x$age),
+             age_sd = sd(x$age), smoker_prop = mean(x$smoker))
+}
+agd_table <- do.call(rbind, lapply(patients[!design$ipd], summarize_study))
+agd_table
+
+# The same data declared for each count family: the negative binomial also
+# reads the number of patients behind each total.
+count_data <- function(family) {
+  ipd_sources <- lapply(patients[design$ipd], set_ipd,
+                        treatment = "treatment", outcome = "events",
+                        exposure = "years", family = family,
+                        covariates = c("age", "smoker"), study = "study")
+  agd_source <- set_agd(agd_table, treatment = "treatment", study = "study",
+                        family = family, outcome_n = "n", outcome_r = "r",
+                        outcome_E = "E",
+                        cov_means = c("age_mean", "smoker_prop"),
+                        cov_sds = c("age_sd", NA),
+                        cov_types = c("continuous", "binary"))
+  add_integration(combine_data(ipd = unname(ipd_sources), agd = agd_source),
+                  n_int = 64,
+                  age = distr(qnorm, mean = age_mean, sd = age_sd),
+                  smoker = distr(qbern, prob = smoker_mean))
+}
+net_pois <- count_data("poisson")
+net_nb <- count_data("negbinomial")
+net_nb
+```
+
+`outcome_n` is given for the Poisson rows too. The Poisson likelihood does not
+read it, but it is what `weights = "n"` pools the arms of a treatment by, and a
+Poisson aggregate arm without it cannot be pooled by its patients.
+
+### Populations, identification and overdispersion
+
+```{r count-several-populations}
+compare_populations(net_nb)
+check_identification(net_nb, model = "spfa")
+```
+
+For negative binomial rows the variance of a row's total depends on the
+slopes too, so a single row can inform more than its mean does:
+`check_identification()` lists the aggregate studies whose row variances may
+inform the shared slopes beside the patient-level studies that do.
+
+The overdispersion check of the two-treatment example applies to each
+patient-level study: the Pearson ratio of a Poisson regression on its patients.
+
+```{r count-several-dispersion}
+sapply(patients[design$ipd], function(d) {
+  m <- glm(events ~ age + smoker + offset(log(years)), family = poisson,
+           data = d)
+  sum(residuals(m, type = "pearson")^2) / df.residual(m)
+})
+```
+
+### Fitting both count models
+
+Both fits have an intercept per study and shared slopes. The negative binomial
+fit adds `inv_sqrt_phi`, the SD of the gamma multiplier on each patient's
+rate, with one dispersion for every study: it is learned from the patients of
+A-101 and B-201, and from how far each aggregate total falls from its fitted
+mean, and assumed to hold in every study.
+
+```{r count-several-fit}
+fit_net_pois <- mlumr(net_pois, model = "spfa", link = "log",
+                      prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                      chains = 4, iter = 2000, warmup = 1000,
+                      seed = 2026, refresh = 0)
+fit_net_nb <- mlumr(net_nb, model = "spfa", link = "log",
+                    prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                    chains = 4, iter = 2000, warmup = 1000,
+                    seed = 2026, refresh = 0)
+fit_net_nb
+```
+
+```{r count-several-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_net_nb)   # silent when every check passes
+data.frame(
+  n_divergent   = fit_net_nb$diagnostics$n_divergent,
+  max_treedepth = fit_net_nb$diagnostics$n_max_treedepth,
+  max_Rhat      = round(max(fit_net_nb$summary$Rhat, na.rm = TRUE), 3),
+  min_ESS       = round(min(fit_net_nb$summary$n_eff, na.rm = TRUE))
+)
+```
+
+Leave-one-out cross-validation compares the two count models on the same
+data. The Poisson fit's intervals are too narrow when the counts are
+overdispersed, so where the comparison favors the negative binomial, report
+that fit.
+
+```{r count-several-compare}
+compare_models(Poisson = fit_net_pois, `Negative binomial` = fit_net_nb,
+               criterion = "loo")
+```
+
+### Estimands in each population
+
+The rate of each arm, standardized to a named study population, and the rate
+ratios of the treatments with the arms of each treatment pooled by their
+patients. A pooled rate ratio is a weighted geometric mean of the ratios of
+the arms, the weights applied on the log scale. Under the log link with shared
+slopes, every rate in a population carries the same covariate factor, so a
+rate ratio between two arms does not depend on the target, draw for draw; the
+rates themselves do.
+
+```{r count-several-effects}
+knitr::kable(predict(fit_net_nb, population = c("A-101", "C-301")),
+             digits = 3,
+             caption = "Standardized exacerbation rate of each arm (per year)")
+rr_nb <- marginal_effects(fit_net_nb, population = "C-301", effect = "rr",
+                          pool = "treatment", weights = "n")
+rr_pois <- marginal_effects(fit_net_pois, population = "C-301", effect = "rr",
+                            pool = "treatment", weights = "n")
+knitr::kable(rbind(
+  cbind(model = "Poisson",
+        as.data.frame(rr_pois)[, c("contrast", "mean", "q2.5", "q97.5")]),
+  cbind(model = "Negative binomial",
+        as.data.frame(rr_nb)[, c("contrast", "mean", "q2.5", "q97.5")])
+), digits = 3, row.names = FALSE,
+caption = "Pooled rate ratios in the population of C-301 under the two count models")
+```
+
+### Ranks
+
+Fewer exacerbations are better (`lower_better = TRUE`); the arms of each
+treatment are pooled on the log rate scale (`effect = "rr"`).
+
+```{r count-several-ranks}
+posterior_ranks(fit_net_nb, lower_better = TRUE, population = "C-301",
+                effect = "rr", weights = "n")
+rank_probs_nb <- posterior_rank_probs(fit_net_nb, lower_better = TRUE,
+                                      population = "C-301", effect = "rr",
+                                      weights = "n")
+rank_probs_nb
+```
+
+```{r count-several-rankogram, fig.height = 3}
+plot(rank_probs_nb)
+```
+
+### Benchmarks
+
+`naive()` and `stc()` estimate the dispersion from the patient-level data and
+use it for the variance of every aggregate total. `stc()` standardizes each
+patient-level arm's regression to the target and forms the contrasts it can
+there.
+
+```{r count-several-benchmarks}
+naive(net_nb, pool = "treatment", weights = "n")
+stc_net <- as.data.frame(stc(net_nb, population = "C-301"))
+stc_net[stc_net$adjustment == "adjusted",
+        c("contrast", "population", "estimate", "lower", "upper")]
+```
+
+The dispersion rests on two patient-level studies and is assumed to hold in
+the four aggregate ones, whose totals say little about it. A study whose
+patients are more variable than those of A-101 and B-201 gets intervals that
+are too narrow, in every method here.
 
 ## References

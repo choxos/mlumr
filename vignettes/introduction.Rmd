@@ -36,12 +36,15 @@ imbalance. It extends multilevel network meta-regression (ML-NMR)
 assumptions are developed by Chandler and Ishak for binary [@ChandlerIshak2025]
 and survival [@ChandlerIshak2026] outcomes.
 
-The core case, and the one the worked examples use, is two treatments: one
+The core case is two treatments: one
 index treatment (IPD) versus one comparator (AgD). `mlumr()` also
 fits data with more than two treatments or studies, built by `combine_data()`
-from several sources, for the binomial, normal, Poisson and negative binomial
-families, when the data hold two or more treatments, patient-level data and
-aggregate rows; its `intercepts`, `model`, `relax` and `slope_class` arguments
+from several sources, for the binomial, normal, Poisson, negative binomial,
+survival and ordered families, when the data hold two or more treatments and
+aggregate data. Patient-level data are not required for the binomial, normal,
+Poisson and negative binomial families; what the slopes then rest on is the
+subject of *Aggregate data alone* in `vignette("choosing-a-method")`. The
+`intercepts`, `model`, `relax` and `slope_class` arguments
 set what the studies and treatments share. Every function that reads a fit
 takes such a fit. `print()`, `summary()`, `prior_summary()`,
 `check_diagnostics()` and `check_identification()` read it;
@@ -50,13 +53,15 @@ takes such a fit. `print()`, `summary()`, `prior_summary()`,
 pooled over the studies of each treatment with stated weights, and
 `conditional_effects()` and `conditional_predict()` give them at covariate
 profiles. `calculate_dic()`, `calculate_loo()`, `calculate_waic()`,
-`compare_models()`, `bayes_R2()` and `loo_R2()` take it, and LOO and WAIC can
-hold out a whole study (`unit = "study"`) under treatment intercepts;
+`compare_models()`, `bayes_R2()` and `loo_R2()` take it (the last two need a
+numeric outcome, so they refuse ordered data), and LOO and WAIC can
+hold out a whole study (`unit = "study"`) under treatment or hierarchical
+intercepts when every treatment has two or more studies;
 `prior_sensitivity()`, `integration_sensitivity()` and
 `plot_prior_posterior()` take it too. `naive()` and `stc()` compare the arms
 of the same data, and `compare_populations()` compares the study populations.
-`naive()` and `stc()` refuse multiply imputed data of that shape, and neither
-they nor `mlumr()` fit survival data with more than two treatments or studies.
+With multiply imputed data `naive()` and `stc()` pool their results over the
+imputations by Rubin's rules, for either shape.
 
 ML-UMR should only be used for fully unanchored, single-arm comparisons. The
 worked examples in these vignettes use data from randomized trials, and to
@@ -67,6 +72,18 @@ trials should never be analyzed this way: ML-NMR [@Phillippo2020] (for example
 with the `multinma` package) or another appropriate method should be used for
 them.
 
+Where the evidence holds disconnected networks of randomized trials, or
+randomized trials beside single-arm studies, ML-NMR with bridging (ML-NMR-B)
+[@Perren2026] joins them: within each connected part it is ML-NMR, and the
+parts are joined through assumptions on the study baselines, fixed or random
+baseline bridges. With one single-arm study of each of two treatments, a fixed
+baseline bridge and ML-UMR give the same likelihood in two parameterizations,
+when both read the aggregate rows with the same likelihood and integration
+points; they differ in their priors. The section *mlumr beside ML-NMR and
+ML-NMR with bridging* of `vignette("choosing-a-method")` sets out the algebra,
+which method suits which evidence, what single-arm evidence cannot give under
+either, and the tools mlumr offers for checking its assumptions.
+
 ## Supported outcome families
 
 | Family | Outcome | Worked-example vignette |
@@ -76,6 +93,7 @@ them.
 | poisson | counts with exposure | `vignette("count-outcomes")` |
 | negbinomial | overdispersed counts with exposure | `vignette("count-outcomes")` |
 | survival | time-to-event | `vignette("survival-outcomes")` |
+| ordered | ordered categories, such as PASI 75, 90 and 100 | `vignette("binary-outcomes")` |
 
 ## The four methods
 
@@ -94,7 +112,7 @@ side by side as a sensitivity analysis:
 Removing the common-arm requirement is what makes single-arm comparisons
 possible, but it does **not** remove the need for assumptions. Unanchored
 ML-UMR still relies on **conditional constancy of the absolute outcome**: that,
-conditional on the modelled covariates, the index outcome model transports to the
+conditional on the modeled covariates, the index outcome model transports to the
 comparator population (and, under the default SPFA, that prognostic effects are
 shared across treatments). These assumptions are strong and largely untestable,
 so always report the naive benchmark and sensitivity analyses
@@ -126,12 +144,51 @@ fit <- mlumr(dat, model = "spfa")    # fit the Bayesian model
 The exact `set_ipd()` / `set_agd()` arguments depend on the outcome family;
 each per-outcome vignette shows a complete, runnable example.
 
+Two steps of this workflow have checks of their own. In `add_integration()`,
+the indicator columns of a categorical covariate of three or more levels are
+declared as one group with `categorical()`, so that every integration point
+holds exactly one level; `vignette("data-preparation")` shows what goes wrong
+without it. After the fit, every fit of data with integration points prints one
+status line about the resolution of its points, and `check_resolution(fit)`
+checks whether more points would move its estimands; `vignette("data-preparation")`
+explains the line and the check, and `vignette("fitting-and-diagnostics")` runs
+it on a fit.
+
+## More than two treatments
+
+When the evidence holds several single-arm studies of three or more
+treatments, for example patient-level data for two treatments and published
+summaries for those and a third, the same steps apply with lists of sources.
+Each study carries its label in a `study` column, and every function then
+works in named study populations:
+
+```{r}
+net <- combine_data(ipd = list(ipd_a, ipd_b),             # one source per study
+                    agd = list(agd_a, agd_b, agd_c))
+net <- add_integration(net, ...)
+compare_populations(net)                                  # overlap of every pair
+check_identification(net, model = "spfa")                 # which studies inform each slope
+fit <- mlumr(net, model = "spfa")                         # one intercept per study
+marginal_effects(fit, population = "C-301",               # contrasts in one population,
+                 pool = "treatment", weights = "n")       # arms pooled by treatment
+posterior_ranks(fit, lower_better = FALSE, population = "C-301",
+                effect = "lor", weights = "n")            # ranks and SUCRA
+```
+
+Three choices arise that two treatments do not raise: how the intercepts are
+shared between the studies of a treatment (`intercepts`), which slopes differ
+between treatments (`model`, `relax`, `slope_class`), and which population the
+estimands are standardized to. `vignette("choosing-a-method")` sets them out,
+`vignette("data-preparation")` builds such data, and each outcome vignette
+works through a fit of several treatments or studies.
+
 ## Where to go next
 
 1. `vignette("data-preparation")`, the four-step pipeline and the numerical
    integration that powers population adjustment (covariate distributions,
    correlation, diagnostics).
-2. **One outcome-family worked example**, `vignette("binary-outcomes")`,
+2. **One outcome-family worked example**, `vignette("binary-outcomes")` (which
+   also holds the ordered example),
    `vignette("continuous-outcomes")`, `vignette("count-outcomes")`, or
    `vignette("survival-outcomes")`.
 3. `vignette("fitting-and-diagnostics")`, sampler control, priors, and MCMC

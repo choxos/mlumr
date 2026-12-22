@@ -164,9 +164,11 @@ dat
 
 The comparator covariate distribution is represented by quasi-Monte Carlo
 integration points drawn from each covariate's marginal (here normals for age and
-baseline VAS), correlated via a Gaussian copula calibrated from the IPD. We use a
-modest `n_int = 64` here so the vignette builds quickly; a real analysis would use
-several hundred or more (see `vignette("data-preparation")`).
+baseline VAS), correlated via a Gaussian copula calibrated from the IPD. The
+example uses `n_int = 64`, below the default of 256 for this outcome, so that
+it builds quickly, and because with two normal margins `check_integration()`
+below finds these points within every budget (see
+`vignette("data-preparation")`).
 
 The normal marginal for `baseline_vas` is an approximation. A visual analog
 scale is bounded at 100, and the published mean of 74.6 with SD 19.2 puts about
@@ -184,9 +186,10 @@ dat <- add_integration(dat, n_int = 64,
                                             sd = baseline_vas_sd))
 ```
 
-`check_integration()` confirms the quasi-Monte Carlo points reproduce the
-requested covariate moments, run it whenever covariates are correlated or
-`n_int` is small:
+`check_integration()` checks whether the quasi-Monte Carlo points reproduce
+the declared covariate distributions, whether those distributions match the
+reported summaries, and how far the points move at twice their number; run it
+whenever covariates are correlated or `n_int` is small:
 
 ```{r check-int}
 check_integration(
@@ -422,5 +425,201 @@ compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 > FIMPACT 10-year shoulder trial [@Fimpact2025] (dataset CC BY 4.0) while
 > preserving its covariate-outcome relationships; they are not real patient data.
 > See `data-raw/simulate_external_data.R`.
+
+## Three treatments in six single-arm studies
+
+The shoulder data hold two arms, so the example of more than two treatments is
+simulated. Three treatments for chronic pain, A, B and C, have each been
+studied in two single-arm studies whose outcome is a pain score at 12 months
+(lower is better). Patient data are held for one study of A (A-101) and one of
+B (B-201); the other four (A-102, B-202, C-301 and C-302) publish the mean
+score, its standard error and the sample size, with a baseline table of age
+and baseline pain. Baseline pain is the strong prognostic factor, and the
+studies enroll patients with different baseline pain.
+
+> **Simulated data.** Every number in this section comes from the simulation
+> below. The outcome depends on age and baseline pain with the same slopes on
+> every treatment, plus a small residual effect of each study.
+
+The data below get 64 integration points per aggregate study, fewer than the
+default of 256, so that the example builds quickly. `check_integration()`, run
+on them below, finds every aggregate row within its budgets at that number.
+
+```{r cont-several-data}
+set.seed(2026)
+design <- data.frame(
+  study     = c("A-101", "B-201", "A-102", "B-202", "C-301", "C-302"),
+  treatment = c("A", "B", "A", "B", "C", "C"),
+  ipd       = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+  n         = c(180, 160, 220, 200, 210, 190),
+  age_mean  = c(52, 55, 50, 57, 58, 54),
+  pain_mean = c(62, 68, 58, 70, 72, 64)
+)
+mean_trt <- c(A = 30, B = 26, C = 34)
+
+patients <- lapply(seq_len(nrow(design)), function(s) {
+  d <- design[s, ]
+  age <- rnorm(d$n, d$age_mean, 8)
+  baseline <- rnorm(d$n, d$pain_mean, 12)
+  y <- mean_trt[[d$treatment]] + rnorm(1, 0, 1.5) +
+    0.2 * (age - 55) + 0.5 * (baseline - 65) + rnorm(d$n, 0, 14)
+  data.frame(study = d$study, treatment = d$treatment, pain = y,
+             age = age, baseline = baseline)
+})
+names(patients) <- design$study
+
+summarize_study <- function(x) {
+  data.frame(study = x$study[1], treatment = x$treatment[1], n = nrow(x),
+             y_mean = mean(x$pain), y_se = sd(x$pain) / sqrt(nrow(x)),
+             age_mean = mean(x$age), age_sd = sd(x$age),
+             baseline_mean = mean(x$baseline), baseline_sd = sd(x$baseline))
+}
+agd_table <- do.call(rbind, lapply(patients[!design$ipd], summarize_study))
+
+ipd_sources <- lapply(patients[design$ipd], set_ipd,
+                      treatment = "treatment", outcome = "pain",
+                      family = "normal", covariates = c("age", "baseline"),
+                      study = "study")
+agd_source <- set_agd(agd_table, treatment = "treatment", study = "study",
+                      family = "normal", outcome_n = "n",
+                      outcome_mean = "y_mean", outcome_se = "y_se",
+                      cov_means = c("age_mean", "baseline_mean"),
+                      cov_sds = c("age_sd", "baseline_sd"),
+                      cov_types = c("continuous", "continuous"))
+net <- combine_data(ipd = unname(ipd_sources), agd = agd_source)
+net <- add_integration(net, n_int = 64,
+                       age = distr(qnorm, mean = age_mean, sd = age_sd),
+                       baseline = distr(qnorm, mean = baseline_mean,
+                                        sd = baseline_sd))
+net
+```
+
+```{r cont-several-check}
+cont_check <- check_integration(net)
+knitr::kable(cont_check$rows[, c("study", "treatment", "resolution",
+                                 "target_moments", "target_correlation",
+                                 "resolution_correlation", "worst", "status")],
+             digits = 2, caption = "Integration check, one row per aggregate study")
+```
+
+### Populations and identification
+
+The standardized mean differences of every pair of studies show where the
+populations differ, covariate by covariate:
+
+```{r cont-several-populations}
+compare_populations(net, method = "smd")
+```
+
+Under shared slopes the two patient-level studies inform both slopes. A slope
+group of C's own would have only C's two aggregate means to go on. With an
+intercept per study each mean is absorbed by its own intercept, so nothing is
+left for the slopes. With one intercept for C's two studies (`intercepts =
+"treatment"`) and only the baseline slope relaxed, the two means can separate
+one intercept and one slope, because the two studies differ in mean baseline
+pain; but that slope is then learned from the difference between two studies,
+an ecological comparison that assumes the studies differ in nothing else that
+matters. `check_identification()` says which studies inform each slope in each
+layout:
+
+```{r cont-several-identification}
+check_identification(net, model = "spfa")
+check_identification(net, model = "relaxed", relax = "baseline",
+                     intercepts = "treatment")
+```
+
+### Fitting
+
+The primary fit has an intercept per study and shared slopes. Under the
+identity link the intercepts, the slopes and the residual SD are in the units
+of the outcome, so the default priors and the autoscaled slope prior are
+scaled by the outcome SD of the patient-level data, as for two treatments.
+
+```{r cont-several-fit}
+fit_net <- mlumr(net, model = "spfa", link = "identity",
+                 prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                 chains = 4, iter = 2000, warmup = 1000,
+                 seed = 2026, refresh = 0)
+fit_net
+```
+
+```{r cont-several-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_net)   # silent when every check passes
+data.frame(
+  n_divergent   = fit_net$diagnostics$n_divergent,
+  max_treedepth = fit_net$diagnostics$n_max_treedepth,
+  max_Rhat      = round(max(fit_net$summary$Rhat, na.rm = TRUE), 3),
+  min_ESS       = round(min(fit_net$summary$n_eff, na.rm = TRUE))
+)
+```
+
+### Estimands in each population
+
+`predict()` standardizes each arm's mean to a named study population. Under
+the identity link with shared slopes, a contrast between two arms is the
+difference of their intercepts and contains no covariates, so it is identical
+in every target population, draw for draw; the pooled contrasts are too, since
+the weights of each treatment sum to one. The means themselves move with the
+target, which is why the population still has to be named.
+
+```{r cont-several-predict}
+knitr::kable(predict(fit_net, population = c("A-101", "C-301")),
+             digits = 2, caption = "Standardized mean pain score of each arm")
+me_net <- marginal_effects(fit_net, population = c("A-101", "C-301"),
+                           effect = "md", pool = "treatment", weights = "n")
+knitr::kable(me_net, digits = 2,
+             caption = "Pooled mean differences in two study populations")
+```
+
+The standardized mean difference divides the same mean difference by an
+outcome SD. With `standardize_by = "residual"` the divisor is the residual SD,
+common to every pair, so it can be pooled:
+
+```{r cont-several-smd}
+knitr::kable(marginal_effects(fit_net, population = "C-301", effect = "smd",
+                              standardize_by = "residual",
+                              pool = "treatment", weights = "n"),
+             digits = 3,
+             caption = "Pooled standardized mean differences (residual SD)")
+```
+
+### Ranks
+
+A lower score is better (`lower_better = TRUE`). The treatments are ranked
+within each draw on their standardized means in the population of C-301, the
+arms of each treatment pooled on the mean difference scale with the same
+weights as the pooled contrasts.
+
+```{r cont-several-ranks}
+ranks_net <- posterior_ranks(fit_net, lower_better = TRUE,
+                             population = "C-301", effect = "md",
+                             weights = "n")
+ranks_net
+```
+
+```{r cont-several-ranks-plot, fig.height = 3}
+plot(ranks_net, quantity = "sucra")
+```
+
+### Benchmarks
+
+`naive()` pools each treatment's crude means. `stc()` fits a linear model to
+each patient-level arm and standardizes it to the target. In the population of
+C-301 it forms the contrasts of A-101 and B-201 with each other and with
+C-301; the other rows, which need an aggregate arm outside its own population,
+are marked "not available".
+
+```{r cont-several-benchmarks}
+naive(net, pool = "treatment", weights = "n")
+stc_net <- as.data.frame(stc(net, population = "C-301"))
+stc_net[stc_net$adjustment == "adjusted",
+        c("contrast", "population", "estimate", "lower", "upper")]
+```
+
+With an intercept per study the ML-UMR contrasts of these arms are differences
+of study intercepts, in which the aggregate means also inform the
+intercept of each aggregate study. The STC contrasts rest on each patient-level
+study's own regression. Agreement between them is a check of the shared slopes
+and the linear model, not an identity.
 
 ## References

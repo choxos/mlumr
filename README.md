@@ -146,7 +146,7 @@ manual and the articles:
 
 - **Getting started:** `vignette("introduction")` and
   `vignette("data-preparation")`.
-- **Worked examples by outcome:** `vignette("binary-outcomes")`,
+- **Worked examples by outcome:** `vignette("binary-outcomes")` (binary and ordered),
   `vignette("continuous-outcomes")`, `vignette("count-outcomes")` and
   `vignette("survival-outcomes")`.
 - **Methods:** `vignette("fitting-and-diagnostics")`,
