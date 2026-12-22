@@ -769,8 +769,9 @@ print.mlumr_agd_surv <- function(x, ...) {
   }
   if (identical(effect, "exp_delta_eta")) {
     return(paste0("`effect = \"exp_delta_eta\"` applies to an AFT fit whose ",
-                  "shapes differ by study or to a relaxed AFT fit. This fit ",
-                  "reports ", label, "; request `effect = \"", scalar_effect,
+                  "shapes differ by study and, except at one covariate ",
+                  "profile, to a relaxed AFT fit. This contrast is reported ",
+                  "as ", label, "; request `effect = \"", scalar_effect,
                   "\"`."))
   }
   why <- switch(
