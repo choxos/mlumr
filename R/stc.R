@@ -2212,9 +2212,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                                  ipd, pseudo, cov_names, comp_cov))
   }
   if (flexible && !is.null(aux_reg)) {
-    # Shape regression: one set of knots for both arms, as in mlumr().
+    # Shape regression: one set of knots for both arms, each with
+    # coefficients of its own, as in mlumr().
     degree <- if (distribution == "mspline") 3L else 0L
-    spec <- .shared_basis(data, ipd, pseudo, knots, n_knots, degree)
+    spec <- .shared_basis(data, ipd, pseudo, knots, n_knots, degree,
+                          parts = list())
+    .warn_group_baselines(
+      list(spec, spec), list(list(index = ipd), list(comparator = pseudo)),
+      c("the index arm", "the comparator arm"), "the smoothing decides"
+    )
     return(.stc_smooth_baselines(
       list(index = .surv_model_spline(spec),
            comparator = .surv_model_spline(spec)),

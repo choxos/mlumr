@@ -195,3 +195,46 @@ test_that("mlumr() warns on a baseline its own arms do not determine", {
                  knots = list(A = knots, B = knots)), 0L
   )
 })
+
+test_that("stc() warns like mlumr() under shape regression", {
+  skip_if_not_installed("survival")
+  arm <- function(trt, study, from, to) {
+    data.frame(trt = trt, study = study, status = 1L, entry = from,
+               x = rep(0:1, 10L), x_mean = 0.5,
+               time = seq(from + 0.05, to, length.out = 20L))
+  }
+  ipd <- function(d) {
+    set_ipd(d, "trt", covariates = "x", family = "survival", time = "time",
+            status = "status", entry_time = "entry", study = "study")
+  }
+  agd <- function(d) {
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 entry_time = "entry", cov_means = "x_mean",
+                 cov_types = "binary", study = "study")
+  }
+  said <- function(ipd, agd, ...) {
+    dat <- suppressWarnings(suppressMessages(add_integration(
+      combine_data(ipd, agd), n_int = 8, verbose = FALSE,
+      x = distr(qbern, prob = x_mean)
+    )))
+    out <- character(0)
+    withCallingHandlers(
+      suppressMessages(stc(dat, distribution = "pexp", aux_regression = ~ x,
+                           knots = list(internal = 1, boundary = c(0, 2)),
+                           rmst_horizon = 0.9, ...)),
+      warning = function(w) {
+        out <<- c(out, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    grep("the smoothing decides the baseline", out, value = TRUE)
+  }
+  # The arms are followed over different pieces of the common knots.
+  a <- arm("A", "S1", 0, 0.95)
+  expect_match(said(ipd(a), agd(arm("B", "S2", 1, 2))),
+               "nobody of the index arm is at risk where spline column 2 of 2")
+  expect_match(said(list(ipd(a), ipd(arm("C", "S3", 0, 2))),
+                    agd(arm("B", "S2", 1, 2)), population = "S3"),
+               "nobody of S1 (A) is at risk where spline column 2 of 2",
+               fixed = TRUE)
+})

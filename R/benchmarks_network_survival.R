@@ -403,8 +403,14 @@
     # One set of knots for every arm, shared or under shape regression.
     cols <- c(".time", ".start_time", ".delay_time", ".status")
     every <- do.call(rbind, lapply(parts, `[`, cols))
-    list(.shared_basis(data, every, every[0L, ], knots, n_knots, degree,
-                       parts = parts))
+    spec <- .shared_basis(data, every, every[0L, ], knots, n_knots, degree,
+                          parts = if (shared) parts else list())
+    if (!shared) {
+      .warn_group_baselines(rep(list(spec), length(parts)),
+                            lapply(seq_along(parts), function(i) parts[i]),
+                            names(parts), "the smoothing decides")
+    }
+    list(spec)
   } else if (dist$flexible && is.null(knots)) {
     .matched_group_bases(parts, n_knots, degree, words = names(parts))
   } else if (dist$flexible) {

@@ -740,8 +740,11 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 #' @param rows Per group, the rows of each of its intercepts as a named list
 #'   of data frames (`.time`, `.status`, `.delay_time`).
 #' @param words The groups in words.
+#' @param decide What sets such a baseline: the priors of [mlumr()], or the
+#'   smoothing of [stc()].
 #' @noRd
-.warn_group_baselines <- function(specs, rows, words) {
+.warn_group_baselines <- function(specs, rows, words,
+                                  decide = "the priors decide") {
   said <- unlist(lapply(seq_along(specs), function(g) {
     inc <- .study_basis_columns(specs[[g]], .basis_studies(rows[[g]]))
     unseen <- which(!apply(inc, 1L, any))
@@ -763,7 +766,7 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
     warning("The data do not determine a flexible baseline: ",
             paste(said, collapse = "; "), ". Weight on those columns can ",
             "move against the intercepts with little or no change in the ",
-            "likelihood, so the priors decide the baseline there, and with ",
+            "likelihood, so ", decide, " the baseline there, and with ",
             "it predictions at other times or covariate values. Reduce ",
             "`n_knots`, choose another `aux_by`, or fit a parametric ",
             "`distribution`.", call. = FALSE)
