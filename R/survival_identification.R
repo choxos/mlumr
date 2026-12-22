@@ -225,17 +225,6 @@
   ifelse(arms$type == "ipd", 1L, groups$n)
 }
 
-#' One key per reconstructed arm: its point set, or its declared summaries
-#' before there are points
-#' @noRd
-.survival_arm_keys <- function(data) {
-  x_int <- data$integration_points
-  if (length(dim(x_int)) == 3L) {
-    return(.agd_grid_keys(x_int, .grid_counts(data, x_int)))
-  }
-  .agd_declared_keys(data)
-}
-
 #' Upper-case the first letter
 #' @noRd
 .upper_first <- function(x) {

@@ -598,7 +598,7 @@ An object of class \code{mlumr_fit}
 \description{
 Fit a Bayesian multilevel unanchored meta-regression model using individual
 patient data (IPD) and aggregate data (AgD). Supports binary, continuous,
-count, and time-to-event outcomes.
+count, ordered categorical, and time-to-event outcomes.
 }
 \details{
 For two-treatment data, the model assumes that all AgD rows come from the
@@ -610,16 +610,17 @@ heterogeneity are included.
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
 the binomial, normal, poisson, negbinomial, survival and ordered
 families; data with one treatment, patient-level data with no aggregate
-data, and survival or ordered data with no patient-level data are refused
-(see "Aggregate data alone" below). \code{intercepts} sets how the intercepts are
-shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
-slopes are shared between treatments. The fit keeps the Stan program's
-names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
-in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under hierarchical
-intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
-mean outcome of intercept \code{a} standardized to study population \code{p}.
-\code{fit$layout} maps them to arms, studies, treatments, slope groups and
-populations, and holds the identification table. Every function that
+data, and ordered data with covariates and no patient-level data are
+refused (see "Aggregate data alone" below). \code{intercepts} sets how the
+intercepts are shared between studies, and \code{model}, \code{relax} and
+\code{slope_class} how the slopes are shared between treatments. The fit keeps
+the Stan program's names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope
+of covariate \code{c} in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under
+hierarchical intercepts, and \code{p_pop[a,p]} (and the other estimands of the
+family) the mean outcome of intercept \code{a} standardized to study
+population \code{p}. \code{fit$layout} maps them to arms, studies, treatments,
+slope groups and populations, and holds the identification table. Every
+function that
 reads a fit takes such a fit, among them \code{print()}, \code{summary()},
 \code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}}, \code{\link[=check_identification]{check_identification()}},
 \code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
@@ -647,7 +648,11 @@ association between the studies' outcomes and their covariate
 distributions: it is the patient-level effect of the covariate only under
 the model's assumption that the patient-level model holds in every
 study, and differences between the studies that the covariates do not
-capture enter it. The fit says so in a message naming those slopes.
+capture enter it. The fit says so in a message naming those slopes. A few
+rows can often be explained by slopes of either sign when the prior allows
+large ones. The posterior then has several modes and the chains disagree
+(a high Rhat), which more iterations do not cure; a tighter \code{prior_beta}
+does. \code{vignette("choosing-a-method")} has an example.
 
 What patients set otherwise, the rows set here. The automatic covariate
 center is the mean of the rows' declared means weighted by their patients
@@ -659,10 +664,10 @@ mixture of their declared laws with the same weights,
 \code{s_k^2} the mean and variance of row \code{k}'s law, taken at the midpoints of
 4096 equal-probability bins of its quantile function (its strata, for a
 row given as strata; the declared level mass, exactly, for an indicator
-of a group declared with \code{\link[=categorical]{categorical()}}). They do not depend on the integration points, so
-every refit at other points has the same priors. The outcome SD that the normal
-family's default priors are multiples of is the SD of the rows' patients
-stacked, computed from their summaries: with \verb{s_k = se_k sqrt(n_k)},
+of a group declared with \code{\link[=categorical]{categorical()}}). They do not depend on the
+integration points, so every refit at other points has the same priors.
+The outcome SD that the normal family's default priors are multiples of is
+the SD of the rows' patients stacked, computed from their summaries: with \verb{s_k = se_k sqrt(n_k)},
 \verb{sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))}; a prior
 that needs it is refused when a row has no \code{outcome_n}. A normal fit
 without patients does not estimate the residual SD \code{sigma}, since the
@@ -828,8 +833,9 @@ each cut and category (see "Ordered categorical outcomes" in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}). \code{\link[=check_row_fit]{check_row_fit()}} compares the counts of each
 aggregate row with the fit's, and \code{\link[=prior_sensitivity]{prior_sensitivity()}} sweeps the prior
 of the gaps. \code{\link[=bayes_R2]{bayes_R2()}}, \code{\link[=loo_R2]{loo_R2()}} and \code{\link[=fitted_rate]{fitted_rate()}} have no meaning
-for categories without numeric values and refuse ordered fits. Before sampling, the identification table reads
-each aggregate row as one mean when it judges the slopes.
+for categories without numeric values and refuse ordered fits. Before
+sampling, the identification table reads each aggregate row as one mean
+when it judges the slopes.
 
 \strong{Binary and count data together.} Patient-level and aggregate data of
 different families are fitted on the scale they share: binomial with

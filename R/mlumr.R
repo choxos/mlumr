@@ -68,7 +68,7 @@
 #'
 #' Fit a Bayesian multilevel unanchored meta-regression model using individual
 #' patient data (IPD) and aggregate data (AgD). Supports binary, continuous,
-#' count, and time-to-event outcomes.
+#' count, ordered categorical, and time-to-event outcomes.
 #'
 #' @param data An `mlumr_data` object with integration points (from
 #'   [add_integration()]): one patient-level source with one treatment and
@@ -578,16 +578,17 @@
 #' studies (built by [combine_data()] from several sources) are fitted for
 #' the binomial, normal, poisson, negbinomial, survival and ordered
 #' families; data with one treatment, patient-level data with no aggregate
-#' data, and survival or ordered data with no patient-level data are refused
-#' (see "Aggregate data alone" below). `intercepts` sets how the intercepts are
-#' shared between studies, and `model`, `relax` and `slope_class` how the
-#' slopes are shared between treatments. The fit keeps the Stan program's
-#' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
-#' in slope group `s`, with `mu_0`, `d_trt` and `tau` under hierarchical
-#' intercepts, and `p_pop[a,p]` (and the other estimands of the family) the
-#' mean outcome of intercept `a` standardized to study population `p`.
-#' `fit$layout` maps them to arms, studies, treatments, slope groups and
-#' populations, and holds the identification table. Every function that
+#' data, and ordered data with covariates and no patient-level data are
+#' refused (see "Aggregate data alone" below). `intercepts` sets how the
+#' intercepts are shared between studies, and `model`, `relax` and
+#' `slope_class` how the slopes are shared between treatments. The fit keeps
+#' the Stan program's names: `mu[a]` is intercept `a`, `beta[s,c]` the slope
+#' of covariate `c` in slope group `s`, with `mu_0`, `d_trt` and `tau` under
+#' hierarchical intercepts, and `p_pop[a,p]` (and the other estimands of the
+#' family) the mean outcome of intercept `a` standardized to study
+#' population `p`. `fit$layout` maps them to arms, studies, treatments,
+#' slope groups and populations, and holds the identification table. Every
+#' function that
 #' reads a fit takes such a fit, among them `print()`, `summary()`,
 #' [prior_summary()], [check_diagnostics()], [check_identification()],
 #' [predict()] (each arm's, or each treatment's, standardized mean in a named
@@ -615,7 +616,11 @@
 #' distributions: it is the patient-level effect of the covariate only under
 #' the model's assumption that the patient-level model holds in every
 #' study, and differences between the studies that the covariates do not
-#' capture enter it. The fit says so in a message naming those slopes.
+#' capture enter it. The fit says so in a message naming those slopes. A few
+#' rows can often be explained by slopes of either sign when the prior allows
+#' large ones. The posterior then has several modes and the chains disagree
+#' (a high Rhat), which more iterations do not cure; a tighter `prior_beta`
+#' does. `vignette("choosing-a-method")` has an example.
 #'
 #' What patients set otherwise, the rows set here. The automatic covariate
 #' center is the mean of the rows' declared means weighted by their patients
@@ -627,10 +632,10 @@
 #' `s_k^2` the mean and variance of row `k`'s law, taken at the midpoints of
 #' 4096 equal-probability bins of its quantile function (its strata, for a
 #' row given as strata; the declared level mass, exactly, for an indicator
-#' of a group declared with [categorical()]). They do not depend on the integration points, so
-#' every refit at other points has the same priors. The outcome SD that the normal
-#' family's default priors are multiples of is the SD of the rows' patients
-#' stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
+#' of a group declared with [categorical()]). They do not depend on the
+#' integration points, so every refit at other points has the same priors.
+#' The outcome SD that the normal family's default priors are multiples of is
+#' the SD of the rows' patients stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
 #' `sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))`; a prior
 #' that needs it is refused when a row has no `outcome_n`. A normal fit
 #' without patients does not estimate the residual SD `sigma`, since the
@@ -796,8 +801,9 @@
 #' [predict.mlumr_fit()]). [check_row_fit()] compares the counts of each
 #' aggregate row with the fit's, and [prior_sensitivity()] sweeps the prior
 #' of the gaps. [bayes_R2()], [loo_R2()] and [fitted_rate()] have no meaning
-#' for categories without numeric values and refuse ordered fits. Before sampling, the identification table reads
-#' each aggregate row as one mean when it judges the slopes.
+#' for categories without numeric values and refuse ordered fits. Before
+#' sampling, the identification table reads each aggregate row as one mean
+#' when it judges the slopes.
 #'
 #' **Binary and count data together.** Patient-level and aggregate data of
 #' different families are fitted on the scale they share: binomial with

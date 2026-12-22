@@ -142,9 +142,9 @@
 #'   which is the default; `verbose = FALSE` returns the same data frame and
 #'   prints nothing.
 #' @seealso [power-scaling with priorsense][mlumr-priorsense], which needs no
-#'   refit and covers every prior of the model; [prior_summary()] for a one-shot description of the priors on
-#'   a fit; [marginal_effects()] for the posterior summary quantities this
-#'   sweep tracks.
+#'   refit and covers every prior of the model; [prior_summary()] for a
+#'   one-shot description of the priors on a fit; [marginal_effects()] for the
+#'   posterior summary quantities this sweep tracks.
 #' @export
 #' @examples
 #' \dontrun{
@@ -360,12 +360,6 @@ prior_sensitivity <- function(fit,
   }
 
   invisible(out)
-}
-
-#' A caller's `...` merged into the arguments that replay a fit
-#' @noRd
-.prior_sensitivity_merge_dots <- function(call_args, dots) {
-  .refit_merge_dots(call_args, dots)
 }
 
 #' Arguments that replay a fit under a rescaled `prior_beta`

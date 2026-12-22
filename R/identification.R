@@ -390,9 +390,7 @@
 #' together. At a singular value they can still be unique, so this is a
 #' statement about the information and about the set, not about which slope.
 #'
-#' With two categories the check is that of a binary
-#' outcome. Subgroup tables and strata do not take ordered rows yet
-#' ([set_agd()], [set_strata()]).
+#' With two categories the check is that of a binary outcome.
 #'
 #' @param x An `mlumr_data` object or a fitted relaxed `mlumr_fit`; for data
 #'   with more than two treatments or studies, a fit of either model, or a

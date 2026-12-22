@@ -363,8 +363,13 @@ test_that("every function takes ordered data of the second shape", {
   expect_error(check_identification(dat),
                "^Data with more than two treatments or more than two sources need `model`")
   expect_output(print(dat), "survival and ordered families \\(see `intercepts`")
-  expect_no_match(paste(capture.output(print(dat)), collapse = "\n"),
-                  "not take ordered categorical outcomes yet")
+  # The points do not depend on the outcome.
+  dat <- add_integration(dat, x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+                         n_int = 64L, verbose = FALSE)
+  ck <- check_integration(dat, verbose = FALSE)
+  expect_identical(ck$rows[c("study", "treatment", "status")],
+                   data.frame(study = "S2", treatment = "B", status = "close"))
+  expect_identical(unique(unnest_integration(dat)$.study), "S2")
 })
 
 test_that("an ordered row's counts and mask are compared row by row in scoring", {

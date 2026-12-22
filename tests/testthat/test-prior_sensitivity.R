@@ -112,7 +112,7 @@ test_that("prior_sensitivity() lets `...` override the sampler controls", {
   # the refit named chains/iter/... itself, so any such override matched the
   # same formal twice and R refused the call before sampling.
   recorded <- list(chains = 4, iter = 2000, engine = "rstan")
-  merged <- mlumr:::.prior_sensitivity_merge_dots(recorded, list(chains = 1))
+  merged <- mlumr:::.refit_merge_dots(recorded, list(chains = 1))
   # Merged into the argument list rather than concatenated onto it: the name
   # appears once, carrying the caller's value, and the rest of the record
   # survives.

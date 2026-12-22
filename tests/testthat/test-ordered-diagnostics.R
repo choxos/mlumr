@@ -135,7 +135,6 @@ test_that("functions without an ordered meaning refuse with the reason", {
                "^loo_predictive_metric\\(\\) is not defined for fits of ordered")
   expect_error(fitted_rate(fit), "ordered categories have probabilities")
   expect_identical(check_binomial2(fit)$status, "not applicable")
-  expect_error(check_integration(fit$data), "check_integration")
 })
 
 test_that("the integration correlation of an ordered fit can be varied", {
