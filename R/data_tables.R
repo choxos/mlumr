@@ -86,9 +86,9 @@
   stc = c("binomial", "normal", "poisson", "negbinomial", "survival",
           "ordered"),
   check_integration = c("binomial", "normal", "poisson", "negbinomial",
-                        "survival"),
+                        "survival", "ordered"),
   unnest_integration = c("binomial", "normal", "poisson", "negbinomial",
-                         "survival")
+                         "survival", "ordered")
 )
 
 #' The families of `.second_shape_families`, as words
@@ -118,13 +118,6 @@
   if ((x$family %||% "binomial") %in% .second_shape_families[[what]] &&
         nrow(x$treatments) >= 2L) {
     return(invisible(TRUE))
-  }
-  if (identical(x$family, "ordered")) {
-    stop(sprintf(paste0(
-      "%s() does not take ordered categorical outcomes yet. The data ",
-      "functions declare and combine them (set_ipd(), set_agd(), ",
-      "combine_data(), add_integration())."
-    ), what), call. = FALSE)
   }
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
@@ -590,18 +583,6 @@
   cat("\n")
   if (identical(x$family, "ordered")) .print_ordered_data(x)
   .print_covariates_and_integration(x)
-  later <- Filter(function(f) !"ordered" %in% .second_shape_families[[f]],
-                  c("mlumr", "naive", "stc"))
-  if (identical(x$family, "ordered") && length(later)) {
-    words <- paste0(later, "()")
-    if (length(words) > 1L) {
-      words <- paste(paste(utils::head(words, -1L), collapse = ", "), "and",
-                     utils::tail(words, 1L))
-    }
-    cat(sprintf("\n%s %s not take ordered categorical outcomes yet.\n",
-                words, if (length(later) == 1L) "does" else "do"))
-    return(invisible(x))
-  }
   cat("\nmlumr() fits data of this shape with two or more treatments and",
       "aggregate data,\nfor the",
       .second_shape_family_text("mlumr"), "families (see `intercepts` in",

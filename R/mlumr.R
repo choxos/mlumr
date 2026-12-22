@@ -68,7 +68,7 @@
 #'
 #' Fit a Bayesian multilevel unanchored meta-regression model using individual
 #' patient data (IPD) and aggregate data (AgD). Supports binary, continuous,
-#' count, and time-to-event outcomes.
+#' count, ordered categorical, and time-to-event outcomes.
 #'
 #' @param data An `mlumr_data` object with integration points (from
 #'   [add_integration()]): one patient-level source with one treatment and
@@ -578,16 +578,17 @@
 #' studies (built by [combine_data()] from several sources) are fitted for
 #' the binomial, normal, poisson, negbinomial, survival and ordered
 #' families; data with one treatment, patient-level data with no aggregate
-#' data, and survival or ordered data with no patient-level data are refused
-#' (see "Aggregate data alone" below). `intercepts` sets how the intercepts are
-#' shared between studies, and `model`, `relax` and `slope_class` how the
-#' slopes are shared between treatments. The fit keeps the Stan program's
-#' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
-#' in slope group `s`, with `mu_0`, `d_trt` and `tau` under hierarchical
-#' intercepts, and `p_pop[a,p]` (and the other estimands of the family) the
-#' mean outcome of intercept `a` standardized to study population `p`.
-#' `fit$layout` maps them to arms, studies, treatments, slope groups and
-#' populations, and holds the identification table. Every function that
+#' data, and ordered data with covariates and no patient-level data are
+#' refused (see "Aggregate data alone" below). `intercepts` sets how the
+#' intercepts are shared between studies, and `model`, `relax` and
+#' `slope_class` how the slopes are shared between treatments. The fit keeps
+#' the Stan program's names: `mu[a]` is intercept `a`, `beta[s,c]` the slope
+#' of covariate `c` in slope group `s`, with `mu_0`, `d_trt` and `tau` under
+#' hierarchical intercepts, and `p_pop[a,p]` (and the other estimands of the
+#' family) the mean outcome of intercept `a` standardized to study
+#' population `p`. `fit$layout` maps them to arms, studies, treatments,
+#' slope groups and populations, and holds the identification table. Every
+#' function that
 #' reads a fit takes such a fit, among them `print()`, `summary()`,
 #' [prior_summary()], [check_diagnostics()], [check_identification()],
 #' [predict()] (each arm's, or each treatment's, standardized mean in a named
@@ -796,8 +797,9 @@
 #' [predict.mlumr_fit()]). [check_row_fit()] compares the counts of each
 #' aggregate row with the fit's, and [prior_sensitivity()] sweeps the prior
 #' of the gaps. [bayes_R2()], [loo_R2()] and [fitted_rate()] have no meaning
-#' for categories without numeric values and refuse ordered fits. Before sampling, the identification table reads
-#' each aggregate row as one mean when it judges the slopes.
+#' for categories without numeric values and refuse ordered fits. Before
+#' sampling, the identification table reads each aggregate row as one mean
+#' when it judges the slopes.
 #'
 #' **Binary and count data together.** Patient-level and aggregate data of
 #' different families are fitted on the scale they share: binomial with

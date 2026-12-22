@@ -598,7 +598,7 @@ An object of class \code{mlumr_fit}
 \description{
 Fit a Bayesian multilevel unanchored meta-regression model using individual
 patient data (IPD) and aggregate data (AgD). Supports binary, continuous,
-count, and time-to-event outcomes.
+count, ordered categorical, and time-to-event outcomes.
 }
 \details{
 For two-treatment data, the model assumes that all AgD rows come from the
@@ -610,16 +610,17 @@ heterogeneity are included.
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
 the binomial, normal, poisson, negbinomial, survival and ordered
 families; data with one treatment, patient-level data with no aggregate
-data, and survival or ordered data with no patient-level data are refused
-(see "Aggregate data alone" below). \code{intercepts} sets how the intercepts are
-shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
-slopes are shared between treatments. The fit keeps the Stan program's
-names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
-in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under hierarchical
-intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
-mean outcome of intercept \code{a} standardized to study population \code{p}.
-\code{fit$layout} maps them to arms, studies, treatments, slope groups and
-populations, and holds the identification table. Every function that
+data, and ordered data with covariates and no patient-level data are
+refused (see "Aggregate data alone" below). \code{intercepts} sets how the
+intercepts are shared between studies, and \code{model}, \code{relax} and
+\code{slope_class} how the slopes are shared between treatments. The fit keeps
+the Stan program's names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope
+of covariate \code{c} in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under
+hierarchical intercepts, and \code{p_pop[a,p]} (and the other estimands of the
+family) the mean outcome of intercept \code{a} standardized to study
+population \code{p}. \code{fit$layout} maps them to arms, studies, treatments,
+slope groups and populations, and holds the identification table. Every
+function that
 reads a fit takes such a fit, among them \code{print()}, \code{summary()},
 \code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}}, \code{\link[=check_identification]{check_identification()}},
 \code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
@@ -828,8 +829,9 @@ each cut and category (see "Ordered categorical outcomes" in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}). \code{\link[=check_row_fit]{check_row_fit()}} compares the counts of each
 aggregate row with the fit's, and \code{\link[=prior_sensitivity]{prior_sensitivity()}} sweeps the prior
 of the gaps. \code{\link[=bayes_R2]{bayes_R2()}}, \code{\link[=loo_R2]{loo_R2()}} and \code{\link[=fitted_rate]{fitted_rate()}} have no meaning
-for categories without numeric values and refuse ordered fits. Before sampling, the identification table reads
-each aggregate row as one mean when it judges the slopes.
+for categories without numeric values and refuse ordered fits. Before
+sampling, the identification table reads each aggregate row as one mean
+when it judges the slopes.
 
 \strong{Binary and count data together.} Patient-level and aggregate data of
 different families are fitted on the scale they share: binomial with
