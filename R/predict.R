@@ -2744,6 +2744,26 @@ marginal_effects <- function(object,
   s$index[, 1L] / s$comparator[, 1L]
 }
 
+#' Why the cumulative hazard ratio of a two-treatment fit cannot be read
+#'
+#' The other effects of the built-in populations are stored by the program;
+#' this one is computed from the slope draws, which a fit can leave out.
+#' @return `NULL` when the draws are there, else the reason.
+#' @noRd
+.surv_chr_unread <- function(object) {
+  why <- tryCatch({
+    .conditional_parameters(object, object$data$covariates)
+    NULL
+  }, error = conditionMessage)
+  if (is.null(why) && .has_aux_regression(object) &&
+        !any(startsWith(names(object$draws), "beta_aux"))) {
+    why <- "Missing the draws of the shape regression: beta_aux."
+  }
+  if (is.null(why)) return(NULL)
+  paste("The cumulative hazard ratio is computed from the draws of the",
+        "slopes, which this fit does not store.", why)
+}
+
 #' Covariate rows of a built-in population of a two-treatment fit
 #'
 #' The patients of the index study, or the integration points of the
@@ -2852,6 +2872,15 @@ marginal_effects <- function(object,
     sprintf("%s vs %s in the %s population", trt[1], trt[2], pops),
     .has_aux_regression(object)
   )
+  if ("chr" %in% effs) {
+    unread <- .surv_chr_unread(object)
+    if (!is.null(unread) && effect == "chr") stop(unread, call. = FALSE)
+    if (!is.null(unread)) {
+      message("The cumulative hazard ratio (effect = \"chr\") is left out. ",
+              unread)
+      effs <- setdiff(effs, "chr")
+    }
+  }
   # The evaluation time is an estimand choice, so it is a named argument.
   hr <- if (is_ph && "hr" %in% effs) {
     .surv_hr_times(at_time, object$pred_times, !stratified,

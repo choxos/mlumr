@@ -1141,3 +1141,19 @@ test_that("a covariate without an SD keeps its shape prior undivided", {
     expect_false(any(grepl("NaN|Inf", out)))
   }
 })
+
+test_that("default effects without the slope draws leave the CHR out", {
+  dat <- .sim_survival_several("two")
+  fit <- .reg_draws(.surv_several_fit(dat, distribution = "exponential",
+                                      aux_by = ".study"), n_draws = 4L)
+  all <- suppressMessages(marginal_effects(fit))
+  expect_true("CHR" %in% all$effect)
+  fit$draws <- fit$draws[!grepl("^beta", names(fit$draws))]
+  expect_message(got <- marginal_effects(fit),
+                 "cumulative hazard ratio .* is left out.*beta\\[1\\]")
+  expect_equal(as.data.frame(got),
+               as.data.frame(all[all$effect != "CHR", ]),
+               ignore_attr = TRUE)
+  expect_error(marginal_effects(fit, effect = "chr"),
+               "cumulative hazard ratio is computed from the draws of the slopes")
+})
