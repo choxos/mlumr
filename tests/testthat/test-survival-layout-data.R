@@ -32,6 +32,9 @@
       stop(structure(class = c("sent_survival_data", "condition"),
                      list(message = "sent", call = NULL)))
     },
+    # Six events at three times in an arm leave some posteriors improper, which
+    # these tests of the data sent do not ask about.
+    .check_survival_exact_times = function(...) invisible(TRUE),
     .package = "mlumr"
   )
   if (!layout) {
