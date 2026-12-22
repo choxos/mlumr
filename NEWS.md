@@ -263,8 +263,14 @@
   arms' locations leave free is reported as not established (role "curve
   shapes"), since a curve informs it beyond its location only through the
   spread of the linear predictor over the arm, which a free shape or a
-  flexible baseline can absorb. The new argument `aux_by` gives the shape
-  groups for data.
+  flexible baseline can absorb. So is a slope, or a coefficient of a
+  parametric shape, that the reported times cannot separate from the
+  baseline, as when patients are only left- or right-censored at one time.
+  The new argument `aux_by` gives the shape groups for data.
+
+* Improvement: `mlumr()` and `stc()` warn when a flexible baseline has spline
+  columns that none of its own arms reach, or when its arms are observed over
+  disjoint columns, since the likelihood then does not determine the baseline.
 
 * Feature: `mlumr()` builds the identification table of a survival fit with
   more than two treatments or studies, as it does for the other families,
@@ -562,8 +568,9 @@
   in `cor`. When the correlation was estimated, `mlumr()` fits at three nodes
   of a Gauss-Hermite rule for its Fisher z and pools the draws, so the
   posterior carries the estimate's sampling error; the node fits are kept in
-  `fit$joint_pool`, WAIC and DIC are refused for such a fit, and
-  `calculate_loo()` mixes the nodes' leave-one-out densities. `print()` and
+  `fit$joint_pool`. WAIC, DIC, moment matching and power-scaling are refused
+  for such a fit, and the functions that summarize it combine the nodes at
+  the weights of the rule. `print()` and
   `summary()` state the correlation used, its source and whether its
   uncertainty is in the posterior, and `add_integration()` stores and prints
   the standard error of an estimated latent correlation.
@@ -658,7 +665,7 @@
   without the unit, so no matched unit is called reliable: each has a `status`,
   `"matched"`, `"high k"`, `"sole informer"` or `"refitted"`. A sole informer
   is a unit whose removal takes away every likelihood term of some parameter
-  (an intercept, a slope group, a baseline shape group, a study effect, a
+  (an intercept, a slope, a baseline shape group, a study effect, a
   residual SD or a dispersion), so that the parameter's leave-one-out posterior
   is its prior, which the moved draws never reach. The `moment_match` table has
   one row per matched unit, with its status, its k before and after matching,
@@ -747,11 +754,14 @@
   data. `naive()` contrasts the crude arm outcomes, each arm in its own
   population; for survival data it fits one Cox model with the arm as a
   factor, or a piecewise-constant baseline for left- or interval-censored
-  times, and gains `rmst_horizon`. `stc()` fits the outcome model to every
+  times, and gains `rmst_horizon`; the restricted mean of an arm with nobody
+  at risk for part of the time before the horizon is `NA`, with a warning.
+  `stc()` fits the outcome model to every
   arm with patient-level data (for survival each arm on its own, or each
   pair of arms with one shape under `aux_by = "none"`) and standardizes it
   to each named target population, with the new arguments `population`,
-  `pool` and `weights`. The covariance of all rows is returned, and pooled
+  `pool` and `weights`. The covariance of all rows is returned (`NA` between a
+  piecewise-constant hazard ratio and the restricted means), and pooled
   standard errors use it.
 
 * Feature: `naive()` and `stc()` take every survival model and censoring
@@ -885,7 +895,8 @@
   For each it reports the shift in posterior SDs with its Monte Carlo error,
   split into the move of the estimand's own integral and the move of the
   posterior, and a verdict: within tolerance (by default 0.05 posterior SD),
-  beyond it, or not assessed, with the reason. `refit = TRUE` refits at more
+  beyond it, or not assessed, with the reason, as where the finer points allow
+  parameters the fitted ones exclude. `refit = TRUE` refits at more
   points until the verdict is within tolerance or `max_n_int` is reached. Fits
   to imputed data and fits pooled over an estimated latent correlation are
   checked part by part.
@@ -1145,7 +1156,67 @@
   the outcomes accepted. Fits of the same rows in another order are matched
   row by row, with a message.
 
+* Breaking: `combine_data()` refuses survival times of class `difftime` whose
+  units differ between the sources, or that have a unit in one source only,
+  and delayed entry is converted to the unit of `time`. The units used to be
+  dropped, so times in days were combined with times in hours as if they were
+  one unit.
+
+* Breaking: `set_ipd()` and `set_agd()` refuse outcome arguments that the
+  family does not read, such as `exposure` for a binary outcome. A missing
+  value in such a column used to drop the patient without a message.
+
+* Breaking: `mlumr()` refuses more fits whose posterior is improper, for which
+  0.2.2 returned draws. These are log-normal, generalized gamma, accelerated
+  Weibull and log-logistic fits, and proportional hazards Weibull fits with
+  every event at time 1, when the locations fit tied or few event times
+  exactly and no censored patient contradicts that fit; and normal fits under
+  the log link whose zero outcomes leave the residual SD without a lower
+  bound. A log-normal prior of the shape or of the residual SD
+  (`prior_lognormal()`) gives a proper posterior.
+
+* Fix: `calculate_loo()` gives no score for a unit without which the posterior
+  is not shown to be proper, such as a patient without whom the coefficients
+  fit the other normal outcomes exactly: the scores of that unit and the
+  totals are `NA`, with a warning that names it. Importance sampling used to
+  return a number for it. `calculate_waic()` warns.
+
+* Fix: The log hazard ratio of a survival `naive()` depended on the session's
+  `options(contrasts = )`. Under `contr.sum` it had the wrong sign and half
+  the size; under the default contrasts it is unchanged.
+
+* Fix: `distr()` recognizes a quantile function by the function itself and not
+  by its name. A function of your own called `qnorm` was taken for the normal
+  one, a covariate on separate values that are not whole numbers, such as 0
+  and 0.5, was mapped as a continuous one, and a function written over several
+  lines stopped.
+
+* Fix: A marginal cumulative hazard close to zero, as at early times, keeps its
+  digits. It was read from a survival probability rounded near 1, so
+  `predict(type = "cumhaz")` could give 0.
+
 ## Other fixes
+
+* Fix: The gradient of a binary fit under the cloglog link was `NaN` where an
+  event is certain, and that of a gamma or generalized gamma survival fit
+  where the argument of the gamma function is close to the smallest double.
+  Both are finite now, so a trajectory that visits such values goes on.
+
+* Fix: `mlumr()` with the rstan engine takes data with one patient and
+  survival fits with one prediction time, which stopped with a message about
+  dimensions.
+
+* Fix: Under delayed entry, `naive()` warns when nobody of an arm is at risk
+  from time zero, because the median is then that of patients who survive to
+  the first entry, and `geom_km()` starts such a curve at the first entry.
+
+* Fix: Plots read quantile columns whose names have an exponent, such as
+  `q1e-05`, and `mlumr_forest()` gives rows with the same label separate
+  positions; they were drawn on top of each other.
+
+* Fix: A covariate may be named `distribution`: a list of priors that names it
+  is no longer read as one prior. `prior_summary()` prints significant digits,
+  so a small scale no longer prints as 0.
 
 * Fix: Under the cmdstanr engine, two fits of one Stan program started in
   the same minute from the same state of R's random number generator, as
@@ -1173,8 +1244,12 @@
 * Fix: `NA`, empty and whitespace-only treatment or study labels are refused
   in `set_ipd()`, `set_agd()` and `set_agd_surv()`, naming the argument,
   the column and the rows. Patient rows with such labels used to be dropped
-  by the complete-case filter. Labels whose distinct values print alike are
-  refused.
+  by the complete-case filter. Labels are refused when distinct values print
+  alike or differ only in surrounding white space.
+
+* Fix: A column name that two columns of a data frame share is refused where
+  the data functions, `newdata` and `weights` read it. The first of the two
+  used to be taken without a message.
 
 * Fix: A normal-family `stc()` under a log link starts its fit at the
   logarithm of the mean outcome with zero coefficients. It used the start
@@ -1201,9 +1276,11 @@
   data (such as `.row` and `.count`) is refused, and a `cov_means` entry
   that is only the `_mean` or `_prop` suffix is refused.
 
-* Fix: Columns of class `integer64` are read as doubles, also where they
-  label studies or treatments or give pooling weights, whether or not bit64
-  is loaded; a value a double cannot hold exactly is refused.
+* Fix: Columns of class `integer64` are read by their values, whether or not
+  bit64 is loaded: as doubles in the data, in `newdata` and as pooling
+  weights, where a value a double cannot hold exactly is refused, and as their
+  digits where they label studies or treatments. In `newdata` they gave wrong
+  predictions, and as study labels they dropped patients.
 
 * Fix: A survival time requested after the last fitted prediction time, or
   before the first, in the `times` of a survival prediction, the `at_time`
@@ -1305,6 +1382,10 @@
   the fit's own Stan program, so they refuse a fit sampled from a program
   this version no longer installs, such as the ten programs of 0.2.2; refit
   such a fit with this version.
+
+* Counts a rounding error away from a whole number are rounded when data are
+  built. `naive()` and `stc()` read data saved by 0.2.2 as they were stored, so
+  rebuild such data.
 
 * The summaries stored in fits saved by 0.2.2 keep the convergence
   diagnostics they were saved with; they are not recomputed with the
