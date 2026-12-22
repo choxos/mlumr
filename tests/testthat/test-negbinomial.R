@@ -876,8 +876,7 @@ test_that("mlumr fits the negative binomial model", {
   # The counts were drawn with phi = 1.5.
   expect_gt(stats::quantile(fit$draws$phi, 0.975), 1.5)
   expect_lt(stats::quantile(fit$draws$phi, 0.025), 1.5)
-  expect_true(is.finite(max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE))
+  expect_converged(fit, min_ess = 0)
 
   # The pointwise term of an aggregate row is the negative binomial with the
   # mean and the variance of the total over its patients.
@@ -922,8 +921,7 @@ test_that("the negative binomial model reaches its Poisson limit", {
   pois <- suppressWarnings(do.call(
     mlumr, c(list(nb_data("poisson", n = 300L, phi = Inf)), args)
   ))
-  expect_true(is.finite(max(nb$summary$Rhat, na.rm = TRUE)))
-  expect_true(all(nb$summary$Rhat < 1.05, na.rm = TRUE))
+  expect_converged(nb, min_ess = 0)
   expect_lt(stats::median(nb$draws$inv_sqrt_phi), 0.25)
   expect_true(all(is.finite(nb$draws$phi)))
   expect_equal(mean(nb$draws$delta_index), mean(pois$draws$delta_index),

@@ -85,7 +85,7 @@ test_that("stratifying gives each study its own baseline and still converges", {
   expect_equal(fit$stan_data$n_strata, 2L)
   # two shape parameters, not one
   expect_true(all(c("aux_val", "aux_val_cmp") %in% names(fit$draws)))
-  expect_true(all(fit$summary$Rhat < 1.1, na.rm = TRUE))
+  expect_converged(fit, max_rhat = 1.1, min_ess = 0)
   # the estimand survives
   expect_true(all(is.finite(predict(fit, type = "rmst")$mean)))
   expect_true(all(is.finite(predict(fit, type = "survival")$mean)))

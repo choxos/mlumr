@@ -11,8 +11,7 @@ test_that("mlumr fits a Weibull PH survival SPFA model", {
   expect_equal(fit$distribution, "weibull")
   expect_true(all(c("delta_index", "delta_comparator", "delta_conditional") %in%
                     names(fit$draws)))
-  expect_true(all(fit$summary$Rhat < 1.1, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
+  expect_converged(fit, max_rhat = 1.1, min_ess = 0)
   expect_equal(fit$diagnostics$n_divergent, 0)
 })
 
