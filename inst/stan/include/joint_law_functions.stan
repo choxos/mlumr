@@ -224,9 +224,7 @@ vector joint_cell_log(vector log_pi, array[] int cell_in) {
 // points. At L = 2, `C` and `base` hold the event summands at rows `pos[1]` to
 // `pos[1] + len[1] - 1` and the non-event summands at `pos[2]` on; with more
 // levels the sums are formed from the margins `h` and `r` and `log_pi`. `den`
-// is log Z(pi, h). Under the complementary log-log link a predictor beyond the
-// log of the largest double has event probability one, written so, so that
-// no derivative is formed at an infinite rate.
+// is log Z(pi, h).
 real joint_law(array[] vector eta_cell, data array[] int cell_in, data int link,
                data matrix C, data vector base, data array[] int pos,
                data array[] int len, data real den, data vector log_pi,
@@ -237,19 +235,10 @@ real joint_law(array[] vector eta_cell, data array[] int cell_in, data int link,
   for (c in 1:K) {
     if (cell_in[c]) {
       int m = num_elements(eta_cell[c]);
-      vector[m] e;
-      vector[m] f;
-      for (i in 1:m) {
-        if (link == 3 && eta_cell[c][i] > 709.782712893384) {
-          e[i] = 0;
-          f[i] = negative_infinity();
-        } else {
-          e[i] = log_event_prob_binary(eta_cell[c][i], link);
-          f[i] = log_nonevent_prob_binary(eta_cell[c][i], link);
-        }
-      }
-      le[c] = joint_alive_lse(e) - log(m);
-      lf[c] = joint_alive_lse(f) - log(m);
+      le[c] = joint_alive_lse(log_event_prob_binary_vec(eta_cell[c], link))
+              - log(m);
+      lf[c] = joint_alive_lse(log_nonevent_prob_binary_vec(eta_cell[c], link))
+              - log(m);
     }
   }
   if (K > 4) {
