@@ -742,7 +742,7 @@
 #'   the `NA` ones (`se_poisson_limit`).
 #' @noRd
 .stc_network <- function(data, link, conf_level, population, pool, weights,
-                         poisson_limit = FALSE) {
+                         penalty = "none", poisson_limit = FALSE) {
   # Each side is read with its own family; a pair of families reports the
   # count family of the rate they share.
   likelihoods <- .resolve_likelihoods(data, link, verbose = FALSE)
@@ -779,7 +779,7 @@
         .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
                            data$covariates, ipd_family,
                            if (timed_ipd) "cloglog" else link, inv_phi,
-                           timed = timed_ipd),
+                           timed = timed_ipd, penalty = penalty),
         warning = function(w) {
           warning(sprintf("The outcome model of %s: %s", units$label[[a]],
                           conditionMessage(w)), call. = FALSE)
@@ -948,7 +948,7 @@
     # The dispersion of the aggregate rows is not estimated: beside the NA
     # standard errors, those at the Poisson limit (lower bounds).
     limit <- suppressWarnings(.stc_network(data, link, conf_level, population,
-                                           pool, weights,
+                                           pool, weights, penalty,
                                            poisson_limit = TRUE))
     tab$table$se_poisson_limit <- ifelse(is.na(tab$table$se), limit$se,
                                          NA_real_)
@@ -978,7 +978,8 @@
                 separation = stats::setNames(
                   lapply(models[fitted], function(m) m$params$separation),
                   units$label[fitted]
-                ))
+                ),
+                penalty = if (ipd_family == "binomial") penalty)
 }
 
 #' Why a row of stc() in a target population cannot be formed
@@ -1221,6 +1222,12 @@ print.mlumr_stc_network <- function(x, ...) {
   if (length(notes)) {
     cat("\nNotes:\n")
     cat(paste0("  ", notes, "\n"), sep = "")
+  }
+  if (identical(attr(x, "penalty"), "firth")) {
+    cat("\n")
+    .print_stc_penalty(attr(x, "separation"),
+                       lapply(attr(x, "imputations"), attr, "separation"))
+    return(invisible(x))
   }
   unverified <- names(Filter(function(s) identical(s$status, "unknown"),
                              attr(x, "separation")))
