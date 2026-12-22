@@ -428,6 +428,42 @@ test_that("the program's law of several levels is the R law", {
                   worst, worst_grad))
 })
 
+test_that("the law of several levels holds where the risks are far apart", {
+  skip_on_cran()
+  # Six patients and no event under the cloglog link, the predictors of the
+  # cells (60, 0, 0) and (0, -60, -60): the log odds of the two rows differ
+  # by exp(60) between the levels. Both patients of the first row are in the
+  # last two levels.
+  rows <- .js_rows(.js_levels, c(2, 2, 2), c(0, 0, 0))
+  rows$n[1:3] <- c(6, 4, 2)
+  rows$r <- 0
+  sd <- .js_stan(.js_data(.js_agd(rows), ordered = FALSE))
+  sd$link <- 3L
+  law <- function(eta) {
+    sd$Xq_cell[] <- 0
+    sd$X_cell[] <- 0
+    for (c in 1:6) {
+      sd$Xq_cell[1, c, , 3] <- sd$X_cell[1, c, , 1] <- as.vector(t(eta))[c]
+    }
+    with_law <- .js_stanfit(sd)
+    off <- sd
+    off$H[] <- 0L
+    off$R[] <- 0L
+    u <- c(0, 0, 1, rep(0, rstan::get_num_upars(with_law) - 3L))
+    expect_equal(rstan::constrain_pars(with_law, u)$log_lik_joint[[1L]],
+                 .js_r_law(sd, u), tolerance = 1e-10)
+    # The gradient at the two intercepts and the slope, whose derivative
+    # sums every cell's.
+    as.vector(rstan::grad_log_prob(with_law, u) -
+                rstan::grad_log_prob(.js_stanfit(off), u))
+  }
+  far <- law(rbind(c(60, 0, 0), c(0, -60, -60)))
+  expect_true(all(is.finite(far)))
+  # At 40 the law is the same to double precision.
+  expect_equal(far[1:2], law(rbind(c(40, 0, 0), c(0, -40, -40)))[1:2],
+               tolerance = 1e-10)
+})
+
 # A fit of an arm whose second table is nominal, made once per model. The
 # relaxed model's arm has events that differ strongly by both tables.
 .js_fits <- new.env()

@@ -148,20 +148,32 @@ real joint_levels_part(vector l1, vector l2, data array[] int b, data int a,
       real below = logit(s * 1.0 / t) - max(theta);
       real above = logit(s * 1.0 / t) - min(theta);
       tau = 0.5 * (below + above);
-      for (it in 1:60) {
+      // An ordinary bracket takes a few steps. One as wide as exp(eta) of
+      // the complementary log-log link takes one step per factor of two, at
+      // most the 1100 or so between the largest double and adjacent ones.
+      for (it in 1:1100) {
         real gap = dot_product(to_vector(c), inv_logit(theta + tau)) - s;
         if (abs(gap) < 0.5) break;
         if (gap > 0) above = tau; else below = tau;
         tau = 0.5 * (below + above);
+        // The ends are adjacent numbers.
+        if (tau <= below || tau >= above) break;
       }
     }
-    for (i in 1:n) {
-      real whole = log_sum_exp(x[i] + tau, y[i]);
-      lp[i] = x[i] + tau - whole;
-      lq[i] = y[i] - whole;
-      out += c[i] * whole - lfact[c[i] + 1];
+    // c_i log(e^(x_i + tau) + e^(y_i)) from the larger term of each column,
+    // with the multiples of tau counted apart: risks far apart give a large
+    // tau, whose multiples cancel and would leave their rounding.
+    {
+      int over = 0;
+      for (i in 1:n) {
+        real d = x[i] - y[i] + tau;
+        lp[i] = -log1p_exp(-d);
+        lq[i] = -log1p_exp(d);
+        if (d > 0) over += c[i];
+        out += c[i] * (d > 0 ? x[i] - lp[i] : y[i] - lq[i]) - lfact[c[i] + 1];
+      }
+      if (over != s) out += (over - s) * tau;
     }
-    out -= s * tau;
     // `state` holds P(Y_1 + ... + Y_i = lo), ..., P(... = hi).
     {
       vector[s + 1] state;
