@@ -414,7 +414,7 @@
 #' @format A data frame with 3041 rows and 7 columns:
 #' \describe{
 #'   \item{study, treatment}{study and treatment labels; the treatment is the
-#'     fluoride concentration band, named by its lower ppm label (\code{F250},
+#'     fluoride concentration band, named by its usual strength (\code{F250},
 #'     \code{F500}, \code{F1000}, \code{F1450}; see
 #'     \code{\link{caries_studies_agd}})}
 #'   \item{subject}{row identifier}

@@ -78,6 +78,9 @@ test_that("the caries studies reproduce their reports and set up as counts", {
   reported <- data.frame(
     n = c(950, 963, 379, 387, 362), mean = c(1.44, 1.22, 2.14, 2.16, 1.94),
     sd = c(2, 1.86, 2.55, 2.52, 2.47),
+    age = c(9.36, 9.4, 9.02, 9, 9.02),
+    baseline = c(3.85, 3.55, 3.36, 3.39, 3.47),
+    baseline_sd = c(3.92, 3.74, 3.64, 3.99, 3.69),
     row.names = c("Fogels 1988.F1000", "Fogels 1988.F1450", "Reed 1973.F250",
                   "Reed 1973.F500", "Reed 1973.F1000")
   )[levels(arm), ]
@@ -85,6 +88,16 @@ test_that("the caries studies reproduce their reports and set up as counts", {
   expect_equal(unname(lengths(dmft)), reported$n)
   expect_lt(max(abs(vapply(dmft, mean, 0) - reported$mean)), 0.0051)
   expect_lt(max(abs(vapply(dmft, sd, 0) - reported$sd)), 0.0051)
+
+  age <- split(caries_studies_ipd$age, arm)
+  baseline <- split(caries_studies_ipd$baseline, arm)
+  expect_lt(max(abs(vapply(age, mean, 0) - reported$age)), 0.0051)
+  expect_lt(max(abs(vapply(baseline, mean, 0) - reported$baseline)), 0.0051)
+  expect_lt(max(abs(vapply(baseline, sd, 0) - reported$baseline_sd)), 0.0051)
+
+  # Both covariates of the example are known for every arm.
+  covariates <- c("age_mean", "age_sd", "baseline_mean", "baseline_sd")
+  expect_false(anyNA(caries_studies_agd[covariates]))
 
   a <- caries_studies_agd
   expect_equal(a$r, round(a$dmft_mean * a$n))
