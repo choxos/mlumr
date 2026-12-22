@@ -376,3 +376,25 @@ test_that("a basis names every source beside the means of the rows", {
   expect_identical(out$parameters$basis[out$parameters$label %in% "B"],
                    "aggregate row distributions")
 })
+
+test_that("the printout counts the arms of a study together", {
+  d <- data.frame(study = c("S1", "S1", "S2", "S2", "S3"),
+                  trt = c("A", "B", "A", "B", "A"), n = 100,
+                  r = c(30, 45, 40, 50, 35), x_mean = c(0, 0.1, 0.5, 0.6, 1),
+                  x_sd = 1)
+  agd <- set_agd(d, treatment = "trt", study = "study", outcome_n = "n",
+                 outcome_r = "r", cov_means = "x_mean", cov_sds = "x_sd",
+                 cov_types = "continuous")
+  dat <- suppressMessages(add_integration(
+    combine_data(agd = agd), x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+    n_int = 32L, verbose = FALSE
+  ))
+  out <- utils::capture.output(
+    id <- check_identification(dat, model = "spfa", intercepts = "treatment")
+  )
+  out <- gsub("\\s+", " ", paste(out, collapse = " "))
+  expect_match(out, "informed between studies by S1 (agd, 2 rows), S2 (agd,",
+               fixed = TRUE)
+  # The table keeps a line for each arm.
+  expect_identical(nrow(id$sources), 5L)
+})

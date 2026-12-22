@@ -715,15 +715,21 @@
     lines <- vapply(names(roles), function(r) {
       hit <- vapply(has_role, function(v) r %in% v, logical(1))
       if (!any(hit)) return(NA_character_)
-      noun <- ifelse(s$type[hit] == "ipd", "patient",
+      # The arms of one study are counted together.
+      key <- paste(s$study[hit], s$type[hit], sep = "\r")
+      per_study <- function(v) {
+        as.vector(tapply(v, factor(key, unique(key)), sum))
+      }
+      one <- s[hit, , drop = FALSE][!duplicated(key), , drop = FALSE]
+      rows <- per_study(s$rows[hit])
+      margins <- per_study(s$margins[hit] %||% s$rows[hit])
+      noun <- ifelse(one$type == "ipd", "patient",
                      if (survival) "arm" else "row")
-      count <- .count_noun(s$rows[hit], noun)
-      margins <- s$margins[hit] %||% s$rows[hit]
-      count <- ifelse(margins > s$rows[hit],
+      count <- .count_noun(rows, noun)
+      count <- ifelse(margins > rows,
                       paste0(count, ", ", margins, " margins"), count)
       sprintf("%s %s", roles[[r]],
-              paste(sprintf("%s (%s, %s)", s$study[hit], s$type[hit],
-                            count),
+              paste(sprintf("%s (%s, %s)", one$study, one$type, count),
                     collapse = ", "))
     }, character(1))
     head <- sprintf("%s, %s: %s", p$covariate, where, p$basis)
