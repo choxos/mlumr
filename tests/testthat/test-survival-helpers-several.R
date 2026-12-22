@@ -235,6 +235,8 @@ test_that("a delayed entry is a counting-process Kaplan-Meier curve", {
                   population = "S1")
   km <- mlumr:::.km_fit_cohort(o)$steps
   sf <- survival::survfit(survival::Surv(entry, time, status) ~ 1, data = o)
-  expect_equal(km$surv, sf$surv)
-  expect_identical(km$population, rep("S1", length(sf$surv)))
+  # After the start of the curve at 1.
+  expect_equal(km$time, c(0, sf$time))
+  expect_equal(km$surv, c(1, sf$surv))
+  expect_identical(km$population, rep("S1", length(sf$surv) + 1L))
 })

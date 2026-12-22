@@ -88,6 +88,16 @@
   }
   hr <- .naive_surv_hazard_ratios(rows[keep], labels)
   rmst <- lapply(rows[keep], .naive_surv_rmst, horizon = h$horizon)
+  unseen <- vapply(rmst, `[[`, character(1), "unobserved")
+  if (!all(is.na(unseen))) {
+    warning("The RMST integrates survival from time zero, and an arm with ",
+            "nobody at risk for part of that time has no nonparametric ",
+            "estimate of it. The RMST rows are NA for ",
+            paste(sprintf("%s (%s)", labels, unseen)[!is.na(unseen)],
+                  collapse = ", "),
+            ". stc() extrapolates a fitted survival model over such a time.",
+            call. = FALSE)
+  }
 
   # The components: the arms' log hazards (the first zero, as the reference),
   # then their RMSTs.
@@ -225,13 +235,21 @@
 #' interval-censored times the Turnbull estimate, as [survival::survfit()]
 #' gives them; the restricted mean carries the curve at its last value past
 #' the arm's last time. The Turnbull estimate does not take delayed entry, so
-#' an arm with both has no estimate (`NA`).
+#' an arm with both has no estimate (`NA`). Neither has an arm with nobody at
+#' risk for part of the time before the horizon.
+#' @return A list of `rmst`, `se` and `unobserved` ([.unobserved_time()]).
 #' @noRd
 .naive_surv_rmst <- function(r, horizon) {
   status <- r[[".status"]]
   interval <- any(status %in% c(2L, 3L))
   delayed <- any(r[[".delay_time"]] > 0, na.rm = TRUE)
-  if (interval && delayed) return(list(rmst = NA_real_, se = NA_real_))
+  none <- list(rmst = NA_real_, se = NA_real_, unobserved = NA_character_)
+  if (interval && delayed) return(none)
+  if (delayed) {
+    none$unobserved <- .unobserved_time(r[[".delay_time"]], r[[".time"]],
+                                        status == 1L, horizon)
+    if (!is.na(none$unobserved)) return(none)
+  }
   fit <- if (interval) {
     lower <- ifelse(status == 2L, NA,
                     ifelse(status == 3L, r[[".start_time"]], r[[".time"]]))
@@ -244,7 +262,40 @@
     survival::survfit(survival::Surv(r[[".time"]], status == 1L) ~ 1)
   }
   tab <- summary(fit, rmean = horizon)$table
-  list(rmst = unname(tab[["rmean"]]), se = unname(tab[["se(rmean)"]]))
+  list(rmst = unname(tab[["rmean"]]), se = unname(tab[["se(rmean)"]]),
+       unobserved = NA_character_)
+}
+
+#' The first time before `horizon` at which an arm has nobody at risk while
+#' some of its patients have still to enter
+#'
+#' A delayed-entry Kaplan-Meier estimate is conditional on survival to the
+#' first entry, takes survival as constant over a gap in the risk set, and
+#' stays at zero once everybody at risk has died, whoever enters later.
+#' @param event Logical: the exit is an event.
+#' @return A phrase saying when, or `NA` where somebody is always at risk.
+#' @noRd
+.unobserved_time <- function(entry, time, event, horizon = Inf) {
+  phrase <- function(from, to) {
+    sprintf("nobody at risk from %.4g to %.4g", from, to)
+  }
+  observed <- .risk_intervals(entry, time, max(time))
+  start <- observed[[1L]][["lo"]]
+  if (start > 0) return(phrase(0, start))
+  end <- observed[[1L]][["hi"]]
+  out <- NA_character_
+  if (length(observed) > 1L && end < horizon) {
+    out <- phrase(end, observed[[2L]][["lo"]])
+  }
+  # Somebody enters at the very time the last one at risk dies: no gap, but
+  # the estimate is zero from there on.
+  later <- entry[entry > 0 & entry < end]
+  for (u in sort(unique(later[later < horizon]))) {
+    if (!any(entry < u & time > u) && any(event & time == u)) {
+      return(sprintf("everybody at risk dies at %.4g, when others enter", u))
+    }
+  }
+  out
 }
 
 #' Covariate rows of a target population and their weights, for survival

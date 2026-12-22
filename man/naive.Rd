@@ -170,7 +170,10 @@ refused, as with two treatments. The RMST of each arm is that of its own
 nonparametric estimate, Kaplan-Meier with delayed entry where the arm
 has it, or Turnbull for left- or interval-censored times, as
 \code{\link[survival:survfit]{survival::survfit()}} gives it with its standard error; past an arm's
-last time the estimate stays at its last value. The Turnbull estimate
+last time the estimate stays at its last value. An arm with nobody at
+risk for part of the time before the horizon, as when every patient
+enters late, has no such estimate of survival from time zero: its RMST
+rows are \code{NA}, with a warning that says when. The Turnbull estimate
 does not take delayed entry, so an arm with both has no RMST and its RMST
 rows are \code{NA}. Every arm compared needs an event. The rows compare the
 arms' own populations, as for the other families: a fit's hazard ratio
@@ -297,7 +300,10 @@ normalized population weights. The same weighting applies to \code{\link[=stc]{s
 
 For right-censored data, with or without delayed entry, the result is the
 log hazard ratio of a Cox model with the treatment as its only covariate,
-and \verb{$method} is \code{"cox"}. The partial likelihood needs exact event times,
+and \verb{$method} is \code{"cox"}. The median survival times are Kaplan-Meier ones;
+where an arm has nobody at risk at first, because every patient enters
+late, its median is that of patients who survive to the first entry, and
+a warning says so. The partial likelihood needs exact event times,
 so where a time is left- or interval-censored the same proportional-hazards
 model is fitted by maximum likelihood with a piecewise-constant baseline
 hazard in place of the unspecified one, and \verb{$method} is \code{"pexp"}. Its

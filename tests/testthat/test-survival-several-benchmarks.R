@@ -448,6 +448,40 @@ test_that("an exponential hazard ratio per arm is the t -> 0 limit", {
   }
 })
 
+test_that("an RMST needs patients at risk from time zero", {
+  dat <- .sim_survival_several("three")
+  finite <- function(res) is.finite(res$estimate) & is.finite(res$se)
+  # Everybody in one arm enters at 1: what happened before is not observed.
+  late <- dat
+  p <- late$agd$pseudo_ipd
+  b <- p$.trt == "B"
+  p$.delay_time[b] <- 1
+  p$.time[b] <- 1 + p$.time[b]
+  late$agd$pseudo_ipd <- p
+  expect_warning(res <- naive(late), "S2 (B) (nobody at risk from 0 to 1)",
+                 fixed = TRUE)
+  of_b <- grepl("S2 (B)", res$contrast, fixed = TRUE)
+  expect_identical(finite(res), res$effect == "HR" | !of_b)
+  # Two arms observed from the start, in one of which the only early patient
+  # leaves before the others enter, by censoring or by dying.
+  for (status in 0:1) {
+    gap <- late
+    first <- which(b)[1L]
+    gap$agd$pseudo_ipd$.delay_time[first] <- 0
+    gap$agd$pseudo_ipd$.time[first] <- 0.5
+    gap$agd$pseudo_ipd$.status[first] <- status
+    expect_warning(res <- naive(gap), "nobody at risk from 0.5 to 1",
+                   fixed = TRUE)
+    expect_identical(finite(res), res$effect == "HR" | !of_b)
+    # Up to the time that patient leaves, the estimate is that of the data.
+    expect_true(all(finite(naive(gap, rmst_horizon = 0.5))))
+  }
+  # Delayed entry with somebody at risk throughout is estimated.
+  some <- late
+  some$agd$pseudo_ipd$.delay_time[which(b)[1:10]] <- 0
+  expect_true(all(finite(naive(some))))
+})
+
 test_that("the comparisons do not depend on the session's contrast option", {
   two <- .sim_survival_several("two")
   dat <- .sim_survival_several("three")

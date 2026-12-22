@@ -709,3 +709,16 @@ test_that("mlumr_forest() gives every row its own position", {
   expect_identical(as.character(b$layout$panel_params[[1]]$y$get_labels()),
                    c("B", "A", "A"))
 })
+
+test_that("an observed curve starts where patients are first at risk", {
+  two <- .sim_survival_several("two")
+  two$agd$pseudo_ipd$.delay_time <- 1
+  two$agd$pseudo_ipd$.time <- two$agd$pseudo_ipd$.time + 1
+  for (dat in list(two, .surv_two_network(two))) {
+    expect_message(layers <- geom_km(dat), "first at risk at 1", fixed = TRUE)
+    steps <- layers[[1L]]$data
+    start <- steps[!duplicated(steps$treatment), ]
+    expect_equal(start$time[match(c("A", "B"), start$treatment)], c(0, 1))
+    expect_equal(start$surv, c(1, 1))
+  }
+})

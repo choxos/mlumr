@@ -64,6 +64,11 @@ prediction plot. The mlumr analogue of multinma's \code{geom_km()}, so a
 predicted-versus-observed figure is just
 \code{plot(predict(fit, type = "survival")) + geom_km(data)}.
 }
+\details{
+Under delayed entry a curve starts, at 1, where the arm's first patient
+enters: what is observed is survival conditional on reaching that time,
+and a message says so.
+}
 \examples{
 \dontrun{
 plot(predict(fit, type = "survival")) + geom_km(dat)

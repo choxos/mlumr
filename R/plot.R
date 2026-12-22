@@ -257,6 +257,10 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 #' predicted-versus-observed figure is just
 #' `plot(predict(fit, type = "survival")) + geom_km(data)`.
 #'
+#' Under delayed entry a curve starts, at 1, where the arm's first patient
+#' enters: what is observed is survival conditional on reaching that time,
+#' and a message says so.
+#'
 #' @param data An `mlumr_data` survival object from [combine_data()].
 #' @param treatments Optional character vector of treatment labels to draw. By
 #'   default every observed arm is drawn. For two-treatment data this cannot
@@ -383,13 +387,24 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   labels <- setdiff(names(o), c("entry", "time", "status"))
   steps <- data.frame(time = sf$time, surv = sf$surv)
   for (l in labels) steps[[l]] <- o[[l]][[1L]]
-  # Censoring marks are read off the fitted rows, before the origin is added.
+  # Censoring marks are read off the fitted rows, before the start is added.
   cens <- if (!is.null(sf$n.censor)) {
     steps[sf$n.censor > 0, , drop = FALSE]
   } else {
     steps[0, , drop = FALSE]
   }
-  list(steps = steps, censor = cens)
+  # The curve starts at 1 where patients are first at risk: at time zero, or
+  # under delayed entry at the first entry, to which it is conditional.
+  start <- steps[1L, , drop = FALSE]
+  start$time <- max(min(o$entry), 0)
+  start$surv <- 1
+  if (start$time > 0) {
+    message("The observed curve of ", o$treatment[[1L]], " (",
+            o$population[[1L]], ") has patients first at risk at ",
+            format(start$time, digits = 4), " and starts there: it is ",
+            "conditional on survival to that time.")
+  }
+  list(steps = rbind(start, steps), censor = cens)
 }
 
 #' geom_km() for data of the second shape
@@ -465,12 +480,6 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   fits <- lapply(frames, .km_fit_cohort)
   steps <- do.call(rbind, lapply(fits, `[[`, "steps"))
   cens <- do.call(rbind, lapply(fits, `[[`, "censor"))
-  # Start each curve at (0, 1), as survival::survfit0() would.
-  origin <- unique(steps[, c("treatment", "study", "population"),
-                         drop = FALSE])
-  origin$time <- 0
-  origin$surv <- 1
-  steps <- rbind(origin[, names(steps), drop = FALSE], steps)
   steps <- steps[order(steps$study, steps$treatment, steps$time), ,
                  drop = FALSE]
   rownames(steps) <- NULL
@@ -564,11 +573,6 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   steps <- do.call(rbind, lapply(fits, `[[`, "steps"))
   cens <- do.call(rbind, lapply(fits, `[[`, "censor"))
   rownames(cens) <- NULL
-  # Start each curve at (0, 1), as survival::survfit0() would.
-  origin <- unique(steps[, c("treatment", "population"), drop = FALSE])
-  origin$time <- 0
-  origin$surv <- 1
-  steps <- rbind(origin[, names(steps), drop = FALSE], steps)
   steps <- steps[order(steps$treatment, steps$time), , drop = FALSE]
   rownames(steps) <- NULL
   list(steps = steps, censor = cens)
