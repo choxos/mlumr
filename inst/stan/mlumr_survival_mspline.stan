@@ -246,7 +246,7 @@ data {
   // at the delayed-entry time (0 = none), on the knots of the patient's shape
   // group.
   int<lower=0> n_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates (generated quantities)
   int<lower=2> n_scoef;                  // number of spline coefficients
   matrix[n_ipd, n_scoef] b_ipd;

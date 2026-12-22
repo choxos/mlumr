@@ -13,7 +13,7 @@ set_agd(
   outcome_mean = NULL,
   outcome_se = NULL,
   outcome_E = NULL,
-  cov_means,
+  cov_means = NULL,
   cov_sds = NULL,
   cov_types = NULL,
   study = NULL,
@@ -74,7 +74,9 @@ normal)}
 \item{outcome_E}{Column name for total exposure (required for poisson and
 negbinomial)}
 
-\item{cov_means}{Character vector of column names for covariate means/proportions}
+\item{cov_means}{Character vector of column names for covariate
+means/proportions. \code{NULL}, the default, or \code{character(0)} declares none:
+\code{\link[=mlumr]{mlumr()}} then fits an unadjusted comparison.}
 
 \item{cov_sds}{Character vector of column names for covariate SDs
 (\code{NA} for binary covariates)}

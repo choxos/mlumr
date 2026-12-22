@@ -599,6 +599,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     return(.mi_benchmark(stc, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
+  .require_covariates(data, "stc",
+                      "adjusts for covariates with an outcome regression",
+                      " Use naive(), the comparison without covariates.")
   # A joint arm whose latent correlation was estimated: the nodes mlumr()
   # pools over, each read at its own cells.
   nodes <- .joint_pooling_nodes(data)

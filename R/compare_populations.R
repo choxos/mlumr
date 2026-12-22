@@ -327,6 +327,8 @@ compare_populations <- function(data,
                                            "mahalanobis", "energy", "smd"),
                                 covariates = NULL) {
   .validate_mlumr_data_object(data)
+  .require_covariates(data, "compare_populations",
+                      "compares the studies' covariate distributions")
   method <- match.arg(method)
   covariates <- .resolve_comparison_covariates(covariates, data$covariates)
   .warn_upper_tail_replay(.stored_upper_tail(data), paste0(

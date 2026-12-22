@@ -270,7 +270,10 @@ fitted_rate <- function(object, summary = TRUE,
   slope_of_mu <- as.integer(sd$slope_of_mu)
   mu_ipd <- as.integer(sd$mu_ipd)
   mu_agd <- as.integer(sd$mu_agd)
-  x_ipd <- if (length(arms$ipd)) matrix(as.numeric(sd$X_ipd), ncol = n_cov)
+  # `nrow` is given: without covariates the matrices have no entries.
+  x_ipd <- if (length(arms$ipd)) {
+    matrix(as.numeric(sd$X_ipd), nrow = NROW(sd$X_ipd), ncol = n_cov)
+  }
   n_int <- sd$n_int
   pw <- if (length(arms$agd)) .fit_point_weights(sd)
   eta_of <- function(a, x) coef$mu(a) + coef$slopes(slope_of_mu[a]) %*% t(x)
@@ -289,7 +292,7 @@ fitted_rate <- function(object, summary = TRUE,
       w[[length(w) + 1L]] <- arms$pt_ipd[ia] / total
     }
     for (k in which(arms$agd == arm)) {
-      x <- matrix(sd$X_int[k, , ], ncol = n_cov)
+      x <- matrix(sd$X_int[k, , ], nrow = n_int, ncol = n_cov)
       eta <- eta_of(mu_agd[[k]], x)
       log_t <- if (arms$timed_agd) {
         rep(log(as.numeric(sd$follow_up_agd[[k]])), n_int)

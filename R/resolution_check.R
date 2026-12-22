@@ -1176,7 +1176,8 @@
 #' and `summary()` show: checked within tolerance at its own `n_int`, it says
 #' nothing; beyond tolerance or not assessed, it says "was checked: beyond
 #' tolerance" (or "not assessed") and the check's `advice` says what to do. A
-#' fit without aggregate rows, or whose rows are all strata, says nothing.
+#' fit without aggregate rows, without covariates, or whose rows are all
+#' strata, says nothing.
 #' The line follows `verbose` as the fit's other messages do:
 #' `mlumr(verbose = FALSE)` does not say it, on every path (a fit to imputed
 #' data and a pooled fit say it once for the whole), and refits read only
@@ -1241,8 +1242,8 @@
 #'       says it after fitting unless `verbose = FALSE`, as it says its other
 #'       fit messages, and `check_diagnostics()` beside its other lines,
 #'       which do not read `verbose`. A fit checked within tolerance at its
-#'       own `n_int` says nothing, and so does a fit without aggregate rows
-#'       or whose rows are all strata. No check is run by either.}
+#'       own `n_int` says nothing, and so does a fit without aggregate
+#'       rows, without covariates, or whose rows are all strata. No check is run by either.}
 #'   }
 #' @seealso [check_integration()] for the points against the declared
 #'   distributions, before fitting.
@@ -1264,6 +1265,8 @@ check_resolution <- function(fit, factor = 2, effects = list(),
     stop("`fit` must be an mlumr_fit or an mlumr_mi_fit object.",
          call. = FALSE)
   }
+  .require_covariates(fit$data, "check_resolution",
+                      "judges the integration over the covariates")
   .resolution_check_number(factor, "factor", lower = 1, open = TRUE)
   .resolution_check_number(tolerance, "tolerance", lower = 0, open = TRUE)
   .validate_flag(refit, "refit")
@@ -1361,7 +1364,7 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 #' The one line a fit gives about the check of its resolution
 #'
 #' For `mlumr()` and `check_diagnostics()`: `NULL` for a fit without
-#' integration points or whose aggregate rows are all strata, and for a fit
+#' integration points or covariates or whose rows are all strata, for a fit
 #' checked within tolerance at its own `n_int`, and for a part of a fit
 #' marked by `.resolution_quiet_parts()`; else one line, saying that
 #' the resolution was not checked (or was not within tolerance) and how to
@@ -1373,7 +1376,8 @@ check_resolution <- function(fit, factor = 2, effects = list(),
   if (isTRUE(fit$resolution_part)) return(NULL)
   first <- if (inherits(fit, "mlumr_mi_fit")) fit$fits[[1L]] else fit
   data <- first$data
-  if (!isTRUE(data$has_integration) || .all_rows_stratified(data)) {
+  if (!isTRUE(data$has_integration) || !length(data$covariates) ||
+        .all_rows_stratified(data)) {
     return(NULL)
   }
   n_int <- as.integer(data$n_int)

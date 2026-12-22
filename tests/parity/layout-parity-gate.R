@@ -579,6 +579,17 @@ if (do_mutations) {
              c(paste0("three_treatments_relaxed_", l), relaxed_public)))
   }
 
+  # The intercept prior counted twice, on a model whose only parameters it
+  # and the residual SD have: no covariate, so every slope group is empty.
+  for (f in c("binomial", "normal", "poisson")) {
+    mutate(f, "intercept_prior_twice",
+           "target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,",
+           "target += 2 * log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,",
+           reject = all_fail("log_prob",
+                             paste0("no_covariates_", c("one_intercept_", "qr_"),
+                                    first_link[[f]])))
+  }
+
   # ---- binary ----
   # The fused GLM with the first intercept for every patient.
   mutate("binomial", "glm_one_intercept",

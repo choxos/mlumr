@@ -104,7 +104,9 @@
   n_cov <- sd$n_cov
   ipd <- which(layout$pop_ipd == pop)
   if (length(ipd)) {
-    x <- matrix(as.numeric(sd$X_ipd), ncol = n_cov)[ipd, , drop = FALSE]
+    # `nrow` is given: without covariates the matrices have no entries.
+    x <- matrix(as.numeric(sd$X_ipd), nrow = NROW(sd$X_ipd),
+                ncol = n_cov)[ipd, , drop = FALSE]
     return(list(x = x, w = rep(1 / length(ipd), length(ipd))))
   }
   rows <- which(layout$pop_agd == pop)
@@ -121,7 +123,7 @@
   }
   rows <- .fit_agd_position(sd, rows)
   x <- do.call(rbind, lapply(rows, function(k) {
-    matrix(sd$X_int[k, , ], ncol = n_cov)
+    matrix(sd$X_int[k, , ], nrow = n_int, ncol = n_cov)
   }))
   row_w <- as.numeric(.fit_row_target_weights(object))[rows]
   # A row given as strata weighs its points by their counts (set_strata()).

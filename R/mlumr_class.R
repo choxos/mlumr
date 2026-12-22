@@ -257,7 +257,11 @@ summary.mlumr_fit <- function(object, ...) {
   }
 
   # Regression coefficients
-  cat("\nRegression Coefficients:\n")
+  cat(if (length(object$data$covariates)) {
+    "\nRegression Coefficients:\n"
+  } else {
+    "\nNo covariates: an unadjusted comparison.\n"
+  })
   if (object$model == "spfa") {
     beta_idx <- grep("^beta\\[", object$summary$variable)
   } else {
@@ -581,7 +585,9 @@ summary.mlumr_fit <- function(object, ...) {
          rows("inv_sqrt_phi[1]", "1 / sqrt(phi)"))
   }
 
-  if (full) {
+  if (!length(x$data$covariates)) {
+    cat("No covariates: an unadjusted comparison.\n\n")
+  } else if (full) {
     # One row per slope parameter, at its first cell of the slope map.
     map <- layout$slope_map
     par <- seq_len(max(map))

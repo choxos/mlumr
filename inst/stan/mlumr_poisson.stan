@@ -126,7 +126,7 @@ data {
   // Exposure is a log offset in the IPD likelihood. set_ipd() rejects a
   // non-positive exposure, so the logarithm below is finite.
   vector<lower=1e-12>[n_ipd] E_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates
 
   // AgD contributes an event count and its total exposure per arm or

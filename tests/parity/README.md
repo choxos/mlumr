@@ -160,7 +160,10 @@ new ones are compared with what the package fitted before.
   purpose, as an input of its own; `mlumr()` places them on every
   pseudo-individual before ties are collapsed, so collapsing does not move
   them, and `mlumr_net_mspline_study` and `mlumr_net_pexp_two_arm_relaxed`,
-  both with tied comparator times, hold that placement.
+  both with tied comparator times, hold that placement. Nine more network
+  cases, named `*_no_covariates*` and built last, have no covariate and so
+  no slope parameter: both programs with patients, with aggregate arms
+  alone and with hierarchical intercepts.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
@@ -502,7 +505,12 @@ program per family and model.
   weights or, exactly, at their counts. `binomial_moments` adds one fixture,
   `floor_row_spfa_logit`: a row of two patients whose first point lies far
   from its other fifteen, so that its variance falls below the floor of its
-  mean.
+  mean. Last, `no_covariates_*` are models without covariates, whose design
+  is the intercept columns alone, under the binomial (logit and probit), the
+  two-parameter binomial, the normal (identity and log), the Poisson and the
+  negative binomial: patients of one intercept and of two, two empty slope
+  groups, the QR form, aggregate rows alone, and hierarchical intercepts with
+  and without patients.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program

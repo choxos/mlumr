@@ -631,8 +631,8 @@ sources only are fitted for the binomial, normal, poisson, negbinomial and
 survival families, under the same identification table as data with
 patients: a slope the rows identify fits, one they do not identify is
 refused, and one they do not establish fits with a warning (\code{\link[=check_identification]{check_identification()}}
-reports the table before fitting). Ordered data with no patient-level
-data are refused. A study of one row is absorbed by its
+reports the table before fitting). Ordered data with covariates and no
+patient-level data are refused. A study of one row is absorbed by its
 intercept under \code{intercepts = "study"} and \code{"hierarchical"}, so the
 slopes are identified by rows within a study (strata or subgroup rows)
 or, under \code{intercepts = "treatment"}, by the differences between the
@@ -674,9 +674,24 @@ also symmetric, as a normal one is, a slope and its negative fit the curves
 equally well, and the fit is refused unless \code{allow_unidentified} names
 \code{"mirror"}. The SDs of \code{prior_aux_reg} and
 \code{prior_aux_reg_smooth} are then the covariate SDs above, and
-\code{aux_regression} is judged on the arms' means and points. A model with no
-covariates is not available: every data function and Stan program needs
-at least one covariate.
+\code{aux_regression} is judged on the arms' means and points.
+
+\strong{No covariates.} Data set up without covariates (\code{covariates} of
+\code{\link[=set_ipd]{set_ipd()}} and \code{cov_means} of \code{\link[=set_agd]{set_agd()}} or \code{\link[=set_agd_surv]{set_agd_surv()}} left
+\code{NULL}) are fitted in every family, with or without patients, as an
+unadjusted comparison: the linear predictor is the row's intercept, with
+the priors, the baseline shapes, the \code{intercepts} and the readers of the
+other fits. It is the Bayesian analogue of \code{\link[=naive]{naive()}}, with the same
+limits: differences between the studies' populations are not adjusted
+for, so every population has the same predictions from an intercept, and
+the marginal and the conditional effect are one. No integration points
+are needed (\code{\link[=add_integration]{add_integration()}} returns the data as they are). There are
+no slopes, so \code{model} is \code{"spfa"}, a \code{prior_beta} is ignored with a
+warning, and \code{aux_regression} is refused. The functions that read
+covariates refuse such data or fits by name: \code{\link[=check_identification]{check_identification()}},
+\code{\link[=check_integration]{check_integration()}}, \code{\link[=check_resolution]{check_resolution()}}, \code{\link[=integration_sensitivity]{integration_sensitivity()}},
+\code{\link[=compare_populations]{compare_populations()}}, \code{\link[=conditional_effects]{conditional_effects()}}, \code{\link[=conditional_predict]{conditional_predict()}},
+\code{\link[=set_strata]{set_strata()}} and \code{\link[=stc]{stc()}}.
 
 \strong{Survival data of several treatments or studies.} Each reconstructed
 curve is one arm, weighted in its study population by its

@@ -677,6 +677,12 @@ stan_prior_fields <- function(prior) {
 stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
                                    covariate_names = NULL, sd_y = 1) {
 
+  if (n_cov == 0L) {
+    return(list(mean = numeric(0), sd = numeric(0), dist = 0L, df = 3,
+                autoscale = logical(0), autoscale_mode = character(0),
+                sd_y = numeric(0)))
+  }
+
   # Expand to a list of n_cov single-priors
   if (is_single_prior(prior)) {
     validate_prior(prior, "beta")

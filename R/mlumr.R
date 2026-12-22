@@ -599,8 +599,8 @@
 #' survival families, under the same identification table as data with
 #' patients: a slope the rows identify fits, one they do not identify is
 #' refused, and one they do not establish fits with a warning ([check_identification()]
-#' reports the table before fitting). Ordered data with no patient-level
-#' data are refused. A study of one row is absorbed by its
+#' reports the table before fitting). Ordered data with covariates and no
+#' patient-level data are refused. A study of one row is absorbed by its
 #' intercept under `intercepts = "study"` and `"hierarchical"`, so the
 #' slopes are identified by rows within a study (strata or subgroup rows)
 #' or, under `intercepts = "treatment"`, by the differences between the
@@ -642,9 +642,24 @@
 #' equally well, and the fit is refused unless `allow_unidentified` names
 #' `"mirror"`. The SDs of `prior_aux_reg` and
 #' `prior_aux_reg_smooth` are then the covariate SDs above, and
-#' `aux_regression` is judged on the arms' means and points. A model with no
-#' covariates is not available: every data function and Stan program needs
-#' at least one covariate.
+#' `aux_regression` is judged on the arms' means and points.
+#'
+#' **No covariates.** Data set up without covariates (`covariates` of
+#' [set_ipd()] and `cov_means` of [set_agd()] or [set_agd_surv()] left
+#' `NULL`) are fitted in every family, with or without patients, as an
+#' unadjusted comparison: the linear predictor is the row's intercept, with
+#' the priors, the baseline shapes, the `intercepts` and the readers of the
+#' other fits. It is the Bayesian analogue of [naive()], with the same
+#' limits: differences between the studies' populations are not adjusted
+#' for, so every population has the same predictions from an intercept, and
+#' the marginal and the conditional effect are one. No integration points
+#' are needed ([add_integration()] returns the data as they are). There are
+#' no slopes, so `model` is `"spfa"`, a `prior_beta` is ignored with a
+#' warning, and `aux_regression` is refused. The functions that read
+#' covariates refuse such data or fits by name: [check_identification()],
+#' [check_integration()], [check_resolution()], [integration_sensitivity()],
+#' [compare_populations()], [conditional_effects()], [conditional_predict()],
+#' [set_strata()] and [stc()].
 #'
 #' **Survival data of several treatments or studies.** Each reconstructed
 #' curve is one arm, weighted in its study population by its
@@ -974,7 +989,8 @@ mlumr <- function(data,
   # records `center` as it was given.
   center_used <- .resolve_center(center, data$covariates)
   no_patients <- network && is.null(data$ipd)
-  if (no_patients && identical(data$family, "ordered")) {
+  if (no_patients && identical(data$family, "ordered") &&
+        data$n_covariates > 0L) {
     stop("mlumr() does not yet fit ordered data without patient-level ",
          "data. Each slope would rest on the aggregate rows' category ",
          "counts alone, and the ordered fit does not yet read the ",
@@ -1005,6 +1021,21 @@ mlumr <- function(data,
     stop("`prior_beta_comparator` is the prior of the comparator slopes of ",
          "two-treatment data. With more treatments or studies, `prior_beta` ",
          "is the prior of the slopes of every group.", call. = FALSE)
+  }
+  if (!data$n_covariates) {
+    if (!isTRUE(prior_beta[["default"]])) {
+      warning("`prior_beta` is the prior of the covariate slopes, and these ",
+              "data have no covariates, so it is ignored.", call. = FALSE)
+      prior_beta <- default_prior_beta()
+    }
+    if (!is.null(aux_regression)) {
+      stop("`aux_regression` lets the baseline shape depend on covariates, ",
+           "and these data have none.", call. = FALSE)
+    }
+    mlumr_message(
+      "No covariates: an unadjusted comparison. Differences between the ",
+      "studies' populations are not adjusted for.", verbose = verbose
+    )
   }
   if (!network) .note_pooled_studies(data, verbose)
   .note_subgroup_tables(data, verbose)
@@ -1123,7 +1154,7 @@ mlumr <- function(data,
     # slopes of the second shape and the shape regression coefficients.
     # Either stops on what the data do not identify and warns on what they
     # do not establish.
-    if (network) {
+    if (network && layout$n_slope_par > 0L) {
       layout$identification <- .identification_table(
         data, layout, NULL, aux_by = aux_by,
         baseline = .survival_baseline_kind(surv_info)
@@ -1974,7 +2005,7 @@ mlumr <- function(data,
 
   # Centering leaves the likelihood unchanged but not the intercept prior;
   # QR is an affine reparameterization for HMC.
-  agd_means <- as.matrix(agd_data[, paste0(data$covariates, "_mean"),
+  agd_means <- as.matrix(agd_data[, sprintf("%s_mean", data$covariates),
                                   drop = FALSE])
   stan_data <- .mlumr_center_covariates(
     stan_data, center = center, family = family, agd_means = agd_means
@@ -2322,6 +2353,10 @@ mlumr <- function(data,
   }
   if (is.null(covariates)) return(center)
   n <- length(covariates)
+  if (n == 0L) {
+    stop("A numeric `center` is a value per covariate, and these data have ",
+         "none.", call. = FALSE)
+  }
   listed <- paste0("`", covariates, "`", collapse = ", ")
   if (length(center) != n) {
     stop(sprintf(paste0("A numeric `center` needs one value per covariate ",
@@ -2463,7 +2498,9 @@ mlumr <- function(data,
       # and the inverse of the slope block of R on the slopes.
       slope <- seq.int(n_mu + 1L, length.out = layout$n_slope_par)
       r_inv <- diag(nB)
-      r_inv[slope, slope] <- solve(r_mat[slope, slope, drop = FALSE])
+      if (length(slope)) {
+        r_inv[slope, slope] <- solve(r_mat[slope, slope, drop = FALSE])
+      }
       q_mat <- unname(design %*% r_inv)
     } else {
       q_mat <- qr.Q(qr_decomp) * scale_factor

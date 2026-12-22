@@ -165,7 +165,8 @@ check_binomial2 <- function(fit, reference = NULL) {
   rows <- lapply(seq_along(n), function(k) {
     a <- sd$mu_agd[k]
     s <- sd$slope_of_mu[a]
-    x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+    x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]],
+                ncol = sd$n_cov)
     eta <- coef$mu[, a] + coef$beta[[s]] %*% t(x) + offset[k]
     w <- if (is.null(pw)) rep(1 / n_int, n_int) else pw[k, ]
     lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
@@ -431,7 +432,8 @@ print.mlumr_binomial2_check <- function(x, ...) {
   link <- if (length(sd$follow_up_agd)) "cloglog" else fit$link
   deficit <- function(k) {
     a <- sd$mu_agd[k]
-    x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+    x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]],
+                ncol = sd$n_cov)
     eta <- coef$mu[, a] + coef$beta[[sd$slope_of_mu[a]]] %*% t(x)
     if (length(sd$follow_up_agd)) eta <- eta + log(sd$follow_up_agd[k])
     lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))

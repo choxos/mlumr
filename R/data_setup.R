@@ -17,7 +17,9 @@
 #'   counts. For `family = "ordered"`, the category of each patient: a value
 #'   of `categories`, or an ordered factor. Not used (leave `NULL`) for
 #'   `family = "survival"`, which uses `Surv`/`time`/`status` instead.
-#' @param covariates Character vector of covariate column names
+#' @param covariates Character vector of covariate column names. `NULL`, the
+#'   default, or `character(0)` declares none: [mlumr()] then fits an
+#'   unadjusted comparison.
 #' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`,
 #'   `"negbinomial"` (counts with more variation than the Poisson allows; see
 #'   the details of [set_agd()]), `"survival"` (time-to-event), or
@@ -95,7 +97,7 @@
 #'   exposure = "person_years"
 #' )
 #' }
-set_ipd <- function(data, treatment, outcome = NULL, covariates,
+set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
                     family = c("binomial", "normal", "poisson", "negbinomial",
                                "survival", "ordered"),
                     exposure = NULL, study = NULL,
@@ -118,6 +120,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   }
   data <- .as_double_columns(data, c(outcome, covariates, exposure,
                                      follow_up, time, status, entry_time))
+  covariates <- .model_covariates(covariates, "covariates")
 
   if (family == "survival") {
     return(.set_ipd_survival(data, treatment, covariates, study,
@@ -133,7 +136,6 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
          "does not use it.", call. = FALSE)
   }
   .validate_non_empty_data(data, "IPD")
-  .validate_required_covariates(covariates, "covariates")
 
   required_cols <- .ipd_required_columns(treatment, outcome, covariates,
                                          exposure, study, follow_up)
@@ -249,6 +251,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
          call. = FALSE)
   }
   invisible(TRUE)
+}
+
+#' The covariate columns of a constructor, `character(0)` for none
+#' @noRd
+.model_covariates <- function(covariates, arg_name) {
+  if (!length(covariates)) return(character(0))
+  .validate_required_covariates(covariates, arg_name)
+  covariates
 }
 
 #' Validate covariate argument shape before column lookup
@@ -579,7 +589,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   normal)
 #' @param outcome_E Column name for total exposure (required for poisson and
 #'   negbinomial)
-#' @param cov_means Character vector of column names for covariate means/proportions
+#' @param cov_means Character vector of column names for covariate
+#'   means/proportions. `NULL`, the default, or `character(0)` declares none:
+#'   [mlumr()] then fits an unadjusted comparison.
 #' @param cov_sds Character vector of column names for covariate SDs
 #'   (`NA` for binary covariates)
 #' @param cov_types Character vector specifying `"continuous"` or `"binary"` for
@@ -937,7 +949,7 @@ set_agd <- function(data, treatment,
                     outcome_n = NULL, outcome_r = NULL,
                     outcome_mean = NULL, outcome_se = NULL,
                     outcome_E = NULL,
-                    cov_means, cov_sds = NULL, cov_types = NULL,
+                    cov_means = NULL, cov_sds = NULL, cov_types = NULL,
                     study = NULL, follow_up = NULL, subgroup = NULL,
                     subgroup_table = NULL, subgroup_primary = NULL,
                     subgroup_tolerance = 0,
@@ -972,7 +984,11 @@ set_agd <- function(data, treatment,
                                      outcome_se, outcome_E, follow_up,
                                      cov_means, cov_sds))
   .validate_non_empty_data(data, "AgD")
-  .validate_required_covariates(cov_means, "cov_means")
+  cov_means <- .model_covariates(cov_means, "cov_means")
+  if (!length(cov_means) && !is.null(subgroup)) {
+    stop("Subgroup tables (`subgroup`) report outcomes at values of ",
+         "covariates, and `cov_means` names none.", call. = FALSE)
+  }
 
   .validate_agd_outcome_args(family, outcome_n, outcome_r, outcome_mean,
                              outcome_se, outcome_E, categories)
@@ -1164,7 +1180,7 @@ set_agd <- function(data, treatment,
   }
 
   if (is.null(cov_types)) {
-    cov_types <- ifelse(is.na(cov_sds), "binary", "continuous")
+    cov_types <- as.character(ifelse(is.na(cov_sds), "binary", "continuous"))
   } else if (length(cov_types) != n_cov) {
     stop("`cov_types` must have same length as `cov_means` or be NULL",
          call. = FALSE)
@@ -1836,7 +1852,33 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   )
 
   class(out) <- c("mlumr_data", "list")
-  out
+  .without_covariates(out)
+}
+
+#' Stop a function that reads covariates on data without any
+#' @param data An `mlumr_data` object, or anything else, which passes here
+#'   and is refused by the function's own checks.
+#' @param fn The function's name.
+#' @param why What it does with them.
+#' @param instead What to use, as a sentence after a space.
+#' @noRd
+.require_covariates <- function(data, fn, why, instead = "") {
+  if (inherits(data, "mlumr_data") && !length(data$covariates)) {
+    stop(sprintf("%s() %s, and these data have no covariates.%s", fn, why,
+                 instead), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Give data with no covariates their integration points: one point of no
+#' coordinates per aggregate row, so that add_integration() is not needed
+#' @noRd
+.without_covariates <- function(data) {
+  if (data$n_covariates > 0L || is.null(data$agd)) return(data)
+  .attach_integration_points(
+    data, array(numeric(0), c(nrow(data$agd$data), 1L, 0L)), 1L,
+    cor = NULL, copula_cor = NULL, cor_adjust = NULL
+  )
 }
 
 
@@ -2027,6 +2069,10 @@ print.mlumr_data <- function(x, ...) {
 #' @noRd
 .print_covariates_and_integration <- function(x) {
   .print_subgroup_left_out(x)
+  if (!x$n_covariates) {
+    cat("Covariates: none (an unadjusted comparison)\n")
+    return(invisible(x))
+  }
   cat("Covariates (", x$n_covariates, "):",
       paste(x$covariates, collapse = ", "), "\n")
   if (x$has_integration) {

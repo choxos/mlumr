@@ -412,7 +412,9 @@ test_that("a collapsed realized design is preferred over the declared one", {
 })
 
 test_that("check_identification refuses a fit that has no comparator block", {
-  spfa <- structure(list(model = "spfa", data = structure(list(), class = "mlumr_data")),
+  spfa <- structure(list(model = "spfa",
+                         data = structure(list(covariates = "x"),
+                                          class = "mlumr_data")),
                     class = c("mlumr_fit", "list"))
   expect_error(check_identification(spfa), "no\n?\\s*comparator-only coefficients")
 })

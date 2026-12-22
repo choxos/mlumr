@@ -35,8 +35,9 @@
   // Slope map: slope group s uses slope parameter `slope_map[s, c]` for
   // covariate c. A covariate whose slope is shared by every group has the
   // same parameter in every row; with every covariate relaxed the map is
-  // the blocks `(s - 1) * n_cov + c`.
-  int<lower=1> n_slope_par;
+  // the blocks `(s - 1) * n_cov + c`. A model with no covariates has
+  // n_cov = n_slope_par = 0: every slope group is empty.
+  int<lower=0> n_slope_par;
   array[n_slope, n_cov] int<lower=1,upper=n_slope_par> slope_map;
 
   // Hierarchical intercepts: with `hierarchical = 1` the intercept of an

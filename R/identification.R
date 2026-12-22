@@ -526,6 +526,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  relax = NULL, reference = NULL,
                                  agd_likelihood = NULL, aux_by = NULL,
                                  cutpoints = NULL, allow_unidentified = NULL) {
+  .require_covariates(if (inherits(x, "mlumr_fit")) x$data else x,
+                      "check_identification",
+                      "judges the slopes of the covariates")
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   aux_by <- .identification_aux_by(x, aux_by)

@@ -53,7 +53,7 @@ data {
   // Patients: the category of each, 1 to C.
   int<lower=0> n_ipd;
   array[n_ipd] int<lower=1,upper=n_cat> y_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates
 
   // Aggregate rows: the count of each reported group at its lowest category

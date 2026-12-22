@@ -67,7 +67,8 @@ The index outcome remains marginal over the index-study population and the
 comparator outcome remains marginal over the comparator population. The
 contrast therefore has no single standardized target population. It returns
 the link-scale contrast plus the two observed marginal outcomes and available
-natural-scale contrasts.
+natural-scale contrasts. \code{\link[=mlumr]{mlumr()}} on data without covariates is the
+Bayesian analogue.
 }
 \details{
 The two arms are observed directly, so their intervals are exact: the

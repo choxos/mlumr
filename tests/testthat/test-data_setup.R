@@ -32,13 +32,13 @@ test_that("set_ipd rejects unsafe binomial outcome encodings", {
 })
 
 
-test_that("set_ipd requires non-empty unique covariates", {
+test_that("set_ipd requires covariate names that are text and unique", {
   df <- data.frame(trt = "A", outcome = c(0, 1), x1 = c(0, 1))
 
-  expect_error(
-    set_ipd(df, "trt", "outcome", character(0)),
-    "non-empty character vector"
-  )
+  expect_identical(set_ipd(df, "trt", "outcome")$covariates, character(0))
+  expect_identical(set_ipd(df, "trt", "outcome"),
+                   set_ipd(df, "trt", "outcome", character(0)))
+  expect_error(set_ipd(df, "trt", "outcome", 3), "character vector")
   expect_error(
     set_ipd(df, "trt", "outcome", c("x1", "x1")),
     "Duplicate covariates"
@@ -161,14 +161,18 @@ test_that("set_agd rejects non-integer aggregate counts", {
 })
 
 
-test_that("set_agd requires non-empty covariate summaries", {
+test_that("set_agd takes no covariate summaries, or names of them", {
   df <- data.frame(trt = "B", n_total = 200, n_events = 60, x1_mean = 0.3)
+  agd <- function(...) {
+    set_agd(df, "trt", outcome_n = "n_total", outcome_r = "n_events", ...)
+  }
 
-  expect_error(
-    set_agd(df, "trt", outcome_n = "n_total", outcome_r = "n_events",
-            cov_means = character(0)),
-    "non-empty character vector"
-  )
+  expect_identical(agd()$covariates, character(0))
+  expect_identical(agd(), agd(cov_means = character(0)))
+  expect_error(agd(cov_means = 4), "character vector")
+  expect_error(agd(cov_sds = "x1_sd"), "same length as `cov_means`")
+  expect_error(agd(subgroup = "x1_mean", subgroup_table = "x1_mean"),
+               "`cov_means` names none")
 })
 
 

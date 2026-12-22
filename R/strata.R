@@ -157,6 +157,10 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     }
   }
   covs <- agd$covariates
+  if (!length(covs)) {
+    stop("Strata count the patients at each covariate profile, and these ",
+         "aggregate rows have no covariates.", call. = FALSE)
+  }
   roles <- c(row, count, covs)
   if (anyDuplicated(roles)) {
     stop(sprintf(paste("Column `%s` of the strata cannot give two of the",

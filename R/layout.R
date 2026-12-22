@@ -119,7 +119,8 @@
   }
   # The survival table reads the baseline kind and `aux_by`, so mlumr()
   # builds it once it has resolved the distribution.
-  if (identical(layout$shape, "network") &&
+  # With no covariates there is no slope to identify, and no table.
+  if (identical(layout$shape, "network") && layout$n_slope_par > 0L &&
         !identical(data$family, "survival")) {
     layout$identification <- .identification_table(data, layout, link)
     .stop_unidentified(layout$identification)
@@ -151,6 +152,8 @@
   treatments <- rows$treatments$treatment
 
   if (network) {
+    # With no covariates there are no slopes to share or relax.
+    if (is.null(model) && !length(covs)) model <- "spfa"
     if (is.null(model)) {
       stop("Data with more than two treatments or more than two sources need ",
            "`model`: \"spfa\" shares one set of slopes, \"relaxed\" gives each ",
@@ -186,6 +189,11 @@
     stop("`model` must be \"spfa\" or \"relaxed\".", call. = FALSE)
   }
   relaxed <- model == "relaxed"
+  if (relaxed && !length(covs)) {
+    stop("model = \"relaxed\" gives each treatment its own slopes, and these ",
+         "data have no covariates, so there are none to relax: use model = ",
+         "\"spfa\".", call. = FALSE)
+  }
 
   # Intercepts: one per treatment, or one per arm.
   per_arm <- intercepts != "treatment"
@@ -240,7 +248,7 @@
     n_cov = length(covs),
     n_mu = n_mu,
     n_slope = nrow(groups$table),
-    n_slope_par = max(slope_map),
+    n_slope_par = max(0L, slope_map),
     mu = mu,
     groups = groups$table,
     slope_of_mu = slope_of_mu,

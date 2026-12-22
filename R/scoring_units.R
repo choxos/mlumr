@@ -225,8 +225,8 @@
   # names is subtracted, since a name one constructor reserves may be a
   # covariate of data another constructor built.
   covariates <- as.character(data$covariates)
-  summaries <- intersect(c(rbind(paste0(covariates, "_mean"),
-                                 paste0(covariates, "_sd"))), names(agd))
+  summaries <- intersect(c(rbind(sprintf("%s_mean", covariates),
+                                 sprintf("%s_sd", covariates))), names(agd))
   for (cv in intersect(covariates, names(ipd))) {
     if (!is.numeric(ipd[[cv]]) && !is.logical(ipd[[cv]])) next
     add(paste0("ipd:", cv), ipd[[cv]], NULL,
