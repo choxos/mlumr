@@ -332,8 +332,13 @@
             emp2 <- vapply(g$levels, function(a) mean(x2 <= a), 0)
             # A cumulative probability over the sum of the two grids'
             # rounding, as for a binary margin of a row.
-            c(grid = max(abs(emp - g$cdf)) * 2 * n_int,
-              res = max(abs(emp - emp2)) / (0.75 / n_int))
+            e <- c(grid = max(abs(emp - g$cdf)) * 2 * n_int,
+                   res = max(abs(emp - emp2)) / (0.75 / n_int))
+            # A value between two levels or beyond the last moves none of
+            # these probabilities, and the likelihood reads it.
+            held <- c(g$levels, g$levels[[length(g$levels)]] + 1)
+            e[c(!all(x %in% held), !all(c(x, x2) %in% held))] <- Inf
+            e
           },
           continuous = if (!isTRUE(g$sd > 0)) {
             # A law whose SD is not positive or not a number has no scale

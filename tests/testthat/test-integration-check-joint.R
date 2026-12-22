@@ -500,6 +500,26 @@ test_that("impossible profiles in a joint arm's cell points are refused", {
   list(dat = dat, ds = ds)
 }
 
+test_that("a cell point that is no level of its count covariate is not close", {
+  d <- .cj_count_data(diag(2), 64L)
+  before <- .cj_check(d)$cells
+  expect_true(all(is.finite(before$grid_error)))
+  # Beyond the last level, and between two levels: no probability of a level
+  # below moves.
+  for (move in list(c(3, 100), c(3, 2.5), c(1, 0.5))) {
+    bad <- d
+    x <- bad$dat$joint_cells[[1L]]$X
+    x[3L, x[3L, , "x2"] == move[[1L]], "x2"] <- move[[2L]]
+    bad$dat$joint_cells[[1L]]$X <- x
+    ck <- suppressWarnings(.cj_check(bad))
+    hit <- ck$cells$covariate == "x2" & ck$cells$cell == "01"
+    expect_identical(ck$cells$grid_error[hit], Inf)
+    expect_identical(ck$cells$resolution_error[hit], Inf)
+    expect_equal(ck$cells$grid_error[!hit], before$grid_error[!hit])
+    expect_false(identical(ck$verdict$cell_moments, "close"))
+  }
+})
+
 test_that("a count table covariate has exact cumulative probabilities", {
   # Independent tables: in the cells of `x2 >= 1` the law of x2 is its
   # margin given x2 >= 1, whatever the grid, so a fine grid is close.
