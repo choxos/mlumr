@@ -388,7 +388,8 @@
   # the estimate is zero from there on.
   later <- entry[entry > 0 & entry < end]
   for (u in sort(unique(later[later < horizon]))) {
-    if (!any(entry < u & time > u) && any(event & time == u)) {
+    at_risk <- entry < u & time >= u
+    if (all(time[at_risk] == u & event[at_risk])) {
       return(sprintf("everybody at risk dies at %.4g, when others enter", u))
     }
   }

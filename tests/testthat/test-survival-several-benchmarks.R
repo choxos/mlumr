@@ -476,6 +476,14 @@ test_that("an RMST needs patients at risk from time zero", {
     # Up to the time that patient leaves, the estimate is that of the data.
     expect_true(all(finite(naive(gap, rmst_horizon = 0.5))))
   }
+  # Others enter as the last ones at risk leave: the estimate is zero from
+  # there on if all of them die, and stays positive if one is censored.
+  at <- function(event) {
+    mlumr:::.unobserved_time(c(0, 0, 1), c(1, 1, 2), c(event, TRUE))
+  }
+  expect_match(at(c(TRUE, TRUE)), "everybody at risk dies at 1")
+  expect_identical(at(c(TRUE, FALSE)), NA_character_)
+  expect_identical(at(c(FALSE, FALSE)), NA_character_)
   # Delayed entry with somebody at risk throughout is estimated.
   some <- late
   some$agd$pseudo_ipd$.delay_time[which(b)[1:10]] <- 0
