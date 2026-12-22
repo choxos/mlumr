@@ -1798,11 +1798,15 @@ set_agd <- function(data, treatment,
 #' **Arms and studies.** An arm is one treatment in one study within one
 #' source. Treatments are numbered in the order they first appear, sources
 #' with patient-level data first and then the aggregate sources, each in the
-#' order given; labels are never sorted. A study label may appear in one
-#' source only. Contrasts are named `"A vs B"`, from treatment labels or arm
-#' labels `"study (treatment)"`, so no treatment or arm label may contain
-#' `"vs"` as a word (a label `"A vs"` or `"vs B"` included) and no two arms
-#' may share a label; such labels are refused by name. A study with several arms (the arms of a randomized trial)
+#' order given; labels are never sorted. In data of the second shape a study
+#' label may appear in one source only. Contrasts are named `"A vs B"`, from
+#' treatment labels or arm labels `"study (treatment)"`, so there no treatment
+#' or arm label may contain `"vs"` as a word (a label `"A vs"` or `"vs B"`
+#' included) and no two arms may share a label; such labels are refused by
+#' name. Two-treatment data accept them, with a warning for a study label
+#' that both sources have. Labels that differ only in the white space around
+#' them are refused in either shape. A study with several arms (the arms of a
+#' randomized trial)
 #' enters as separate single-arm evidence: this ignores the randomization and
 #' the dependence between the arms, and a message says so once per call.
 #' Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
