@@ -49,6 +49,10 @@ test_that("conditional summaries validate arguments and newdata", {
                "must be numeric")
   expect_error(conditional_predict(fit, newdata = data.frame(x = Inf)),
                "must be finite")
+  # The order of two columns of one name must not choose the profile.
+  expect_error(conditional_predict(fit, newdata = data.frame(
+    x = 0, x = 2, check.names = FALSE
+  )), "Several columns of `newdata` have the name `x`", fixed = TRUE)
 
   broken <- fit
   broken$draws[["beta[1]"]] <- NULL

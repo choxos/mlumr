@@ -174,7 +174,11 @@
                               Surv, time, status, entry_time) {
   .validate_non_empty_data(data, "IPD")
 
-  surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
+  surv_cols <- if (is.null(Surv)) {
+    c(time, status, entry_time)
+  } else {
+    intersect(entry_time, names(data))
+  }
   required_cols <- c(treatment, covariates, surv_cols, study)
   .check_required_columns(data, required_cols)
   .validate_reserved_internal_names(covariates, "Covariate name(s)",
@@ -333,7 +337,11 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   cov_types <- spec$cov_types
   cov_names <- spec$cov_names
 
-  surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
+  surv_cols <- if (is.null(Surv)) {
+    c(time, status, entry_time)
+  } else {
+    intersect(entry_time, names(data))
+  }
   required_cols <- c(treatment, cov_means, cov_sds[!is.na(cov_sds)],
                      surv_cols, study, arm)
   .check_required_columns(data, required_cols)

@@ -973,6 +973,8 @@
       stop("A data frame of `weights` needs the columns `treatment`, ",
            "`study` and `weight`.", call. = FALSE)
     }
+    .refuse_repeated_columns(weights, c("treatment", "study", "weight"),
+                             "weights")
     if (!is.numeric(weights$weight)) {
       stop(sprintf(paste0("The `weight` column of `weights` must be numeric, ",
                           "not %s: a factor would be read as its level ",

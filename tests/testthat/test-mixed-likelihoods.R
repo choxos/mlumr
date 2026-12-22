@@ -343,7 +343,8 @@ test_that("integer64 pooling weights are read as their values, never as raw bits
   expect_identical(.pool_weights(units, table), c(1, 0.25, 0.75))
   expect_identical(.pool_weights(units, named), c(1, 0.25, 0.75))
   # A fresh R session without bit64 loaded, as after readRDS().
-  fns <- list(pool = .pool_weights, convert = .as_double_columns)
+  fns <- list(pool = .pool_weights, convert = .as_double_columns,
+              once = .refuse_repeated_columns)
   fns <- lapply(fns, function(f) {
     environment(f) <- globalenv()
     f
@@ -351,6 +352,7 @@ test_that("integer64 pooling weights are read as their values, never as raw bits
   out <- .without_bit64(
     c(fns, list(units = units, table = table, named = named)),
     c(".pool_weights <- o$pool; .as_double_columns <- o$convert",
+      ".refuse_repeated_columns <- o$once",
       "cat(.pool_weights(o$units, o$table), .pool_weights(o$units, o$named))")
   )
   expect_identical(out, "1 0.25 0.75 1 0.25 0.75")

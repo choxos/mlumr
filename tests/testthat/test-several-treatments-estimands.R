@@ -369,6 +369,9 @@ test_that("pooling weights are checked and normalized within treatment", {
                "name each study once")
   expect_error(me(pool = "treatment", weights = table[c(1, 1:6), ]),
                "names an arm twice")
+  expect_error(me(pool = "treatment", weights = cbind(table, weight = 1)),
+               "Several columns of `weights` have the name `weight`",
+               fixed = TRUE)
   expect_error(me(pool = "treatment", weights = list(1)), "must be \"n\"")
   # A factor or text column is refused, not read as its level codes.
   for (column in list(factor(table$weight), as.character(table$weight))) {

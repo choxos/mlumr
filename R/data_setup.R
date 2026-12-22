@@ -232,13 +232,32 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   invisible(TRUE)
 }
 
-#' Validate that required columns are present
+#' Validate that required columns are present, each once
 #' @noRd
 .check_required_columns <- function(data, required_cols) {
   missing_cols <- setdiff(required_cols, names(data))
   if (length(missing_cols) > 0L) {
     stop(sprintf("Missing columns in data: %s",
                  paste(missing_cols, collapse = ", ")), call. = FALSE)
+  }
+  .refuse_repeated_columns(data, required_cols)
+}
+
+#' Refuse a column name that two columns of the data share
+#'
+#' `[[` reads the first column of a name, so with two columns of one name
+#' their order would decide which values are read.
+#' @param data A data frame.
+#' @param cols The names that are read from it.
+#' @param what What to call it in the message.
+#' @noRd
+.refuse_repeated_columns <- function(data, cols, what = "data") {
+  repeated <- intersect(cols, names(data)[duplicated(names(data))])
+  if (length(repeated)) {
+    stop(sprintf(paste("Several columns of `%s` have the name %s; rename them",
+                       "so that each name read from it is one column."),
+                 what, paste0("`", repeated, "`", collapse = ", ")),
+         call. = FALSE)
   }
   invisible(TRUE)
 }

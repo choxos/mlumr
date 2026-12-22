@@ -619,3 +619,21 @@ test_that("combine_data() warns when IPD and AgD share an explicit study label",
                  cov_sds = "x_sd", study = "study")
   expect_warning(combine_data(ipd, agd), "share study label")
 })
+
+test_that("a column name that two columns share is refused", {
+  agd <- data.frame(trt = "B", n = 100, r = 5, r = 45, check.names = FALSE)
+  expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r"),
+               "Several columns of `data` have the name `r`", fixed = TRUE)
+  ipd <- data.frame(trt = "A", y = c(1, 0), x = 1:2, x = 3:4, z = 0, z = 1,
+                    check.names = FALSE)
+  expect_error(set_ipd(ipd, "trt", "y", "x"), "have the name `x`", fixed = TRUE)
+  # A repeated name that is not read does not matter.
+  expect_identical(set_ipd(ipd, "trt", "y")$n, 2L)
+  km <- data.frame(trt = "B", time = 1:3, time = 4:6, status = 1,
+                   check.names = FALSE)
+  expect_error(set_agd_surv(km, "trt", time = "time", status = "status"),
+               "have the name `time`", fixed = TRUE)
+  expect_error(set_agd_surv(km, "trt", Surv = survival::Surv(7:9, rep(1, 3)),
+                            entry_time = "time"),
+               "have the name `time`", fixed = TRUE)
+})
