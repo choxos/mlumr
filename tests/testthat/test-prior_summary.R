@@ -210,7 +210,8 @@ test_that("Student-t priors render their df", {
     ),
     data = list(covariates = "age", ipd = list()),
     surv_controls = list(aux_regression = ~age),
-    stan_data = list(n_aux_cov = 1L, aux_cov = 1L, aux_cov_sd = 10)
+    stan_data = list(n_aux_cov = 1L, aux_cov = 1L, aux_cov_sd = 10,
+                     X_ipd = matrix(c(50, 70)))
   ), class = "mlumr_fit")
 }
 
