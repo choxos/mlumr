@@ -764,6 +764,13 @@
   piecewise-constant hazard ratio and the restricted means), and pooled
   standard errors use it.
 
+* Feature: `stc(penalty = "firth")` fits the outcome model of binary patients
+  by penalized likelihood, which gives a finite estimate where the outcomes are
+  separated and the default refuses the fit. The intercept is estimated again
+  after the penalized fit, so that a low risk is not drawn upward. The size of
+  a separating coefficient then comes from the penalty and not from the data,
+  and the printout says so. The default is unchanged.
+
 * Feature: `naive()` and `stc()` take every survival model and censoring
   pattern `mlumr()` fits. `stc()` fits `distribution = "mspline"` and
   `"pexp"` with the baseline hazards of `mlumr()` (new arguments `n_knots`
@@ -1183,6 +1190,11 @@
   fit the other normal outcomes exactly: the scores of that unit and the
   totals are `NA`, with a warning that names it. Importance sampling used to
   return a number for it. `calculate_waic()` warns.
+
+* Fix: `stc()` could return a wrong estimate for binary data under the cloglog
+  link, because `glm()` can report convergence far from the maximum of the
+  likelihood in small samples. It happened in 5 of 1513 simulated samples of 60
+  patients. The maximum is found now.
 
 * Fix: The log hazard ratio of a survival `naive()` depended on the session's
   `options(contrasts = )`. Under `contr.sum` it had the wrong sign and half
