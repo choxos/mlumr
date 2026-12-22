@@ -114,6 +114,10 @@ distr <- function(qfun, ...) {
       }
     }
   }
+  if (is.call(expr) && is.name(expr[[1L]]) &&
+        as.character(expr[[1L]]) %in% c("::", ":::")) {
+    expr <- expr[[3L]]
+  }
   label <- deparse(expr, nlines = 1L)[[1L]]
   if (label %in% unlist(.known_qfuns)) {
     label <- paste(label, "(user-defined)")

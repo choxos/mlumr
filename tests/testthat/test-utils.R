@@ -95,6 +95,8 @@ test_that("a margin is classed by its function and values, not its name", {
   # A known function under another name is.
   f <- stats::qnorm
   expect_identical(distr(f, mean = 0, sd = 1)$qfun_name, "qnorm")
+  # A function of no known class is named without its package.
+  expect_identical(distr(stats::qlogis, location = 0)$qfun_name, "qlogis")
   # A function written in the call over several lines has one name.
   d <- distr(function(p) {
     stats::qnorm((1 + p) / 2)
