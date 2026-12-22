@@ -637,8 +637,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   one table, the one the likelihood fits. Exactly one of the arm's tables
 #'   must be named; an arm with one table fits it.
 #' @param subgroup_tolerance How many patients, and how many events, the
-#'   tables of an arm and its overall row may differ by: 0 by default.
-#'   Under `subgroup_method = "joint"` they must agree exactly.
+#'   tables of an arm and its overall row may differ by: 0 by default. A
+#'   table that lost patients is compared with the overall row in its
+#'   person-time (no more than the arm's) and not in the sums of a normal
+#'   outcome. Under `subgroup_method = "joint"` they must agree exactly.
 #' @param subgroup_method How the tables of an arm are fitted, declared by
 #'   the analyst and never chosen from the data: `"primary"` (the default)
 #'   fits one table per arm and reports the others; `"joint"` declares the
@@ -747,9 +749,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #' that cannot be parsed, names a variable outside the model or a text
 #' value, or does not suit its covariate's type; rows of a table that
 #' overlap or leave a gap (a table must be complete); a table of several
-#' covariates; patients or events (beyond `subgroup_tolerance`), exposures,
-#' or for normal rows the sums of the outcomes and of their squares, that
-#' differ between the tables and the overall row of an arm; tables of one
+#' covariates; patients or events (beyond `subgroup_tolerance`) that differ
+#' between the tables and the overall row of an arm; exposures, or for normal
+#' rows the sums of the outcomes and of their squares, that differ between
+#' two of these with the same number of patients; a table with fewer patients
+#' and more person-time than the overall row; tables of one
 #' covariate that do not nest (for an ordered covariate, [add_integration()]
 #' also asks that conditions holding the same levels, such as `"grade <= 1"`
 #' and `"grade < 2"`, count the same patients and events); and more than one

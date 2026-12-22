@@ -490,7 +490,9 @@
 #' partition of the cohort shares, agree within the rounding of the reported
 #' means and standard errors. The last two are checked between every two
 #' units with the same patients, since the outcomes of patients one table
-#' lost are unknown.
+#' lost are unknown. A table that lost patients of the overall row can still
+#' not have more person-time than it. Two tables that lost different patients
+#' say nothing of each other.
 #' @param v The outcome columns as numbers: `n`, `r`, `E`, `ybar`, `se`, and
 #'   `groups` for ordered rows.
 #' @noRd
@@ -534,6 +536,21 @@
                               "%s of %s; the rows of a table split the ",
                               "arm's person-time."),
                        label, u$name, .fmt_cut(sum(v$E[u$rows])), ref$name,
+                       .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
+        }
+      }
+      fewer <- i == 1L && length(overall) &&
+        sum(v$n[u$rows]) < sum(v$n[ref$rows])
+      if (fewer && !is.null(v$E)) {
+        allow <- sum(.rounding_allowance(v$E[c(ref$rows, u$rows)])) + 1e-9
+        if (sum(v$E[u$rows]) - sum(v$E[ref$rows]) > allow) {
+          stop(sprintf(paste0("In arm %s, %s has a total exposure of %s for ",
+                              "%s of the %s patients of the overall row, ",
+                              "whose exposure is %s; a part of the patients ",
+                              "cannot have more person-time than all."),
+                       label, u$name, .fmt_cut(sum(v$E[u$rows])),
+                       .fmt_cut(sum(v$n[u$rows])),
+                       .fmt_cut(sum(v$n[ref$rows])),
                        .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
         }
       }
