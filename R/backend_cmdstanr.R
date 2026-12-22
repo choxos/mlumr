@@ -249,12 +249,28 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
   cache_dir <- file.path(.cmdstanr_cache_root(), paste0(model_name, "-", cache_key))
 
   if (!dir.exists(cache_dir)) {
+    .prune_cmdstanr_cache(dirname(cache_dir), model_name)
     dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
   }
   if (!dir.exists(cache_dir) || file.access(cache_dir, mode = 2L) != 0L) {
     stop("Could not create a writable cmdstanr cache directory.", call. = FALSE)
   }
   cache_dir
+}
+
+
+#' Remove a model's executables of earlier sources or toolchains
+#'
+#' Called when a model gets a new cache directory, so the cache does not grow
+#' with every version. A directory built within the last `days` stays, because
+#' another library or CmdStan version may be in use beside this one; an
+#' installation that misses a removed executable compiles it again.
+#' @noRd
+.prune_cmdstanr_cache <- function(root, model_name, days = 90) {
+  old <- list.files(root, paste0("^", model_name, "-[0-9a-f]{32}$"),
+                    full.names = TRUE)
+  age <- difftime(Sys.time(), file.mtime(old), units = "days")
+  unlink(old[!is.na(age) & age > days], recursive = TRUE)
 }
 
 

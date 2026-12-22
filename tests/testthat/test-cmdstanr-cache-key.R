@@ -97,3 +97,19 @@ test_that("the key follows the CmdStan installation and its build flags", {
   expect_false(identical(plain, threaded))
   expect_identical(key_for(install_a), threaded)
 })
+
+test_that("a new cache directory removes a model's old executables only", {
+  root <- withr::local_tempdir()
+  key <- function(ch) strrep(ch, 32L)
+  dirs <- file.path(root, c(paste0("mlumr_normal-", key("a")),
+                            paste0("mlumr_normal-", key("b")),
+                            paste0("mlumr_binary-", key("a")),
+                            "mlumr_normal-notes"))
+  for (d in dirs) {
+    dir.create(d)
+    writeLines("x", file.path(d, "exe"))
+  }
+  Sys.setFileTime(dirs[c(1, 3, 4)], Sys.time() - 200 * 24 * 3600)
+  .prune_cmdstanr_cache(root, "mlumr_normal")
+  expect_identical(dir.exists(dirs), c(FALSE, TRUE, TRUE, TRUE))
+})

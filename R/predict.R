@@ -943,7 +943,8 @@ predict.mlumr_fit <- function(object,
 #' `marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])`.
 #' Under a shape regression (`aux_regression`) the shape varies with the
 #' covariates, so the hazards of two arms are not proportional in any
-#' population, even with one shared shape: the hazard ratio has no default
+#' population whose covariates vary, even with one shared shape: the hazard
+#' ratio has no default
 #' time, as between different shapes, `at_time = 0` is refused, and a
 #' positive `at_time` or `effect = "chr"` reads it. For the Gompertz the
 #' limit at the start of follow-up exists, and it is not offered under a
@@ -1164,9 +1165,9 @@ predict.mlumr_fit <- function(object,
 #'   `"log odds"`, `"probability"`, `"log probability"` or `"mean"`. Each
 #'   effect at cut `k` is the binary effect of the dichotomy
 #'   "at least category `k + 1`" (see "Ordered categorical outcomes" in
-#'   [predict.mlumr_fit()]); under shared cut points and slopes the
-#'   conditional log odds ratio is the same at every cut, but the marginal
-#'   one is not, since odds ratios are not collapsible.
+#'   [predict.mlumr_fit()]); with the logit link and shared cut points and
+#'   slopes the conditional log odds ratio is the same at every cut, but the
+#'   marginal one is not, since odds ratios are not collapsible.
 #' @seealso [predict.mlumr_fit()] for absolute predictions;
 #'   [conditional_effects()] for covariate-conditional effects at specific
 #'   profiles; [prior_sensitivity()] to check how strongly the marginal

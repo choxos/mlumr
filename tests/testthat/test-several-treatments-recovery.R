@@ -119,7 +119,7 @@ for (family in names(.recovery_links)) {
         level <- 1 - 0.05 / .recovery_n_intervals()
         res <- .recovery_fit(family, intercepts)
         # Three studies per treatment: no warning about few studies.
-        expect_false(any(grepl("fewer than three studies of a treatment",
+        expect_false(any(grepl("beyond the first of each treatment",
                                res$warnings)))
         expect_identical(as.integer(res$fit$diagnostics$n_divergent), 0L)
         tab <- .recovery_table(res$fit, res$sim, level)

@@ -583,6 +583,13 @@ summary.mlumr_fit <- function(object, ...) {
   if (family == "negbinomial") {
     show("Dispersion (count variance = mean + mean^2 / phi):",
          rows("inv_sqrt_phi[1]", "1 / sqrt(phi)"))
+    # phi has no posterior mean while the Poisson model is not ruled out.
+    phi <- tab[tab$variable == "phi[1]", , drop = FALSE]
+    if (full && nrow(phi)) {
+      print(.summary_columns(phi, c("variable", "2.5%", "50%", "97.5%")),
+            row.names = FALSE)
+      cat("\n")
+    }
   }
 
   if (!length(x$data$covariates)) {
@@ -1111,7 +1118,8 @@ summary.mlumr_stc <- function(object, ...) {
     return(c(
       "  Marginal hazard ratio: not shown. Under a shape regression the shape",
       "  varies with the covariates, so the hazards of two arms are not",
-      "  proportional in any population and it has no default time. Use",
+      "  proportional in any population whose covariates vary, and it has",
+      "  no default time. Use",
       "  marginal_effects(fit, at_time = ) with positive fitted times, or",
       "  effect = \"chr\", the cumulative hazard ratio at the RMST horizon."
     ))

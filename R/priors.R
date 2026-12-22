@@ -182,8 +182,10 @@ prior_exponential <- function(rate = 1) {
 #' heavier tails allow for values far from `exp(meanlog)`. Both are for the
 #' positive parameters: `prior_sigma`, `prior_aux`, `prior_aux2`,
 #' `prior_smooth`, `prior_aux_reg_smooth` and `prior_het` in [mlumr()].
-#' Unlike a half-normal they have no density at zero, so they state that the
-#' parameter is away from zero and roughly where. A log-normal is the usual
+#' Unlike a half-normal, a log-normal has no density at zero, so it states that
+#' the parameter is away from zero and roughly where. The log Student t is less
+#' strict: its density rises again very close to zero, with little probability
+#' there. A log-normal is the usual
 #' form of an empirical prior for a between-study SD, for example
 #' `prior_het = prior_lognormal(meanlog, sdlog)` with values published for
 #' the outcome type.

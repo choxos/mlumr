@@ -113,15 +113,18 @@ test_that("treatment intercepts pool the studies of a treatment", {
 })
 
 test_that("hierarchical intercepts are per arm and need a replicated treatment", {
-  # The warning below three studies per treatment is not the builder's: a
-  # fit raises it once.
+  # The warning about few studies is not the builder's: a fit raises it once.
   expect_no_warning(
     lay <- mlumr:::.build_layout(.net_data(), model = "spfa",
                                  intercepts = "hierarchical")
   )
   rows <- mlumr:::.layout_rows(.net_data())
   expect_warning(mlumr:::.warn_few_studies(rows$arms, rows$treatments$treatment),
-                 "fewer than three studies.*A, B, C")
+                 "beyond the first of each treatment, here 1 in all")
+  # The SD is common, so a treatment with two studies is no reason to warn
+  # where the others have enough.
+  arms <- data.frame(study = c(1:5, 1:2), treatment = rep(c("A", "B"), c(5, 2)))
+  expect_no_warning(mlumr:::.warn_few_studies(arms, c("A", "B")))
   # Every treatment in one study: nothing informs the between-study SD.
   single <- combine_data(
     ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20)),

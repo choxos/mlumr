@@ -153,7 +153,7 @@ test_that("an unidentified slope stops the fit, naming group, covariate and fixe
   expect_null(env$calls)
 })
 
-test_that("hierarchical intercepts warn once below three studies of a treatment", {
+test_that("hierarchical intercepts warn once when few studies repeat a treatment", {
   sim <- .sim_several("binomial", "hierarchical")
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
@@ -167,9 +167,9 @@ test_that("hierarchical intercepts warn once below three studies of a treatment"
       invokeRestart("muffleWarning")
     }
   )
-  few <- grepl("fewer than three studies of a treatment", warnings)
+  few <- grepl("beyond the first of each treatment", warnings)
   expect_identical(sum(few), 1L)
-  expect_match(warnings[few], "(A, B, C)", fixed = TRUE)
+  expect_match(warnings[few], "here 3 in all", fixed = TRUE)
 })
 
 test_that("hierarchical intercepts are refused without replication or prior_het", {
