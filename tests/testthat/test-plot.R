@@ -678,3 +678,14 @@ test_that("every study's curve is drawn whatever the number of studies", {
     }
   }
 })
+
+test_that("geom_km() draws one curve per arm whatever the labels hold", {
+  # Joined by a dot, "S.X" with "B" and "S" with "X.B" are one text.
+  arm <- function(study, trt, times) {
+    set_ipd(data.frame(trt = trt, study = study, t = times, st = 1), "trt",
+            family = "survival", time = "t", status = "st", study = "study")
+  }
+  net <- combine_data(list(arm("S.X", "B", 1:4), arm("S", "X.B", 11:14)))
+  km <- geom_km(net)[[1]]$data
+  expect_identical(length(unique(paste(km$study, km$treatment))), 2L)
+})

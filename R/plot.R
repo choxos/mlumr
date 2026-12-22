@@ -402,8 +402,7 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   pseudo <- data$agd$pseudo_ipd
   frames <- c(
     if (!is.null(ipd) && nrow(ipd)) {
-      lapply(split(ipd, list(ipd[[".study"]], ipd[[".trt"]]), drop = TRUE),
-             cohort)
+      lapply(split(ipd, ipd[[".arm"]], drop = TRUE), cohort)
     },
     if (!is.null(pseudo) && nrow(pseudo)) {
       lapply(split(pseudo, pseudo[[".arm"]], drop = TRUE), cohort)
@@ -673,7 +672,8 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     # A line type per study only where a treatment has several arms in one
     # panel; otherwise the plot looks as before.
     by_study <- has_trt && "study" %in% names(df) && any(
-      tapply(as.character(df$study), paste(df$population, df$treatment),
+      tapply(as.character(df$study),
+             paste(df$population, df$treatment, sep = "\r"),
              function(s) length(unique(s))) > 1L
     )
     if (by_study) df[[".line"]] <- ifelse(is.na(df$study), "none", df$study)
