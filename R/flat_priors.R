@@ -51,9 +51,9 @@
 }
 
 .stop_flat <- function(args, ...) {
-  stop(.and_list(paste0("`", args, "`")), " cannot be prior_flat() for these ",
-       "data: ", ..., ". Use a proper prior, for example a wide ",
-       "prior_normal().", call. = FALSE)
+  .stop_improper(.and_list(paste0("`", args, "`")), " cannot be prior_flat() ",
+                 "for these data: ", ..., ". Use a proper prior, for example a ",
+                 "wide prior_normal().")
 }
 
 # How a side's likelihood bounds its linear predictor.
@@ -288,4 +288,110 @@
   size <- sqrt(colSums(X^2))
   if (all(size == 0)) return(0L)
   qr(sweep(X[, size > 0, drop = FALSE], 2L, size[size > 0], "/"))$rank
+}
+
+
+# Proper priors do not make every posterior proper: a likelihood that grows
+# without bound where a scale goes to zero needs a prior that vanishes there.
+
+#' Refuse data and priors whose posterior is improper
+#'
+#' The one gate before sampling: the residual variation of normal patients
+#' and what flat priors need. Reads the data the program receives, after
+#' centering, so the data without a unit can be judged the same way.
+#' @inheritParams .check_flat_priors
+#' @return `invisible(TRUE)`, or an error of class
+#'   `mlumr_improper_posterior`.
+#' @noRd
+.check_proper_posterior <- function(d, likelihoods, link) {
+  if (likelihoods$family == "normal") .check_normal_residual_variation(d, link)
+  .check_flat_priors(d, likelihoods, link)
+}
+
+.stop_improper <- function(...) {
+  stop(errorCondition(paste0(...), class = "mlumr_improper_posterior",
+                      call = NULL))
+}
+
+# Whether a scale's prior has every negative moment. Of the priors of a
+# positive parameter only the log-normal does: the log Student t has none.
+.vanishes_at_zero <- function(dist) {
+  isTRUE(as.vector(dist) == .prior_dist_codes[["lognormal"]])
+}
+
+# The patients beyond the rank at which two scales that vanish together give a
+# divergent integral: one for each prior whose density is finite at zero, and
+# at least one. The log Student t puts more mass there than any power.
+.two_scale_excess <- function(...) {
+  max(1L, sum(c(...) != .prior_dist_codes[["log_student_t"]]))
+}
+
+# The rank of X, and whether it fits y exactly to numerical precision
+# (residual sum of squares at most 1e-12 of the total around the mean). X
+# spans the constant. No rows are fitted exactly.
+.exact_fit <- function(X, y) {
+  if (!length(y)) return(list(rank = 0L, exact = TRUE))
+  y <- y - mean(y)
+  size <- max(abs(y))
+  if (size > 0) y <- y / size
+  fit <- stats::lm.fit(X, y)
+  list(rank = fit$rank, exact = sum(fit$residuals^2) <= 1e-12 * sum(y^2))
+}
+
+# Maps the coefficients with one intercept per treatment to those of the
+# design, whose intercepts then do not vary between studies.
+.pooled_columns <- function(d) {
+  slopes <- d$n_slope_par
+  rbind(cbind(outer(as.vector(d$trt_of_mu), seq_len(d$n_trt), "==") + 0,
+              matrix(0, d$n_mu, slopes)),
+        cbind(matrix(0, slopes, d$n_trt), diag(1, slopes)))
+}
+
+# The directions of the design's coefficients (intercepts, then slopes) that
+# can move by M at a prior density that falls more slowly than exp(-c M) for
+# any c, one per column: Student t and flat priors, and each hierarchical
+# intercept on its own where the between-study SD has any prior but a
+# half-normal, since that SD carries the deviation.
+.heavy_tailed_directions <- function(d) {
+  heavy <- function(dist) {
+    as.vector(dist) %in% .prior_dist_codes[c("student_t", "flat")]
+  }
+  own <- diag(1, d$n_mu)
+  mu <- if (!isTRUE(d$hierarchical == 1L)) {
+    own[, rep(heavy(d$prior_intercept_dist), d$n_mu), drop = FALSE]
+  } else if (d$prior_het_dist != .prior_dist_codes[["normal"]]) {
+    own
+  } else {
+    .flat_location(d, c(prior_intercept = heavy(d$prior_intercept_dist),
+                        prior_trt = heavy(d$prior_trt_dist)), TRUE)$design
+  }
+  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  slopes <- seq_len(d$n_slope_par) %in% map[heavy(d$prior_slope_dist), ]
+  slope <- diag(1, d$n_slope_par)[, slopes, drop = FALSE]
+  rbind(cbind(mu, matrix(0, d$n_mu, ncol(slope))),
+        cbind(matrix(0, d$n_slope_par, ncol(mu)), slope))
+}
+
+# Whether some direction lowers the linear predictor of every row of `down`
+# and moves none of `fixed`. Within the null space of `fixed` this is a strict
+# system of linear inequalities, solved by the Ho-Kashyap iteration, which
+# ends at a solution or at a proof that there is none.
+.falls_only_at <- function(fixed, down) {
+  if (!ncol(down)) return(FALSE)
+  A <- -down
+  if (nrow(fixed)) {
+    q <- qr(t(fixed))
+    A <- A %*% qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
+  }
+  size <- sqrt(rowSums(A^2))
+  if (!ncol(A) || any(size <= 1e-9 * sqrt(rowSums(down^2)))) return(FALSE)
+  A <- unique(A / size)
+  b <- rep(1, nrow(A))
+  for (i in seq_len(1000L)) {
+    gap <- -stats::lm.fit(A, b)$residuals
+    if (all(b + gap > 1e-8)) return(TRUE)
+    if (all(gap <= 1e-10)) return(FALSE)
+    b <- b + gap + abs(gap)
+  }
+  FALSE
 }

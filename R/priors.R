@@ -749,7 +749,7 @@ is_single_prior <- function(x) {
 #'
 #' Falls back to 1, no rescaling, when the IPD outcome has no SD, as with a
 #' single row or a constant outcome; `mlumr()` warns about the first and
-#' refuses the second.
+#' refuses the second unless the residual SD has a log-normal prior.
 #' @param y The IPD outcome.
 #' @return A positive finite number.
 #' @noRd
