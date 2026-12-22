@@ -717,6 +717,21 @@ compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 ```
 
+Neither criterion separates the two. The notes on Pareto k are about the
+aggregate rows:
+
+```{r compare-k, warning = FALSE}
+# The patients come first in the leave-one-out result, the aggregate rows last.
+k <- calculate_loo(fit_spfa)$diagnostics$pareto_k
+table(row = ifelse(seq_along(k) <= nrow(ipd), "patient", "aggregate"),
+      `k above 0.7` = k > 0.7)
+```
+
+Each is the only row that informs its own intercept, so with the row left out
+the intercept follows its prior, and importance sampling cannot reach that
+posterior from the draws of the fit. `vignette("fitting-and-diagnostics")` shows
+the refits that replace such values. The same holds for every comparison below.
+
 The logit link is the usual alternative. The coefficients of the two links are
 on different scales, so compare the links by their predictive fit and by the
 standardized effects, which are on the same scale under both:
@@ -966,7 +981,9 @@ knitr::kable(s_ord[grepl("^(beta|cut)\\[", s_ord$variable),
 ### Priors
 
 An ordered fit has a prior for the spacing of the cut points, and its default
-prior of the intercepts is centered so that no category is favored in advance.
+prior of the intercepts is centered where the four categories have the same
+prior expected probability. Away from that center, as the prior of the
+intercepts allows, the outer categories gain and the inner ones lose.
 `prior_summary()` prints both:
 
 ```{r ord-priors}
@@ -1034,6 +1051,10 @@ patients.
 ```{r ord-compare}
 compare_models(SPFA = fit_ord, Relaxed = fit_ord_relaxed, criterion = "loo")
 ```
+
+Nothing here calls for slopes by class: the model with shared slopes has the
+higher expected density. The flagged rows are the aggregate ones again, for the
+reason given in the initial analysis.
 
 ## Estimands of the ordered fit
 
@@ -1142,6 +1163,10 @@ plot(posterior_rank_probs(fit_ord, lower_better = FALSE, population = "FIXTURE",
                           effect = "lor", weights = "n", cut = "100"))
 ```
 
+The second place differs from the initial analysis. There secukinumab 300 mg was
+second in most draws; here ixekizumab every four weeks is, at PASI 75 as well.
+The section *Is one shift enough?* shows where that comes from.
+
 ### External target populations
 
 The three external populations of the initial analysis serve the ordered fit
@@ -1178,10 +1203,12 @@ compare_models(`shared cut points` = fit_ord,
                `cut points by treatment` = fit_ord_trt, criterion = "loo")
 ```
 
-A clear preference for cut points by treatment says that some treatment moves
-patients over the higher thresholds more, or less, than a common shift
+A clear preference for cut points by treatment would say that some treatment
+moves patients over the higher thresholds more, or less, than a common shift
 predicts; its effects should then be reported threshold by threshold from that
-fit.
+fit. Here the difference is small beside its standard error, so this comparison
+does not decide the matter. It scores the fit of all arms together, and can miss
+a departure that matters for one contrast.
 
 The other check needs no ordered model. A binary fit at PASI 90 and another at
 PASI 100 make no assumption that ties the thresholds together, neither for the
@@ -1222,10 +1249,16 @@ knitr::kable(by_cut, digits = 3, row.names = FALSE,
 
 Read down the thresholds of one contrast. The columns of the ordered fit follow
 one shift; those of the binary fits are free. Where the two part by more than
-their intervals allow, the shift does not describe that treatment. The contrast
-to watch here is that of ixekizumab every two weeks, whose crude log odds ratio
-against secukinumab 300 mg falls from 0.65 at PASI 75 to 0.36 at PASI 100 in the
-unadjusted table above: the ordered fit settles between the two.
+their intervals allow, the shift does not describe that treatment. The contrasts
+to watch here are those of the two ixekizumab regimens. The crude log odds ratio
+of the regimen every two weeks against secukinumab 300 mg falls from 0.65 at
+PASI 75 to 0.36 at PASI 100 in the unadjusted table above, and the ordered fit
+settles between the two. That of the regimen every four weeks rises from -0.17
+to 0.13 and changes sign on the way. The one shift of the ordered fit is
+positive, so at PASI 75 it puts this regimen above secukinumab 300 mg, where the
+responders at PASI 75 alone put it slightly below. The order of these two at
+PASI 75 is therefore a product of the shared shift, not a finding of the
+trials at that threshold; the intervals of both fits include no difference.
 
 ## A trial that reports one threshold
 

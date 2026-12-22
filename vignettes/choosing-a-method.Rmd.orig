@@ -398,7 +398,10 @@ compares the earlier treatment with the later one. Under hierarchical
 intercepts the treatment differences `d_trt` are measured from the first
 treatment, and for a relaxed layout `check_identification(reference = )`
 names the treatment whose slope is read as the prognostic one. To change the
-reference, change the order of the sources. Ranks do not depend on it.
+reference, change the order of the sources. The estimands and ranks read from
+one fit do not depend on the numbering, but a refit in another order can move
+them where `prior_trt` is informative: it is a prior on the differences from
+the first treatment. A wide prior centered at zero leaves little of this.
 
 ### The target population
 

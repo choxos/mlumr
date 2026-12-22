@@ -505,7 +505,7 @@ data [@ChandlerIshakTransport]. The naive contrast is not standardized to either
 population. The two SPFA rows coincide exactly, for the algebraic reason just
 given; the **relaxed** rows do separate, because freeing $\beta$ by treatment
 puts the covariate distribution back into the contrast. That gap is effect
-modification, not aggregation bias.
+modification as the relaxed model estimates it, not aggregation bias.
 
 ```{r cont-forest, fig.height = 6}
 vs_exercise <- function(x) x[grepl("^Exercise vs", x$contrast), ]

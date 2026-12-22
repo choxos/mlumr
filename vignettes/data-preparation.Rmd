@@ -344,7 +344,9 @@ reports, which is an error of the declaration rather than of the points.
 
 `construction = "legacy"` builds the points of mlumr 0.2.2 instead (the Sobol
 points as the generator gives them, each margin read through the copula score
-directly); with `cor_mapping = "legacy"` and `n_int = 64` it reproduces them.
+directly); with `cor_mapping = "legacy"` and `n_int = 64` it reproduces them,
+except for a margin declared with `lower.tail = FALSE`, which is now read on its
+lower tail.
 Data and fits stored by earlier versions keep their points.
 
 `add_integration()` stores the specification the points are built from. Each
@@ -665,8 +667,9 @@ slopes (`model = "spfa"`) the two patient-level studies inform both slopes.
 Under `model = "relaxed"` every treatment gets slopes of its own, and treatment
 C has aggregate studies only, each a single row that its own intercept absorbs:
 its slopes are not identified, and `mlumr()` would refuse that layout. Giving C
-the slopes of A through `slope_class` (or relaxing fewer covariates with
-`relax`) gives a layout every slope of which is informed by patients.
+the slopes of A through `slope_class` gives a layout every slope of which is
+informed by patients. Relaxing fewer covariates with `relax` does not help C
+here: any slope of its own, even a single one, is absorbed by its intercepts.
 
 ```{r prep-several-identification, eval = TRUE}
 check_identification(net, model = "spfa")
@@ -682,9 +685,9 @@ check_identification(net, model = "relaxed",
 patients of each arm). The naive contrasts have no common target population.
 `stc()` standardizes each patient-level arm's outcome model to a named target
 population; an aggregate arm is observed in its own population only, so the
-rows it cannot enter are marked "not available" and the rows that can be
-formed are those against the target's own study. Here the target is the
-population of study C-301.
+rows it cannot enter are marked "not available". The rows that can be formed
+are those of the patient-level arms with one another and with the arms of the
+target's own study. Here the target is the population of study C-301.
 
 ```{r prep-several-benchmarks, eval = TRUE}
 naive(net, pool = "treatment", weights = "n")

@@ -183,8 +183,11 @@ direction.
 
 ## Using `check_identification()`
 
-The function uses declared AgD means, so the identity-link result does not
-depend on the realized QMC points and can be run before `add_integration()`.
+The function uses declared AgD means, so it can be run before
+`add_integration()`. After it, the function also checks that the realized
+points keep the rank of the declared means: with few points, two rows whose
+declared proportions are close can receive the same points, and then they
+inform the slopes as one row does.
 
 ```{r build-example}
 set.seed(2026)

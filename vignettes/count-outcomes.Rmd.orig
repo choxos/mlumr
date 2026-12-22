@@ -370,7 +370,7 @@ to it.
 
 ## Fitting the ML-UMR models
 
-For the count families the canonical link is `log` and the likelihood uses
+For the count families mlumr uses the `log` link and the likelihood takes
 `log(exposure)` as the offset, so coefficients are on the log-rate scale. We fit
 the shared-prognostic-factor model (**SPFA**) and the **relaxed** model with
 slopes by class, both negative binomial; *Overdispersion* below gives the
@@ -385,7 +385,7 @@ fit_spfa <- mlumr(net, model = "spfa", link = "log",
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes, link = "log",
                      prior_beta = prior_normal(0, 1, autoscale = TRUE),
-                     chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+                     chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
 estimates <- function(fit, pattern) {
   x <- fit$summary
   x <- x[grepl(pattern, x$variable), ]
@@ -458,8 +458,10 @@ sapply(arms, function(d) {
 })
 ```
 
-The ratios are far above 1 in every arm. The reported SDs say the same of the
-aggregate trials: in every arm the variance of the increment exceeds its mean.
+The ratios are far above 1 in every arm. An aggregate trial cannot be checked in
+this way, but its reported SD points the same way: in every arm the variance of
+the increment exceeds its mean, and the spread of age and baseline decay, at the
+slopes fitted above, explains a tenth of that excess in the median arm.
 So the **negative binomial** family, `family = "negbinomial"`, is the one to
 report here. mlumr samples $1/\sqrt{\phi}$ (`inv_sqrt_phi`), the standard
 deviation of a gamma multiplier on each child's rate, so the Poisson model is
@@ -471,7 +473,7 @@ comparison:
 net_pois <- integrate_net(count_data("poisson"))
 fit_pois <- mlumr(net_pois, model = "spfa", link = "log",
                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
-                  chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+                  chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
 ```{r count-poisson-effects}
@@ -699,7 +701,7 @@ on `tau` is a half-normal with scale 0.5 on the log rate; see
 fit_hier <- mlumr(net, model = "spfa", link = "log", intercepts = "hierarchical",
                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
                   prior_het = prior_normal(0, 0.5),
-                  chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+                  chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
 estimates(fit_hier, "^(beta\\[|tau|d_trt|inv_sqrt_phi)")
 ```
 
@@ -907,7 +909,7 @@ pair_spfa <- mlumr(pair, model = "spfa", link = "log",
 pair_relaxed <- mlumr(pair, model = "relaxed", link = "log",
                       prior_beta = prior_normal(0, 0.5, autoscale = TRUE),
                       chains = 4, iter = 2000, warmup = 1000,
-                      adapt_delta = 0.95, seed = 2026, refresh = 0)
+                      adapt_delta = 0.99, seed = 2026, refresh = 0)
 ```
 
 ```{r count-pair-forest, fig.height = 3.6}

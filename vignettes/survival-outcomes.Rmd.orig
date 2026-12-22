@@ -730,7 +730,8 @@ The prior is normal(0, 1) on the change of the log shape per IPD SD of the
 covariate (`prior_aux_reg`), and for the flexible baselines a half-normal(0, 1)
 on each covariate's random-walk SD (`prior_aux_reg_smooth`). With a shape that
 varies with the covariates the hazards of two arms are not proportional in any
-population, even with one shared shape, so the marginal hazard ratio has no
+population whose covariates vary, even with one shared shape, so the marginal
+hazard ratio has no
 default time, as between studies of different shapes: `marginal_effects()`
 reads it only at a positive `at_time`, `effect = "chr"` gives the cumulative
 hazard ratio at the RMST horizon, and the RMST estimands stay the recommended

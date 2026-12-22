@@ -407,14 +407,17 @@ distribution is always explored by Markov chain Monte Carlo sampling.
 There are three reasons to choose a setting other than the default:
 
 * to benchmark the optimizations, as in the study below;
-* to repeat the computation of 0.2.1 with `optimization = "reuse"`. With
-  the same Stan version, compiler, and seed, this reproduces a survival fit
-  made with 0.2.1;
+* to repeat the computation of 0.2.1 with `optimization = "reuse"`;
 * to repeat the computation of a release before 0.2.1 with
-  `optimization = "none"`. This reproduces a fit made with such a release in
-  the same way, except for the gamma and generalized gamma distributions and
-  for evaluations where a cumulative hazard overflows; 0.2.1 changed those
-  computations to correct their gradients.
+  `optimization = "none"`, except for the gamma and generalized gamma
+  distributions and for evaluations where a cumulative hazard overflows; 0.2.1
+  changed those computations to correct their gradients.
+
+The setting chooses the computation only. To reproduce a fit of an earlier
+release, also use the same Stan version, compiler, and seed, build the
+integration points as that release did (`construction` and `n_int` in
+`add_integration()`), and give its RMST horizon as `rmst_horizon`: the defaults
+of both have changed since.
 
 Data without tied pseudo-individuals are sent to the sampler unchanged under
 every setting, so for them `"all"` computes exactly as `"reuse"`, and

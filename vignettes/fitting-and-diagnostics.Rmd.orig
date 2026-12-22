@@ -322,9 +322,10 @@ coefficients are informed only through the aggregate likelihood and can
 therefore be prior-sensitive. For a relaxed fit of any family, run
 `check_identification()` on the data first, since a sweep cannot repair a design
 that carries no information about a coefficient, then pass the relaxed fit to
-`prior_sensitivity()` and sweep the comparator prior alongside the index one
-with `prior_beta_comparator_scales`. See
-`vignette("subgroup-identification", "mlumr")`. For survival data each
+`prior_sensitivity()`. With two treatments, sweep the comparator prior alongside
+the index one with `prior_beta_comparator_scales`; a fit of several treatments
+has one prior for the slopes of every group, which `prior_beta_scales` sweeps.
+See `vignette("subgroup-identification", "mlumr")`. For survival data each
 reconstructed comparator curve counts as one arm, whatever its number of
 events: its covariate means locate it, and a slope that the arms' locations do
 not determine is reported as not established rather than as identified, since
@@ -364,8 +365,9 @@ fit_hier
 ```
 
 `plot_study_intercepts()` draws the study intercepts beside their treatment's
-mean and the predictive interval for the intercept of a new study, whose width
-is the between-study SD:
+mean and the predictive interval for the intercept of a new study. The interval
+holds two uncertainties: that of the treatment's mean, and the variation between
+studies, whose SD is `tau`:
 
 ```{r fit-several-intercepts, fig.height = 5}
 plot_study_intercepts(fit_hier)
