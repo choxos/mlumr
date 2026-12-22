@@ -689,3 +689,14 @@ test_that("geom_km() draws one curve per arm whatever the labels hold", {
   km <- geom_km(net)[[1]]$data
   expect_identical(length(unique(paste(km$study, km$treatment))), 2L)
 })
+
+test_that("an interval is read from quantile columns in scientific notation", {
+  # The column of the 1e-7 quantile.
+  d <- data.frame(effect = "LOR", population = "Index", mean = 0,
+                  "q1e-05" = -5, q2.5 = -2, q97.5 = 2, quantity = "rank",
+                  check.names = FALSE)
+  expect_identical(.ci_cols(d), list(lo = "q1e-05", hi = "q97.5"))
+  d$treatment <- "A"
+  b <- ggplot2::ggplot_build(plot.mlumr_ranks(d))
+  expect_equal(b$data[[1]]$xmin, -5)
+})

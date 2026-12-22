@@ -35,14 +35,13 @@ plot.mlumr_ranks <- function(x, quantity = c("rank", "sucra"), ...) {
          "summary = FALSE are not plotted. Plot posterior_ranks() with ",
          "summary = TRUE.", call. = FALSE)
   }
-  qn <- grep("^q[0-9.]+$", names(df), value = TRUE)
-  if (!length(qn)) {
+  q <- .quantile_cols(df)
+  if (!length(q)) {
     stop("The result holds no quantile columns, so there is no interval to ",
          "draw. Call posterior_ranks() with the `probs` to show.",
          call. = FALSE)
   }
-  num <- as.numeric(sub("^q", "", qn))
-  ci <- list(lo = qn[which.min(num)], hi = qn[which.max(num)])
+  ci <- list(lo = names(q)[which.min(q)], hi = names(q)[which.max(q)])
   df <- df[df$quantity == quantity, , drop = FALSE]
   df$.lo <- df[[ci$lo]]
   df$.hi <- df[[ci$hi]]

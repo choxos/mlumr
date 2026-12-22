@@ -9,12 +9,22 @@
 # (`.summarize_draw_matrix()` writes qNN columns, e.g. q2.5 / q97.5).
 #' @noRd
 .ci_cols <- function(df) {
-  qn <- grep("^q[0-9.]+$", names(df), value = TRUE)
-  if (length(qn) < 2) {
+  q <- .quantile_cols(df)
+  if (length(q) < 2) {
     return(NULL)
   }
-  num <- as.numeric(sub("^q", "", qn))
-  list(lo = qn[which.min(num)], hi = qn[which.max(num)])
+  list(lo = names(q)[which.min(q)], hi = names(q)[which.max(q)])
+}
+
+#' The quantile columns of a summary: their percentages, named by column
+#'
+#' A small probability is written in scientific notation (`q1e-05`), so the
+#' text after the `q` is read as a number and not matched to a pattern.
+#' @noRd
+.quantile_cols <- function(df) {
+  qn <- grep("^q[0-9.]", names(df), value = TRUE)
+  num <- suppressWarnings(as.numeric(sub("^q", "", qn)))
+  stats::setNames(num, qn)[!is.na(num)]
 }
 
 # Measures reported as natural ratios (null 1): the two exponentiated
