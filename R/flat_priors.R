@@ -627,18 +627,26 @@
 }
 
 # Whether A w > 0 has a solution, by the Ho-Kashyap iteration, which ends at
-# one or at a proof that there is none; NA when it ends at neither.
-.strictly_solvable <- function(A) {
-  if (!ncol(A)) return(FALSE)
-  A <- unique(A / sqrt(rowSums(A^2)))
+# one or at a proof that there is none; NA when it ends at neither. The proof
+# is a nonnegative combination of rows that is zero: where A w >= 0, those
+# rows (`rows`) are zero.
+.strict_solution <- function(A) {
+  if (!ncol(A)) return(list(exists = FALSE, rows = seq_len(nrow(A))))
+  A <- A / sqrt(rowSums(A^2))
   b <- rep(1, nrow(A))
   for (i in seq_len(1000L)) {
     gap <- -stats::lm.fit(A, b)$residuals
-    if (all(b + gap > 1e-8)) return(TRUE)
-    if (all(gap <= 1e-10)) return(FALSE)
+    if (all(b + gap > 1e-8)) return(list(exists = TRUE))
+    if (all(gap <= 1e-10)) {
+      return(list(exists = FALSE, rows = which(gap < -1e-7)))
+    }
     b <- b + gap + abs(gap)
   }
-  NA
+  list(exists = NA)
+}
+
+.strictly_solvable <- function(A) {
+  .strict_solution(unique(A / sqrt(rowSums(A^2))))$exists
 }
 
 #' Refuse exact survival times that a scale or shape fits without bound
@@ -713,8 +721,9 @@
                 "which alone sets the scale.", call. = FALSE)
       } else if (is.na(found)) {
         warning(warningCondition(paste0(
-          why, ", and whether the censored patients keep the ", what,
-          " bounded is not established, so the posterior may be improper. ",
+          "Whether the locations can fit all ", n, " exact event times that ",
+          "share a ", what, " exactly, beside the censored patients, is not ",
+          "established, so the posterior may be improper. ",
           .exact_times_remedy(scale)
         ), class = "mlumr_posterior_not_established"))
       } else {
@@ -747,12 +756,12 @@
 .survival_design_rows <- function(d) {
   X <- .layout_design(d, d$X_ipd, d$X_int)
   group <- as.vector(d$aux_group_of_mu)
-  part <- function(side, keep, g, design, points, count) {
+  part <- function(side, keep, g, design, points, count, discrete = FALSE) {
     get <- function(field) as.vector(d[[paste0(side, "_", field)]])[keep]
     status <- get("status")
     end <- log(get("time"))
     list(group = g, status = status, count = count, X = design,
-         points = points, time = end,
+         points = points, discrete = discrete, time = end,
          lower = ifelse(status == 2L, -Inf,
                         ifelse(status == 3L, log(get("start_time")), end)),
          upper = ifelse(status == 0L, Inf, end))
@@ -769,7 +778,8 @@
     keep <- arm == k
     # `[` on one row would drop the dimension of the points with it.
     P <- unique(matrix(X$int[k, , ], dim(X$int)[2L]))
-    part("agd", keep, group[as.vector(d$mu_agd)[k]], P, TRUE, count[keep])
+    part("agd", keep, group[as.vector(d$mu_agd)[k]], P, TRUE, count[keep],
+         discrete = nrow(P) < dim(X$int)[2L])
   })
   c(ipd, agd)
 }
@@ -791,14 +801,18 @@
       times <- unique(r$time[event])
       # A location gives each point one value.
       if (length(times) > nrow(P)) return(FALSE)
-      arms <- c(arms, lapply(times, function(t) list(P = P, time = t)))
+      arms <- c(arms, lapply(times, function(t) {
+        list(P = P, time = t, discrete = r$discrete)
+      }))
     } else {
       X <- rbind(X, P[event, , drop = FALSE])
       y <- c(y, r$time[event])
     }
   }
   if (!n) return(FALSE)
-  # The locations that fit the events are `beta + N w`.
+  # The locations that fit the events are `beta + N w`, of which `keep`
+  # dimensions must remain.
+  keep <- ncol(map) - (n - excess)
   beta <- numeric(ncol(map))
   N <- diag(1, ncol(map))
   if (unit_time) {
@@ -813,48 +827,67 @@
       beta[is.na(beta)] <- 0
       N <- .null_space(X)
     }
-    found <- .match_times_to_points(arms, beta, N,
-                                    keep = ncol(map) - (n - excess))
-    if (is.null(found)) return(FALSE)
+    found <- .match_times_to_points(arms, beta, N, keep)
+    if (!is.list(found)) return(found)
     beta <- found$beta
     N <- found$N
   }
   chosen <- any(vapply(arms, function(a) nrow(a$P) > 1L, logical(1)))
 
-  # Locations of the exact fit that no censored patient contradicts: those
-  # are `beta + N w`, N the null space of the events' design, and each patient
-  # whose location is not determined gives a linear inequality in w.
-  A <- matrix(0, 0L, ncol(N))
-  above <- numeric()
-  for (r in rows) {
-    P <- r$X %*% map
-    eta <- as.vector(P %*% beta)
-    slack <- 1e-9 * max(1, abs(eta))
-    free <- sqrt(rowSums((P %*% N)^2)) > 1e-9 * sqrt(rowSums(P^2))
-    for (i in which(r$status != 1L)) {
-      at <- if (r$points) seq_along(eta) else i
-      if (any(!free[at] & eta[at] >= r$lower[i] - slack &
-                eta[at] <= r$upper[i] + slack)) next
-      at <- at[free[at]]
-      if (!length(at)) return(if (chosen) NA else FALSE)
-      # Any free point serves a patient of an arm; those censored on the left
-      # take another than those censored on the right.
-      chosen <- chosen || length(at) > 1L
-      one <- at[if (is.finite(r$lower[i])) 1L else length(at)]
-      if (is.finite(r$lower[i])) {
-        A <- rbind(A, P[one, ] %*% N)
-        above <- c(above, r$lower[i] - eta[one])
-      }
-      if (is.finite(r$upper[i])) {
-        A <- rbind(A, -P[one, ] %*% N)
-        above <- c(above, eta[one] - r$upper[i])
+  # Locations of the exact fit that no censored patient contradicts: each
+  # patient whose location is not determined gives a linear inequality in w.
+  # Where they hold with room, the rank is that of the events. Where some hold
+  # as equalities only, as for a patient censored on the left and one on the
+  # right at one time, those pin the location as an event does.
+  repeat {
+    A <- matrix(0, 0L, ncol(N))
+    above <- numeric()
+    for (r in rows) {
+      P <- r$X %*% map
+      eta <- as.vector(P %*% beta)
+      slack <- 1e-9 * max(1, abs(eta))
+      free <- sqrt(rowSums((P %*% N)^2)) > 1e-9 * sqrt(rowSums(P^2))
+      for (i in which(r$status != 1L)) {
+        at <- if (r$points) seq_along(eta) else i
+        if (any(!free[at] & eta[at] >= r$lower[i] - slack &
+                  eta[at] <= r$upper[i] + slack)) next
+        at <- at[free[at]]
+        if (!length(at)) return(if (chosen) NA else FALSE)
+        # Any free point serves a patient of an arm; those censored on the
+        # left take another than those censored on the right.
+        chosen <- chosen || length(at) > 1L
+        one <- at[if (is.finite(r$lower[i])) 1L else length(at)]
+        if (is.finite(r$lower[i])) {
+          A <- rbind(A, P[one, ] %*% N)
+          above <- c(above, r$lower[i] - eta[one])
+        }
+        if (is.finite(r$upper[i])) {
+          A <- rbind(A, -P[one, ] %*% N)
+          above <- c(above, eta[one] - r$upper[i])
+        }
       }
     }
+    if (!nrow(A)) return(TRUE)
+    # A w > above has a solution exactly when A w - above t > 0, t > 0 has.
+    rows_wt <- unique(cbind(A, -above))
+    allowed <- .strict_solution(rbind(rows_wt, c(0 * N[1L, ], 1)))
+    if (!isFALSE(allowed$exists)) return(allowed$exists)
+    # Without t among the rows of the proof, the others hold as equalities.
+    pinned <- allowed$rows
+    fit <- if (all(pinned <= nrow(rows_wt))) {
+      A <- rows_wt[pinned, seq_len(ncol(N)), drop = FALSE]
+      above <- -rows_wt[pinned, ncol(N) + 1L]
+      stats::lm.fit(A, above)
+    }
+    if (is.null(fit) || ncol(N) - fit$rank < keep ||
+          any(abs(fit$residuals) > 1e-9 * max(1, abs(above)))) {
+      return(if (chosen) NA else FALSE)
+    }
+    w <- fit$coefficients
+    w[is.na(w)] <- 0
+    beta <- beta + as.vector(N %*% w)
+    N <- N %*% .null_space(A)
   }
-  if (!nrow(A)) return(TRUE)
-  # A w > above has a solution exactly when A w - above t > 0, t > 0 has.
-  allowed <- .strictly_solvable(rbind(cbind(A, -above), c(0 * N[1L, ], 1)))
-  if (isFALSE(allowed) && chosen) NA else allowed
 }
 
 # An integration point for every distinct event time of the reconstructed
@@ -863,16 +896,20 @@
 # its own time at no cost; any other fits every time and takes one column of
 # `N`, of which `keep` must remain. More times than the rank can be fitted, as
 # those that are equally spaced on the log scale at equally spaced points, and
-# points on a line fit theirs at a lower rank. The search gives up after
-# `nodes` trials: it is complete for an arm with few distinct points, as with
-# binary covariates, and points of continuous covariates fit more times than
-# the rank only by a coincidence.
-# @return `list(beta, N)`, or `NULL` where none is found.
+# points on a line fit theirs at a lower rank.
+#
+# The search ends after `nodes` trials. It is complete for up to eight points
+# in four dimensions, as with three binary covariates. Without an answer it
+# returns NA if the covariates of an arm are all discrete. With a continuous
+# covariate it returns FALSE: its points then fit more times than the rank
+# only for reported means and SDs in a set of measure zero, and a warning
+# would meet every small trial.
+# @return `list(beta, N)`, FALSE where there is none, or NA.
 .match_times_to_points <- function(arms, beta, N, keep, nodes = 5000L) {
   search <- function(left, beta, N) {
     if (!length(left)) return(list(beta = beta, N = N))
     nodes <<- nodes - 1L
-    if (nodes < 0L) return(NULL)
+    if (nodes < 0L) return(NA)
     P <- left[[1L]]$P
     gap <- left[[1L]]$time - as.vector(P %*% beta)
     V <- P %*% N
@@ -881,14 +918,16 @@
     if (any(!free & abs(gap) <= 1e-9 * max(1, abs(left[[1L]]$time)))) {
       return(search(left[-1L], beta, N))
     }
-    if (ncol(N) - 1 < keep) return(NULL)
+    if (ncol(N) - 1 < keep) return(FALSE)
     for (i in which(free)) {
       v <- V[i, ] / size[[i]]
       found <- search(left[-1L], beta + as.vector(N %*% v) * gap[[i]] / size[[i]],
                       N %*% .null_space(t(v)))
-      if (!is.null(found) || nodes < 0L) return(found)
+      if (!isFALSE(found)) return(found)
     }
-    NULL
+    FALSE
   }
-  search(arms, beta, N)
+  found <- search(arms, beta, N)
+  discrete <- any(vapply(arms, function(a) isTRUE(a$discrete), logical(1)))
+  if (!is.list(found) && is.na(found) && !discrete) FALSE else found
 }

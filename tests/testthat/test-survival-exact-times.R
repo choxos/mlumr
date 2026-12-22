@@ -116,13 +116,11 @@ test_that("an arm whose fit depends on the points chosen is warned about", {
 })
 
 test_that("times that follow an arm's integration points are fitted", {
-  arm <- function(X, time) {
-    list(list(group = 1, status = rep(1, length(time)),
-              count = rep(1, length(time)), X = X, points = TRUE,
-              time = time, lower = time, upper = time))
-  }
-  found <- function(X, time, excess = 1) {
-    mlumr:::.unbounded_exact_times(arm(X, time), diag(ncol(X)), excess)
+  found <- function(X, time, excess = 1, discrete = FALSE) {
+    arm <- list(group = 1, status = rep(1, length(time)),
+                count = rep(1, length(time)), X = X, points = TRUE,
+                discrete = discrete, time = time, lower = time, upper = time)
+    mlumr:::.unbounded_exact_times(list(arm), diag(ncol(X)), excess)
   }
   line <- cbind(1, 0:3)
   # Three distinct times on a line of the points, at rank two; the order of
@@ -140,8 +138,35 @@ test_that("times that follow an arm's integration points are fitted", {
   # Three times at points on a line leave the third dimension open, where
   # independent points would use it.
   expect_true(found(rbind(cbind(line, 0), c(1, 0, 1)), c(0, 1, 2)))
-  # Points of continuous covariates end the search early.
+  # A search that ends early settles nothing for discrete covariates. Points
+  # of continuous ones fit more times than the rank only by a coincidence.
   set.seed(2026)
   expect_false(found(cbind(1, matrix(stats::rnorm(256), 64)),
                      log(stats::rexp(30))))
+  cells <- cbind(1, as.matrix(expand.grid(rep(list(0:1), 4))))
+  expect_identical(found(cells, log(2:9), discrete = TRUE), NA)
+})
+
+test_that("censored patients that meet at one time pin a location", {
+  found <- function(time, status, x = c(0, 0, 0, 1, 1), excess = 1) {
+    time <- log(time)
+    mlumr:::.unbounded_exact_times(list(list(
+      group = 1, status = status, count = rep(1, length(time)),
+      X = cbind(1, x), points = FALSE, time = time,
+      lower = ifelse(status == 2, -Inf, time),
+      upper = ifelse(status == 0, Inf, time)
+    )), diag(2), excess)
+  }
+  # Censored on the right and on the left at one time, two patients leave one
+  # slope: three events at x = 0 are one more than the rank.
+  expect_true(found(rep(1, 5), c(1, 1, 1, 0, 2)))
+  expect_false(found(rep(1, 4), c(1, 1, 0, 2), x = c(0, 0, 1, 1)))
+  # With room between them they cost no rank, and crossed they fit nothing.
+  expect_true(found(c(1, 1, 1, 2), c(1, 1, 0, 2), x = c(0, 0, 1, 1)))
+  expect_false(found(c(1, 1, 1, 2, 1), c(1, 1, 1, 0, 2)))
+  # Two pairs that pin the slope at different values.
+  expect_false(found(c(1, 1, 1, 2, 2, 8, 8), c(1, 1, 1, 0, 2, 0, 2),
+                     x = c(0, 0, 0, 1, 1, 2, 2)))
+  expect_true(found(c(1, 1, 1, 2, 2, 4, 4), c(1, 1, 1, 0, 2, 0, 2),
+                    x = c(0, 0, 0, 1, 1, 2, 2)))
 })
