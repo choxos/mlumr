@@ -412,3 +412,123 @@ test_that("before integration a covariate without an SD column may vary", {
     check_identification(absent, model = "relaxed", intercepts = "treatment")
   )))
 })
+
+# Three treatments with patients of A on `patients`, ordinary rows, and one
+# arm declared by its margins (`subgroup_method = "joint"`) over two binary
+# covariates: the ordinary rows keep the verdicts they have without it.
+.ic_binomial <- function(patients, trt, study) {
+  patients$trt <- trt
+  patients$study <- study
+  set_ipd(patients, "trt", "y", setdiff(names(patients),
+                                        c("trt", "study", "y")),
+          study = "study")
+}
+
+.ic_arm <- function(rows, types, ...) {
+  covs <- names(types)
+  sds <- ifelse(types == "continuous", paste0(covs, "_sd"), NA)
+  set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = paste0(covs, "_mean"), cov_sds = sds,
+          cov_types = unname(types), study = "study", ...)
+}
+
+.ic_joint <- function(trt, study, split, overall, types) {
+  rows <- data.frame(
+    trt = trt, study = study, n = c(200, 100, 100, 100, 100),
+    r = c(60, 20, 40, 25, 35),
+    sub = c(NA, paste(split[[1L]], "==", 0:1), paste(split[[2L]], "==", 0:1))
+  )
+  for (v in names(overall)) rows[[v]] <- c(overall[[v]], rep(NA, 4L))
+  .ic_arm(rows, types, subgroup = "sub", subgroup_method = "joint")
+}
+
+.ic_integrate <- function(ipd, agd, n_int, ...) {
+  dat <- suppressMessages(combine_data(ipd, agd))
+  suppressWarnings(suppressMessages(add_integration(
+    dat, n_int = n_int, verbose = FALSE, cor = diag(length(dat$covariates)),
+    cor_adjust = "none", ...
+  )))
+}
+
+test_that("a joint arm does not certify the slopes of ordinary rows", {
+  types <- c(x = "continuous", z = "binary", u = "binary", v = "binary")
+  patients <- expand.grid(x = -1:2, z = 0:1, u = 0:1, v = 0:1, y = 0:1)
+  # x is -1 or 2 with chances 2/3 and 1/3 in B's second study.
+  two <- function(p, mean, sd) {
+    if (all(sd == 0)) rep_len(mean, length(p)) else ifelse(p < 2 / 3, -1, 2)
+  }
+  b <- .ic_arm(data.frame(trt = "B", study = c("B1", "B2"), n = c(100, 90),
+                          r = c(50, 45), x_mean = 0, x_sd = c(0, sqrt(2)),
+                          z_mean = 0:1, u_mean = 0, v_mean = 0), types)
+  joint <- .ic_joint("C", "S3", c("u", "v"),
+                     list(x_mean = 0, x_sd = 0, z_mean = 0, u_mean = 0.5,
+                          v_mean = 0.5), types)
+  verdict <- function(ipd, agd) {
+    dat <- .ic_integrate(ipd, agd, 6, x = distr(two, mean = x_mean, sd = x_sd),
+                         z = distr(qbern, prob = z_mean),
+                         u = distr(qbern, prob = u_mean),
+                         v = distr(qbern, prob = v_mean))
+    tab <- check_identification(
+      dat, model = "relaxed", relax = c("x", "z"), intercepts = "treatment",
+      slope_class = c(A = "ac", B = "b", C = "ac"), verbose = FALSE
+    )$parameters
+    stats::setNames(tab$identified, paste(tab$label, tab$covariate))
+  }
+  a <- .ic_binomial(patients, "A", "S1")
+  with_joint <- verdict(list(a), list(b, joint))
+  expect_true(is.na(with_joint[["b z"]]))
+  expect_true(with_joint[["ac x"]])
+  expect_identical(
+    with_joint, verdict(list(a, .ic_binomial(patients, "C", "S3")), list(b))
+  )
+  # Both of B's rows are at 1/2 at zero slopes and at this other setting.
+  bx <- log(10) / 3
+  expect_equal(sum(c(2, 1) / 3 * stats::plogis(bx - log(2) + bx * c(-1, 2))),
+               0.5)
+})
+
+test_that("a joint arm does not turn a near alias of the rows into a refusal", {
+  # z differs between C's rows, and x only by 2^-60, which the patients'
+  # scale hides from the rank: an alias of the working precision alone.
+  types <- c(x = "continuous", z = "binary")
+  patients <- expand.grid(x = c(-1, 1), z = 0:1, y = 0:1)
+  margins <- data.frame(
+    trt = "B", study = "S2", n = c(200, 100, 100, 100, 100),
+    r = c(60, 20, 40, 30, 30), x_mean = c(0, rep(NA, 4L)),
+    x_sd = c(1, rep(NA, 4L)), z_mean = c(0.5, rep(NA, 4L)),
+    sub = c(NA, "x < 0", "x >= 0", "z == 0", "z == 1")
+  )
+  joint <- .ic_arm(margins, types, subgroup = "sub",
+                   subgroup_method = "joint")
+  c_rows <- .ic_arm(data.frame(trt = "C", study = "S3", n = 100,
+                               r = c(50, 60, 55), x_mean = c(0, 0, 2^-60),
+                               x_sd = 0, z_mean = c(0, 1, 0)), types)
+  dat <- .ic_integrate(list(.ic_binomial(patients, "A", "S1")),
+                       list(joint, c_rows), 2,
+                       x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+                       z = distr(qbern, prob = z_mean))
+  tab <- check_identification(dat, model = "relaxed",
+                              verbose = FALSE)$parameters
+  expect_true(is.na(tab$identified[tab$label == "C" & tab$covariate == "x"]))
+  expect_true(all(tab$identified[tab$label %in% c("A", "B")]))
+})
+
+test_that("a joint arm and a far aggregate mean do not hide patients' slopes", {
+  types <- c(x = "continuous", z = "continuous", u = "binary", v = "binary")
+  patients <- expand.grid(x = 2:3, z = 2:3, u = 0:1, v = 0:1, y = 0:1)
+  far <- list(x_mean = 2^50, x_sd = 0, z_mean = 2.5, z_sd = 0.2,
+              u_mean = 0.5, v_mean = 0.5)
+  b <- .ic_arm(data.frame(trt = "B", study = "S2", n = 100, r = 40, far),
+               types)
+  dat <- .ic_integrate(
+    list(.ic_binomial(patients, "A", "S1")),
+    list(b, .ic_joint("C", "S3", c("u", "v"), far, types)), 16,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+    z = distr(stats::qnorm, mean = z_mean, sd = z_sd),
+    u = distr(qbern, prob = u_mean), v = distr(qbern, prob = v_mean)
+  )
+  tab <- check_identification(dat, model = "spfa", verbose = FALSE)$parameters
+  # A pair of patients one unit of x apart holds the slope.
+  expect_true(is.na(tab$identified[tab$covariate == "x"]))
+  expect_false(any(tab$identified %in% FALSE))
+})
