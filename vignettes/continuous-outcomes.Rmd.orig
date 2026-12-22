@@ -644,9 +644,9 @@ knitr::kable(hier_columns[order(hier_columns$contrast), ],
 convergence(fit_hier)
 ```
 
-`tau` is about 8 points: two studies of the same treatment, in patients alike in
+`tau` is about 9 points: two studies of the same treatment, in patients alike in
 baseline pain and sex, are expected to differ by about that much and often more.
-The intervals become two to four times as wide, and none of the contrasts with
+The intervals become three to four times as wide, and none of the contrasts with
 exercise excludes zero any longer. The estimates move too, because every study
 now counts almost equally, where the pooled contrasts weigh the arms by their
 patients. The five treatments have two to five studies each, so `tau` also leans on

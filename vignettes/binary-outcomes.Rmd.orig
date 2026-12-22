@@ -586,7 +586,9 @@ external <- data.frame(
 set.seed(2026)
 u <- matrix(rnorm(1000 * length(covs)), ncol = length(covs),
             dimnames = list(NULL, covs))
-u <- pnorm(u %*% chol(cor(ipd[, covs], method = "spearman")))
+# The rank correlations as correlations of the normal scores.
+latent <- 2 * sin(pi / 6 * cor(ipd[, covs], method = "spearman"))
+u <- pnorm(u %*% chol(latent))
 profiles_of <- function(e) {
   data.frame(
     durnpso = qgamma(u[, "durnpso"], mean = e$durnpso_mean, sd = e$durnpso_sd),
