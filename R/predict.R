@@ -973,7 +973,8 @@ predict.mlumr_fit <- function(object,
 #' For accelerated-failure-time fits the scalar is
 #' `exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])`. With one shared shape
 #' and SPFA coefficients it is a population time ratio (`TR`): every
-#' individual's survival time is accelerated by the same factor. With
+#' individual's survival time is accelerated by the same factor, also where
+#' the shared shape depends on covariates (`aux_regression`). With
 #' differing shapes or treatment-specific coefficients no single acceleration
 #' factor exists and it is labeled `EXP_DELTA_ETA`; use RMST effects or
 #' explicitly indexed survival quantiles there. Neither carries an evaluation
@@ -2465,10 +2466,8 @@ marginal_effects <- function(object,
   scalar_effect <- .surv_scalar_effect_name(lab$label)
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
-    stop(.surv_effect_scale_error(effect, lab$label, scalar_effect, stratified,
-                                  valid_effects,
-                                  regressed = !.aux_shapes_differ(object) &&
-                                    .has_aux_regression(object)),
+    stop(.surv_effect_scale_error(effect, lab$label, scalar_effect,
+                                  .aux_shapes_differ(object), valid_effects),
          call. = FALSE)
   }
   if (!is.null(at_time) && !is_ph) {
@@ -2831,10 +2830,8 @@ marginal_effects <- function(object,
   scalar_effect <- .surv_scalar_effect_name(hr_label)
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
-    stop(.surv_effect_scale_error(effect, hr_label, scalar_effect, stratified,
-                                  valid_effects,
-                                  regressed = !.aux_shapes_differ(object) &&
-                                    .has_aux_regression(object)),
+    stop(.surv_effect_scale_error(effect, hr_label, scalar_effect,
+                                  .aux_shapes_differ(object), valid_effects),
          call. = FALSE)
   }
   # All three scalar names reach the same computation branch.

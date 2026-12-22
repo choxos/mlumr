@@ -851,15 +851,18 @@
 #'
 #' As `.surv_scalar_label()`: the marginal hazard ratio under proportional
 #' hazards; a time ratio for an SPFA AFT fit whose intercepts share one
-#' shape; otherwise the exponentiated location contrast.
+#' shape; otherwise the exponentiated location contrast. A shape that depends
+#' on covariates is still one shape: both arms have it at every profile.
+#' @param profile `TRUE` for the contrast at one covariate profile, where the
+#'   slopes of a relaxed fit give one location shift.
 #' @noRd
-.network_surv_label <- function(object) {
+.network_surv_label <- function(object, profile = FALSE) {
   info <- object$surv_info
   if (isTRUE(info$is_ph)) return("HR")
   shapes <- (info$n_aux %||% 0L) > 0L &&
     length(unique(object$stan_data$aux_group_of_mu)) > 1L
-  shapes <- shapes || .has_aux_regression(object)
-  if (shapes || identical(object$model, "relaxed")) "EXP_DELTA_ETA" else "TR"
+  relaxed <- identical(object$model, "relaxed") && !profile
+  if (shapes || relaxed) "EXP_DELTA_ETA" else "TR"
 }
 
 #' marginal_effects() for a survival fit of the second shape
@@ -888,13 +891,17 @@
 #' ratio, so both equal the typical study's; at a fitted time the averaged
 #' hazards are read; the exponentiated location contrast describes no
 #' averaged curves and is refused.
+#' @param chr `FALSE` for conditional effects, where each target is one
+#'   profile: the arms then have the shape of the profile, so a shape
+#'   regression leaves their hazards proportional, and no cumulative hazard
+#'   ratio is given.
 #' @noRd
 .marginal_effects_network_survival <- function(object, population, chosen,
                                                effect, summary, probs,
                                                newdata, pool, weights,
                                                study_effect, at_time,
                                                chr = TRUE) {
-  label <- .network_surv_label(object)
+  label <- .network_surv_label(object, profile = !chr)
   scalar_effect <- .surv_scalar_effect_name(label)
   if (!chr && identical(effect, "chr")) {
     stop("`effect = \"chr\"`, the cumulative hazard ratio at the RMST ",
@@ -904,8 +911,7 @@
   valid <- c("all", scalar_effect, "rmstd", "rmstr", if (chr) "chr")
   if (!effect %in% valid) {
     stop(.surv_effect_scale_error(effect, label, scalar_effect,
-                                  label == "EXP_DELTA_ETA" &&
-                                    !identical(object$model, "relaxed"),
+                                  .aux_shapes_differ(object),
                                   valid), call. = FALSE)
   }
   ph <- label == "HR"
@@ -938,10 +944,10 @@
     .surv_unit_group(object, units[j, ])
   }, integer(1))
   # Whether some pair compared has arms of different shape groups, or any
-  # pair under a shape regression (the shape varies with the covariates, so
-  # the hazards of two arms are not proportional in any population), so that
-  # the start of follow-up has no closed form for it.
-  regressed <- .has_aux_regression(object)
+  # pair in a population under a shape regression (the shape varies with the
+  # covariates, so the hazards of two arms are not proportional there), so
+  # that the start of follow-up has no closed form for it.
+  regressed <- chr && .has_aux_regression(object)
   w_all <- set$w %||% rep(1, nrow(units))
   live <- w_all > 0
   across <- ph && any(outer(units$trt, units$trt, "!=") &

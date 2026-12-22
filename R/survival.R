@@ -700,7 +700,8 @@ print.mlumr_agd_surv <- function(x, ...) {
 #' or under shape regression (`aux_regression`), where the shape varies with
 #' the covariates and the marginal hazard ratio at `t -> 0` is no longer
 #' `log E[exp(eta_a)] - log E[exp(eta_r)]` (the points with the smallest
-#' shape dominate it), and an AFT fit has no constant acceleration factor.
+#' shape dominate it). The time ratio of an AFT fit is another question
+#' ([.surv_scalar_label()]).
 #' The conditional contrast at one profile is unaffected: both treatments
 #' there have the profile's shape. This mirrors the Stan gate
 #' `aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0`.
@@ -716,7 +717,11 @@ print.mlumr_agd_surv <- function(x, ...) {
 #' log time ratio for a shared-shape SPFA AFT fit, and otherwise a
 #' location contrast that is not a time ratio: with different shapes there is no
 #' constant acceleration factor, and in a relaxed fit the covariate term does
-#' not cancel. [marginal_effects()] and [prior_sensitivity()] both read this.
+#' not cancel. A shape that depends on covariates but not on the treatment
+#' keeps the time ratio: at every profile `x`,
+#' `S_A(t | x) = S_B(t exp(-(mu_A - mu_B)) | x)`, since both treatments have
+#' the shape of `x`, and so in the average over any population.
+#' [marginal_effects()] and [prior_sensitivity()] both read this.
 #'
 #' @param object An `mlumr_fit` (survival family).
 #' @param log_scale `TRUE` for the log-scale name (as stored in `delta_*`),
@@ -726,11 +731,10 @@ print.mlumr_agd_surv <- function(x, ...) {
 #' @noRd
 .surv_scalar_label <- function(object, log_scale = FALSE) {
   is_ph <- isTRUE(object$surv_info$is_ph)
-  differs <- .marginal_shapes_differ(object)
   relaxed <- identical(object$model %||% "spfa", "relaxed")
   if (is_ph) {
     list(label = if (log_scale) "LOG_HR" else "HR")
-  } else if (differs || relaxed) {
+  } else if (.aux_shapes_differ(object) || relaxed) {
     list(label = if (log_scale) "DELTA_ETA" else "EXP_DELTA_ETA")
   } else {
     list(label = if (log_scale) "LOG_TR" else "TR")
@@ -755,11 +759,9 @@ print.mlumr_agd_surv <- function(x, ...) {
 #' @param label,scalar_effect The fit's natural-scale label and its selector.
 #' @param stratified `TRUE` when the baseline shapes differ by study.
 #' @param valid_effects The accepted selectors for this fit.
-#' @param regressed `TRUE` when the shape depends on covariates
-#'   (`aux_regression`) and does not differ by study.
 #' @noRd
 .surv_effect_scale_error <- function(effect, label, scalar_effect, stratified,
-                                     valid_effects, regressed = FALSE) {
+                                     valid_effects) {
   wrong_scalar <- effect %in% c("hr", "tr", "exp_delta_eta")
   if (!wrong_scalar) {
     return(sprintf("For survival family, `effect` must be one of: %s",
@@ -776,10 +778,7 @@ print.mlumr_agd_surv <- function(x, ...) {
     HR = "a proportional-hazards fit has a marginal hazard ratio, not a time ratio",
     TR = paste0("a shared-shape SPFA AFT fit has a time ratio, and its hazard ",
                 "ratio is not constant in time"),
-    EXP_DELTA_ETA = if (regressed) {
-      paste0("the shape depends on covariates (`aux_regression`), so there is ",
-             "no constant acceleration factor")
-    } else if (stratified) {
+    EXP_DELTA_ETA = if (stratified) {
       "each study has its own AFT shape, so there is no constant acceleration factor"
     } else {
       paste0("this is a relaxed fit, so the covariate term does not cancel and ",
