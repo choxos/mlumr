@@ -878,9 +878,8 @@ zero_coefficient <- function(case, fit) {
 # block comes before the generated quantities). A layout program
 # (`layout_programs`) is copied from inst/stan with its includes instead.
 mutant <- function(stem, name, pattern, replacement, occurrence = NULL,
-                   file = NULL) {
+                   file = NULL, compile = TRUE) {
   dir <- file.path(exe_dir, "mutants", stem, name)
-  dir.create(file.path(dir, "include"), recursive = TRUE, showWarnings = FALSE)
   program <- file.path(dir, paste0(stem, ".stan"))
   from <- if (stem %in% layout_programs) stan_dir else frozen_dir
   texts <- list()
@@ -896,6 +895,8 @@ mutant <- function(stem, name, pattern, replacement, occurrence = NULL,
   }
   hit <- hit[occurrence %||% 1L]
   if (is.na(hit)) stop("Mutation ", name, " of ", edited, " matched nothing.")
+  if (!compile) return(invisible())
+  dir.create(file.path(dir, "include"), recursive = TRUE, showWarnings = FALSE)
   source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
   texts[[edited]] <- source_text
   # Rewritten only when they change, so that a compiled mutant is reused.
@@ -961,6 +962,9 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
   if (isTRUE(state$planning)) {
+    # A pattern that no longer fits its program stops here, before any
+    # compiling.
+    mutant(stem, name, pattern, replacement, occurrence, file, compile = FALSE)
     state$plan[[length(state$plan) + 1L]] <- data.frame(
       program = stem, mutation = name, case = names(reject),
       must_fail = unname(reject), covers = paste(covers, collapse = "; "),
@@ -1689,7 +1693,7 @@ define_mutations <- function() {
                     "shape regression (spline): estimands"))
   mutate(flex, "smoothing_prior_scale_shifted",
          "prior_sigma_smooth_scale,",
-         "prior_sigma_smooth_scale + 0.5,",
+         "prior_sigma_smooth_scale + 0.5,", occurrence = 1L,
          reject = c(pexp_relaxed_study = "log_prob",
                     net_mspline_hierarchical = "log_prob"),
          covers = "layout (spline): smoothing prior")
