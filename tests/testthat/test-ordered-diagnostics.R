@@ -131,6 +131,8 @@ test_that("functions without an ordered meaning refuse with the reason", {
   fit <- .om_fit(.om_data(), model = "spfa")$fit
   expect_error(bayes_R2(fit), "^bayes_R2\\(\\) is not defined for fits of ordered.*no numeric values")
   expect_error(loo_R2(fit), "^loo_R2\\(\\) is not defined for fits of ordered.*no numeric values")
+  expect_error(loo::loo_predictive_metric(fit),
+               "^loo_predictive_metric\\(\\) is not defined for fits of ordered")
   expect_error(fitted_rate(fit), "ordered categories have probabilities")
   expect_identical(check_binomial2(fit)$status, "not applicable")
   expect_error(check_integration(fit$data), "check_integration")
