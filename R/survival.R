@@ -13,6 +13,60 @@
 }
 
 
+#' The unit of a time column, `NULL` for plain numbers
+#' @noRd
+.time_unit <- function(x) if (inherits(x, "difftime")) attr(x, "units")
+
+
+#' Entry times in the unit of the event times
+#'
+#' Two columns of class `difftime` can be in different units, so the numbers
+#' they hold cannot be compared as they are.
+#' @param x The entry times.
+#' @param nm Name of their column.
+#' @param unit Unit of the event times, or `NULL`.
+#' @noRd
+.entry_in_unit <- function(x, nm, unit) {
+  own <- .time_unit(x)
+  if (!is.null(own) && !is.null(unit)) return(as.numeric(x, units = unit))
+  out <- .reject_factor_time(x, nm)
+  # Zero is zero in every unit.
+  if (!identical(own, unit) && any(out != 0, na.rm = TRUE)) {
+    says <- function(u) if (is.null(u)) "have no unit" else paste("are in", u)
+    stop(sprintf(paste0("The event times %s and the times in `%s` %s. Give ",
+                        "both as difftime or both as numbers in one unit."),
+                 says(unit), nm, says(own)), call. = FALSE)
+  }
+  out
+}
+
+
+#' Refuse sources whose survival times are in different units
+#'
+#' Times given as `difftime` have a unit and are read in it, so two sources
+#' can hold the same durations as different numbers.
+#' @param sources A list of sources.
+#' @noRd
+.check_time_units <- function(sources) {
+  sources <- Filter(function(s) identical(s$family, "survival"), sources)
+  unit <- vapply(sources, function(s) s[["time_unit"]] %||% NA_character_,
+                 character(1))
+  if (length(unique(unit)) > 1L) {
+    trt <- vapply(sources, function(s) {
+      paste(unique(s$treatment), collapse = ", ")
+    }, character(1))
+    has <- ifelse(is.na(unit), "have no unit", paste("are in", unit))
+    stop(sprintf(paste0("The survival times of the sources are in different ",
+                        "units: those of %s. Give every source its times in ",
+                        "one unit, as difftime (`units(x) <- \"days\"`) or ",
+                        "as numbers (`as.numeric(x, units = \"days\")`)."),
+                 paste(sprintf("'%s' %s", trt, has), collapse = ", those of ")),
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+
 #' Parse survival outcome columns into mlumr's internal contract
 #'
 #' Maps either a [survival::Surv()] object or character column names to the
@@ -25,7 +79,10 @@
 #' @param time,status,entry_time Character column names (character route). Only
 #'   right-censoring (status `0`/`1`) and optional delayed entry are supported
 #'   via this route; use a `Surv` object for left/interval censoring.
-#' @return A data frame with `.time`, `.start_time`, `.delay_time`, `.status`.
+#' @return A data frame with `.time`, `.start_time`, `.delay_time`, `.status`,
+#'   and the attribute `time_unit` where the times have a unit. A `Surv` object
+#'   of two times (interval, or start and stop) keeps the unit of its first
+#'   time at most.
 #' @noRd
 .get_surv_data <- function(data, Surv = NULL, time = NULL, status = NULL,
                            entry_time = NULL) {
@@ -35,6 +92,9 @@
       stop("`Surv` must be a survival::Surv() object", call. = FALSE)
     }
     sm <- unclass(Surv)
+    # Surv() drops the class of a difftime and records its unit here.
+    unit <- attr(Surv, "inputAttributes")[["time"]][["units"]]
+    if (!is.character(unit)) unit <- NULL
     type <- attr(Surv, "type")
     n <- nrow(sm)
     # A shorter Surv would be recycled across the data rows downstream.
@@ -78,9 +138,10 @@
         stop(sprintf("`entry_time` column '%s' not found in `data`", entry_time),
              call. = FALSE)
       }
-      out[[".delay_time"]] <- .reject_factor_time(data[[entry_time]],
-                                                  entry_time)
+      out[[".delay_time"]] <- .entry_in_unit(data[[entry_time]], entry_time,
+                                             unit)
     }
+    attr(out, "time_unit") <- unit
     return(out)
   }
 
@@ -111,17 +172,19 @@
          call. = FALSE)
   }
   delay <- if (!is.null(entry_time)) {
-    .reject_factor_time(data[[entry_time]], entry_time)
+    .entry_in_unit(data[[entry_time]], entry_time, .time_unit(data[[time]]))
   } else {
     rep(0, length(time_vals))
   }
-  data.frame(
+  out <- data.frame(
     .time = time_vals,
     .start_time = rep(0, length(time_vals)),
     .delay_time = delay,
     .status = ifelse(status_num == 1, 1L, 0L),
     stringsAsFactors = FALSE
   )
+  attr(out, "time_unit") <- .time_unit(data[[time]])
+  out
 }
 
 
@@ -229,6 +292,7 @@
     # reported n_events = 0 for a fully interval-censored arm.
     n_events = sum(ipd_data[[".status"]] != 0L)
   )
+  out$time_unit <- attr(surv_df, "time_unit")
   class(out) <- c("mlumr_ipd", "list")
   out
 }
@@ -260,6 +324,7 @@
 #'   this for left/interval censoring or delayed entry.
 #' @param time,status,entry_time Character column names as an alternative to
 #'   `Surv` (right-censoring with status `0`/`1`, plus optional delayed entry).
+#'   Times of class `difftime` are read as in [set_ipd()].
 #' @param cov_means Character vector of covariate mean/proportion column names
 #'   (constant within each arm). Suffixes `_mean`/`_prop` are stripped to match
 #'   the IPD covariate names. `NULL`, the default, or `character(0)` declares
@@ -404,6 +469,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
     n_pseudo = nrow(pseudo_ipd),
     n_events = sum(pseudo_ipd[[".status"]] != 0L)
   )
+  out$time_unit <- attr(surv_df, "time_unit")
   class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
   out
 }

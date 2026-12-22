@@ -34,7 +34,9 @@
 #'   describing the outcome (use for left/interval censoring or delayed entry).
 #' @param time,status,entry_time For `family = "survival"`, character column
 #'   names as an alternative to `Surv` (right-censoring with status `0`/`1`,
-#'   plus optional delayed entry).
+#'   plus optional delayed entry). Times of class `difftime` are read in the
+#'   unit of `time`, and [combine_data()] refuses sources whose times are in
+#'   different units, or in a unit in one source and plain numbers in another.
 #' @param follow_up For `family = "binomial"` only: column name of each
 #'   patient's follow-up time, the time by which the outcome records whether
 #'   the event happened. Required when the aggregate data are counts over
@@ -1853,6 +1855,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   ipd_list <- .as_source_list(ipd, "mlumr_ipd", "`ipd` must be created with set_ipd()")
   agd_list <- .as_source_list(agd, "mlumr_agd", "`agd` must be created with set_agd() or set_agd_surv()")
   .check_source_labels(c(ipd_list, agd_list))
+  .check_time_units(c(ipd_list, agd_list))
   if (!.is_two_treatment_input(ipd_list, agd_list)) {
     return(.combine_network(ipd_list, agd_list))
   }

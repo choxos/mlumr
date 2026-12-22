@@ -59,7 +59,9 @@ describing the outcome (use for left/interval censoring or delayed entry).}
 
 \item{time, status, entry_time}{For \code{family = "survival"}, character column
 names as an alternative to \code{Surv} (right-censoring with status \code{0}/\code{1},
-plus optional delayed entry).}
+plus optional delayed entry). Times of class \code{difftime} are read in the
+unit of \code{time}, and \code{\link[=combine_data]{combine_data()}} refuses sources whose times are in
+different units, or in a unit in one source and plain numbers in another.}
 
 \item{follow_up}{For \code{family = "binomial"} only: column name of each
 patient's follow-up time, the time by which the outcome records whether

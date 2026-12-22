@@ -519,9 +519,10 @@
     family = first$family,
     type = "ipd"
   )
-  # The follow-up flag of set_ipd(), so that the stacked source can be
-  # combined again (`.check_source_families()`).
+  # The follow-up flag and the unit of the times, so that the stacked source
+  # can be combined again (`.check_source_families()`, `.check_time_units()`).
   out$follow_up <- first[["follow_up"]]
+  out$time_unit <- first[["time_unit"]]
   out$categories <- first[["categories"]]
   out <- c(out, if (first$family == "survival") {
     list(n_events = sum(data[[".status"]] != 0L))
@@ -545,6 +546,7 @@
     type = "agd"
   )
   out$follow_up <- first[["follow_up"]]
+  out$time_unit <- first[["time_unit"]]
   out$categories <- first[["categories"]]
   if (!inherits(first, "mlumr_agd_surv")) {
     class(out) <- c("mlumr_agd", "list")

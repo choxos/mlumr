@@ -436,3 +436,53 @@ test_that(".validate_survival_prediction_times rejects non-finite/non-positive",
   expect_error(vt("a"), "finite|positive")
   expect_error(vt(numeric(0)), "finite|positive")
 })
+
+test_that("the times of one source are read in one unit", {
+  d <- data.frame(trt = "A", st = c(1, 0, 1))
+  d$t <- as.difftime(1:3, units = "days")
+  d$entry <- as.difftime(c(12, 1, 0), units = "hours")
+  read <- function(...) {
+    set_ipd(d, "trt", family = "survival", ...)$data
+  }
+  ipd <- read(time = "t", status = "st", entry_time = "entry")
+  expect_identical(ipd$.time, c(1, 2, 3))
+  expect_equal(ipd$.delay_time, c(12, 1, 0) / 24, tolerance = 1e-14)
+  s <- survival::Surv(d$t, d$st)
+  expect_equal(read(Surv = s, entry_time = "entry")$.delay_time,
+               c(12, 1, 0) / 24, tolerance = 1e-14)
+  # A number beside a time with a unit has none, unless it is zero.
+  d$entry <- c(0.5, 0, 0)
+  expect_error(read(time = "t", status = "st", entry_time = "entry"),
+               "are in days and the times in `entry` have no unit")
+  d$entry <- 0
+  expect_identical(read(time = "t", status = "st",
+                        entry_time = "entry")$.delay_time, c(0, 0, 0))
+})
+
+test_that("sources whose times have different units are refused", {
+  d <- data.frame(trt = "A", st = c(1, 0, 1), days = 1:3)
+  d$t <- as.difftime(1:3, units = "days")
+  k <- data.frame(trt = "B", st = c(1, 0, 1), days = 1:3)
+  k$t <- as.difftime(24 * (1:3), units = "hours")
+  ipd <- function(time) {
+    set_ipd(d, "trt", family = "survival", time = time, status = "st")
+  }
+  agd <- function(time) set_agd_surv(k, "trt", time = time, status = "st")
+  expect_error(combine_data(ipd("t"), agd("t")),
+               "The survival times of the sources are in different units")
+  expect_error(combine_data(ipd("t"), agd("days")), "have no unit")
+  units(k$t) <- "days"
+  dat <- combine_data(ipd("t"), agd("t"))
+  expect_identical(dat$agd$pseudo_ipd$.time, dat$ipd$data$.time)
+  # Plain numbers are combined as they are.
+  expect_no_error(combine_data(ipd("days"), agd("days")))
+  # Stacked sources keep the unit.
+  d$study <- "S1"
+  d2 <- transform(d, trt = "C", study = "S2")
+  one <- function(x) {
+    set_ipd(x, "trt", family = "survival", time = "t", status = "st",
+            study = "study")
+  }
+  net <- combine_data(list(one(d), one(d2)), agd("t"))
+  expect_error(combine_data(net$ipd, agd("days")), "have no unit")
+})

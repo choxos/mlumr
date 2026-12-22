@@ -31,7 +31,8 @@ given). Missing or empty labels are refused.}
 this for left/interval censoring or delayed entry.}
 
 \item{time, status, entry_time}{Character column names as an alternative to
-\code{Surv} (right-censoring with status \code{0}/\code{1}, plus optional delayed entry).}
+\code{Surv} (right-censoring with status \code{0}/\code{1}, plus optional delayed entry).
+Times of class \code{difftime} are read as in \code{\link[=set_ipd]{set_ipd()}}.}
 
 \item{cov_means}{Character vector of covariate mean/proportion column names
 (constant within each arm). Suffixes \verb{_mean}/\verb{_prop} are stripped to match
