@@ -638,9 +638,12 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 #' @export
 #' @examples
 #' \dontrun{
+#' # A fit of two-treatment survival data `dat`
 #' plot(predict(fit, type = "survival")) + geom_km(dat)
-#' plot(predict(fit, type = "response"), ref_line = c(0, 1))
 #' plot(predict(fit, type = "loghr"))
+#'
+#' # A fit of binary data
+#' plot(predict(fit_binary, type = "response"), ref_line = c(0, 1))
 #' }
 plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   .reject_ambiguous_series(x)

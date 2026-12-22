@@ -34,9 +34,12 @@ study), its arms are drawn as separate curves with a line type per study.
 }
 \examples{
 \dontrun{
+# A fit of two-treatment survival data `dat`
 plot(predict(fit, type = "survival")) + geom_km(dat)
-plot(predict(fit, type = "response"), ref_line = c(0, 1))
 plot(predict(fit, type = "loghr"))
+
+# A fit of binary data
+plot(predict(fit_binary, type = "response"), ref_line = c(0, 1))
 }
 }
 \seealso{
