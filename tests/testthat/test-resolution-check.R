@@ -254,6 +254,23 @@ test_that("the finer data are the fit's design at more points", {
   }
 })
 
+test_that("the Stan data of a fit with a shape regression are rebuilt", {
+  d <- .sim_survival_several("two")
+  for (args in list(
+    list(distribution = "weibull", prior_aux_reg = prior_normal(0, 0.5)),
+    list(distribution = "gengamma", center = c(1, 0.2)),
+    list(distribution = "mspline", n_knots = 3,
+         prior_aux_reg_smooth = prior_exponential(2))
+  )) {
+    fit <- do.call(.surv_several_fit, c(list(d, aux_regression = ~ x1), args))
+    expect_identical(
+      .resolution_fields_differ(.resolution_stan_data(fit, fit$data),
+                                fit$stan_data),
+      character(0), label = args$distribution
+    )
+  }
+})
+
 test_that("a fit whose data or Stan data cannot be rebuilt is refused", {
   skip_if_not_installed("loo")
   fit <- .rc_mock_fit(.rc_binary(16L))

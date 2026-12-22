@@ -48,10 +48,17 @@
     prior_trt <- .validate_hierarchical_priors(args$prior_trt, prior_het)
   }
   prior_aux <- prior_aux2 <- prior_smooth <- NULL
+  aux_reg <- aux_reg_priors <- NULL
   if (identical(family, "survival")) {
     prior_aux <- args$prior_aux %||% default_prior_aux()
     prior_aux2 <- args$prior_aux2 %||% prior_aux
     prior_smooth <- args$prior_smooth %||% default_prior_smooth()
+    aux_reg <- .resolve_aux_regression(args$aux_regression, data,
+                                       fit$surv_info, args$knots,
+                                       check_ipd = FALSE)
+    aux_reg_priors <- .resolve_aux_reg_priors(aux_reg, fit$surv_info,
+                                              args$prior_aux_reg,
+                                              args$prior_aux_reg_smooth)
   } else if (identical(family, "negbinomial")) {
     prior_aux <- args$prior_aux %||% default_prior_dispersion()
   } else if (identical(family, "ordered")) {
@@ -71,7 +78,8 @@
     aux_by = args$aux_by, model = layout$model, center = center_used,
     qr = FALSE, optimization = optimization %in% c("all", "reuse"),
     layout = layout, prior_trt = prior_trt, prior_het = prior_het,
-    likelihoods = likelihoods, cutpoints = args$cutpoints %||% "shared"
+    likelihoods = likelihoods, cutpoints = args$cutpoints %||% "shared",
+    aux_reg = aux_reg, aux_reg_priors = aux_reg_priors
   )
   stan_data <- prepared$stan_data
   if (identical(family, "survival")) {
