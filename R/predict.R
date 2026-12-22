@@ -1749,8 +1749,14 @@ marginal_effects <- function(object,
       pw <- .fit_point_weights(sd)
       if (!is.null(pw)) w <- w * as.vector(pw) * n_int
     }
+    # Under the log link the log marginal means the program reports, so an
+    # SMD stays finite where the mean difference overflows.
+    logs <- if (identical(object$link, "log")) {
+      cols <- paste0("link_y_", c("index", "comparator"), "_", p)
+      if (all(cols %in% names(object$draws))) unname(as.list(object$draws[cols]))
+    }
     effect_draws[[paste0("smd_", p)]] <- .smd_from_md(
-      object, object$draws[[paste0("delta_", p)]], x, w, standardize_by
+      object, object$draws[[paste0("delta_", p)]], x, w, standardize_by, logs
     )
   }
   effect_draws <- as.data.frame(effect_draws)
