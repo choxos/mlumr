@@ -189,7 +189,7 @@ test_that("a caller's sampler overrides refine the recorded control", {
   # absent one through `get_engine()`: on a machine configured for cmdstanr
   # the control would be dropped and every assertion below would read NULL.
   refine <- function(dots) {
-    mlumr:::.prior_sensitivity_merge_dots(
+    mlumr:::.refit_merge_dots(
       list(adapt_delta = 0.99, max_treedepth = 10, engine = "rstan",
            control = recorded),
       dots
@@ -221,7 +221,7 @@ test_that("a recorded rstan control is not carried onto another engine", {
   # argument, so every refit would have failed before sampling.
   recorded <- list(adapt_delta = 0.99, max_treedepth = 10, stepsize = 0.05)
   resolve <- function(dots, fit_engine) {
-    mlumr:::.prior_sensitivity_merge_dots(
+    mlumr:::.refit_merge_dots(
       list(engine = fit_engine, control = recorded), dots
     )
   }
@@ -298,7 +298,7 @@ test_that("an explicit NULL engine resolves before the control is judged", {
   # configuration: the failure is silent rather than an error.
   recorded <- list(adapt_delta = 0.99, max_treedepth = 10, stepsize = 0.05)
   kept <- function(dots, fit_engine) {
-    mlumr:::.prior_sensitivity_merge_dots(
+    mlumr:::.refit_merge_dots(
       list(engine = fit_engine, control = recorded), dots
     )$control
   }

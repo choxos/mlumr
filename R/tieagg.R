@@ -318,49 +318,6 @@
        original_arm = as.integer(original_arm))
 }
 
-#' Expand a unique-row AgD log-likelihood matrix back to the original rows
-#'
-#' Positional expansion: column `k` of the compact matrix is repeated wherever
-#' `tieagg_map` equals `k`. This is the arithmetic core; it validates the map
-#' against the column count and nothing else. Diagnostics must go through
-#' [.tieagg_restore_pointwise()], which checks the metadata against the fitted
-#' multiplicities and names the result.
-#'
-#' @param log_lik_unique A `draws x n_unique` numeric matrix (one column per
-#'   retained row), or a numeric vector for a single draw.
-#' @param tieagg_map Integer vector mapping each original observation to its
-#'   retained row.
-#' @noRd
-.expand_tieagg_loglik <- function(log_lik_unique, tieagg_map) {
-  map <- tieagg_map
-  if (!is.numeric(log_lik_unique)) {
-    stop("`log_lik_unique` must be a numeric vector or matrix.", call. = FALSE)
-  }
-  if (is.null(dim(log_lik_unique))) {
-    .check_tieagg_map(map, length(log_lik_unique))
-    return(log_lik_unique[as.integer(map)])
-  }
-  if (!is.matrix(log_lik_unique)) {
-    stop("`log_lik_unique` must be a numeric vector or matrix.", call. = FALSE)
-  }
-  .check_tieagg_map(map, ncol(log_lik_unique))
-  log_lik_unique[, as.integer(map), drop = FALSE]
-}
-
-#' Validate a tie-aggregation column map against a unique-row count
-#' @noRd
-.check_tieagg_map <- function(map, n_unique) {
-  if (!is.numeric(map) || !length(map) || anyNA(map) || any(!is.finite(map)) ||
-        any(map != floor(map)) || any(map < 1L) || any(map > n_unique)) {
-    stop(
-      sprintf("`tieagg_map` must index the unique rows (1..%d); got values outside that range.",
-              n_unique),
-      call. = FALSE
-    )
-  }
-  invisible(TRUE)
-}
-
 #' Restore the original-observation likelihood columns and arm sequence
 #'
 #' The one route from the compact representation to the expanded one. It

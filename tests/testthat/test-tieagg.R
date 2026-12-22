@@ -371,18 +371,6 @@ test_that("a same-histogram permutation within one arm is invisible to the metad
   expect_equal(rowSums(r$log_lik_agd), rowSums(good$log_lik_agd))
 })
 
-test_that("the positional expander validates the map against the column count", {
-  m <- matrix(1:6, 2, 3)
-  expect_identical(.expand_tieagg_loglik(m, c(1L, 1L, 3L, 2L)), m[, c(1, 1, 3, 2)])
-  expect_identical(.expand_tieagg_loglik(c(a = 1, b = 2, c = 3), c(3L, 3L, 1L)),
-                   c(c = 3, c = 3, a = 1))
-  expect_error(.expand_tieagg_loglik(m, c(1L, 4L)), "1..3")
-  expect_error(.expand_tieagg_loglik(m, c(1L, 0L)), "1..3")
-  expect_error(.expand_tieagg_loglik(m, c(1.5, 2)), "1..3")
-  expect_error(.expand_tieagg_loglik(m, integer()), "1..3")
-  expect_error(.expand_tieagg_loglik("x", 1L), "numeric")
-})
-
 # ---- the diagnostics view ----------------------------------------------------
 
 fake_fit <- function() {
