@@ -93,7 +93,7 @@ test_that("a nonzero mean under autoscale = \"scale\" is used per original covar
   expect_equal(out$beta_resolved$sd, d$sd_y / d$sd_x)
   row <- grep("^\\s+age\\s", printed, value = TRUE)
   expect_match(row, "\\b0\\.5\\b")
-  expect_match(row, format(round(d$sd_y / d$sd_x, 3)), fixed = TRUE)
+  expect_match(row, format(signif(d$sd_y / d$sd_x, 3)), fixed = TRUE)
   expect_true(any(grepl("(scale rows: scale = user_scale * sd_y / sd_x; the mean is as given,",
                         printed, fixed = TRUE)))
   expect_true(any(grepl("per original covariate unit)", printed,

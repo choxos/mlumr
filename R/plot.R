@@ -967,7 +967,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
     return(list(prior = priors$sigma_resolved %||% priors$sigma, lower = 0))
   }
   if (base %in% c("aux_val", "aux_val_cmp", "inv_sqrt_phi")) {
-    return(list(prior = priors$aux, lower = 0))
+    return(list(prior = priors[["aux"]], lower = 0))
   }
   # The gaps between the cut points of an ordered fit, when independent; the
   # anchored conditional Dirichlet is a joint prior of a set's gaps.
@@ -976,7 +976,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   # The second generalized-gamma shape has its own prior.
   if (base %in% c("aux2_val", "aux2_val_cmp")) {
-    return(list(prior = priors$aux2, lower = 0))
+    return(list(prior = priors[["aux2"]], lower = 0))
   }
   if (base == "sigma_smooth") return(list(prior = priors$smooth, lower = 0))
   res <- if (base %in% c("beta", "beta_index")) {

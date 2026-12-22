@@ -197,7 +197,7 @@
     out$prior_aux_reg_smooth_dist <- f$dist
     out$prior_aux_reg_smooth_df <- f$df
   } else {
-    f <- stan_prior_fields(priors$aux_reg %||% default_prior_aux_reg())
+    f <- stan_prior_fields(priors[["aux_reg"]] %||% default_prior_aux_reg())
     out$prior_aux_reg_location <- f$mean
     out$prior_aux_reg_scale <- f$sd
     out$prior_aux_reg_dist <- f$dist
