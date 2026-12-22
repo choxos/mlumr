@@ -613,18 +613,12 @@
   shapes <- .surv_row_shapes(object, g, rows$x)
   flexible <- identical(object$surv_info$kind, "flexible")
   ph <- flexible || isTRUE(object$surv_info$is_ph)
-  basis_at <- function(m, i) {
-    if (!flexible) return(NULL)
-    list(m = if (!is.null(m)) matrix(m[g, , ], ncol = sd$n_scoef),
-         i = matrix(i[g, , ], ncol = sd$n_scoef))
-  }
-  pred <- .surv_conditional_logs(object, eta, shapes, sd$pred_times,
-                                 basis_at(sd$pred_basis_group,
-                                          sd$pred_ibasis_group), tau = tau)
-  std <- .surv_standardize_logs(pred, eta, rows$w, ph)
+  std <- .surv_rows_at_pred(object, eta, shapes, g, rows$w, tau = tau)
   grid <- sd$rmst_grid_times
-  on_grid <- .surv_conditional_logs(object, eta, shapes, grid,
-                                    basis_at(NULL, sd$rmst_ibasis_group),
+  basis <- if (flexible) {
+    list(m = NULL, i = matrix(sd$rmst_ibasis_group[g, , ], ncol = sd$n_scoef))
+  }
+  on_grid <- .surv_conditional_logs(object, eta, shapes, grid, basis,
                                     hazard = FALSE, tau = tau)
   s_grid <- exp(.surv_standardize_logs(on_grid, eta, rows$w, ph)$log_s)
   dt <- diff(grid)
@@ -632,6 +626,49 @@
                         s_grid[, -1L, drop = FALSE]) / 2) %*% dt)
   list(log_s = std$log_s, log_h = std$log_h, rmst = rmst, eta = eta,
        w = rows$w, share = .surv_grid_share(on_grid$log_s, rows$w))
+}
+
+#' Log standardized survival and hazard of a unit at prediction times
+#'
+#' @param eta,shapes Linear predictors of the rows and their shapes, for the
+#'   same draws.
+#' @param r The prediction times wanted, as indices.
+#' @return `.surv_standardize_logs()` output.
+#' @noRd
+.surv_rows_at_pred <- function(object, eta, shapes, g, w,
+                               r = seq_along(object$stan_data$pred_times),
+                               tau = NULL) {
+  sd <- object$stan_data
+  flexible <- identical(object$surv_info$kind, "flexible")
+  basis <- if (flexible) {
+    at <- function(b) matrix(b[g, r, ], ncol = sd$n_scoef)
+    list(m = at(sd$pred_basis_group), i = at(sd$pred_ibasis_group))
+  }
+  logs <- .surv_conditional_logs(object, eta, shapes, sd$pred_times[r], basis,
+                                 tau = tau)
+  .surv_standardize_logs(logs, eta, w,
+                         flexible || isTRUE(object$surv_info$is_ph))
+}
+
+#' The log hazards of a program estimand, where the hazard has none
+#'
+#' The program reports the hazard on its natural scale. Where that is zero,
+#' subnormal or infinite its log is lost although the log hazard is an
+#' ordinary number, and with it any hazard ratio; there, and only there, the
+#' log hazard is formed again from the parameter draws.
+#' @param log_h Log of the reported hazard, draws by prediction times.
+#' @noRd
+.surv_restore_log_h <- function(object, log_h, a, beta, g, rows) {
+  lost <- !is.na(log_h) & (log_h < log(.Machine$double.xmin) | log_h == Inf)
+  d <- which(rowSums(lost) > 0)
+  r <- which(colSums(lost) > 0)
+  if (!length(d)) return(log_h)
+  eta <- a[d] + beta[d, , drop = FALSE] %*% t(rows$x)
+  shapes <- .surv_row_shapes(object, g, rows$x, keep = d)
+  new <- .surv_rows_at_pred(object, eta, shapes, g, rows$w, r)$log_h
+  at <- which(lost, arr.ind = TRUE)
+  log_h[at] <- new[cbind(match(at[, 1L], d), match(at[, 2L], r))]
+  log_h
 }
 
 #' Log standardized survival of a unit at the RMST horizon, per draw
@@ -759,6 +796,7 @@
       g <- .surv_unit_group(object, unit)
       if (!is.na(unit$mu) && !is.na(pop)) {
         m <- .surv_program_estimands(object, unit$mu, pop)
+        m$log_h <- .surv_restore_log_h(object, m$log_h, a, beta, g, rows)
         if (scalar) m$eta <- a + beta %*% t(rows$x)
         if (share) {
           m$share <- .surv_program_share(object, a, beta, g, rows)

@@ -91,3 +91,32 @@ test_that("the program's cumulative hazard keeps a survival near one", {
     }
   }
 })
+
+test_that("a network hazard ratio survives hazards out of the double range", {
+  withr::local_options(mlumr.transport_baseline_note = TRUE)
+  net <- .rare_shapes$network
+  # Weibull hazards near 1e-394 and Gompertz hazards near exp(800): the
+  # program stores 0 and Inf, and the ratio is that of the intercepts.
+  early <- .fit_at(net, c(0, log(2), 0, 0), 100, pred_times = c(1e-4, 1))
+  expect_true(all(early$draws[["haz_pop[1,1,1]"]] == 0))
+  late <- .fit_at(net, c(log(2), 0, 0, 0), 0.8, distribution = "gompertz",
+                  pred_times = c(1, 1000))
+  expect_true(all(late$draws[["haz_pop[1,1,2]"]] == Inf))
+  for (pop in c("S1", "S2")) {
+    expect_equal(.rare_effect(early, population = pop, effect = "hr",
+                              at_time = 1e-4)[[1L]],
+                 0.5, tolerance = 1e-12, info = pop)
+    expect_equal(.rare_effect(late, population = pop, effect = "hr",
+                              at_time = 1000)[[1L]],
+                 2, tolerance = 1e-10, info = pop)
+  }
+  # The stored hazards of the other time are read as they are.
+  haz <- log(as.matrix(early$draws[sprintf("haz_pop[1,1,%d]", 1:2)]))
+  rows <- mlumr:::.target_rows(early, 1L)
+  got <- mlumr:::.surv_restore_log_h(early, haz, early$draws[["mu[1]"]],
+                                     mlumr:::.group_slopes(early, 1L), 1L,
+                                     rows)
+  expect_identical(got[, 2L], haz[, 2L])
+  expect_equal(unname(got[1L, 1L]), log(100) + 99 * log(1e-4),
+               tolerance = 1e-12)
+})
