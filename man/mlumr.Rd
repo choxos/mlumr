@@ -189,9 +189,15 @@ as a sensitivity analysis when the Kaplan-Meier curves plainly share a
 shape. With two treatments each study contributes one arm, so \code{".trt"}
 builds the model of \code{".study"}, and in general a study-specific and a
 treatment-specific baseline shape cannot be told apart when every
-treatment has one study. A stratified fit carries each arm's shape with
-its treatment when predictions are transported; where that is
-doubtful, prefer the RMST estimands and report both settings. With a
+treatment has one study. Each flexible baseline has spline coefficients
+of its own, which its own arms must determine: the fit warns when no arm
+of a baseline is at risk where one of its spline columns is positive
+(possible under \code{aux_regression}, whose knots are common to every
+baseline), or when its arms are observed over disjoint columns, since
+the priors then decide the baseline there. A stratified fit carries
+each arm's shape with its treatment when predictions are transported;
+where that is doubtful, prefer the RMST estimands and report both
+settings. With a
 shape per study or treatment the marginal hazard ratio varies with
 time and has no default time: \code{\link[=marginal_effects]{marginal_effects()}} reports it only at
 the \code{at_time} given.}

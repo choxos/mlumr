@@ -292,9 +292,15 @@
 #'   shape. With two treatments each study contributes one arm, so `".trt"`
 #'   builds the model of `".study"`, and in general a study-specific and a
 #'   treatment-specific baseline shape cannot be told apart when every
-#'   treatment has one study. A stratified fit carries each arm's shape with
-#'   its treatment when predictions are transported; where that is
-#'   doubtful, prefer the RMST estimands and report both settings. With a
+#'   treatment has one study. Each flexible baseline has spline coefficients
+#'   of its own, which its own arms must determine: the fit warns when no arm
+#'   of a baseline is at risk where one of its spline columns is positive
+#'   (possible under `aux_regression`, whose knots are common to every
+#'   baseline), or when its arms are observed over disjoint columns, since
+#'   the priors then decide the baseline there. A stratified fit carries
+#'   each arm's shape with its treatment when predictions are transported;
+#'   where that is doubtful, prefer the RMST estimands and report both
+#'   settings. With a
 #'   shape per study or treatment the marginal hazard ratio varies with
 #'   time and has no default time: [marginal_effects()] reports it only at
 #'   the `at_time` given.
@@ -3183,7 +3189,12 @@ mlumr <- function(data,
       # Shape regression: one set of knots for both studies, so that a
       # coefficient means the same basis function in each.
       spec_idx <- spec_cmp <- .shared_basis(data, ipd, pseudo, knots,
-                                            n_knots, degree)
+                                            n_knots, degree, parts = list())
+      .warn_group_baselines(
+        list(spec_idx, spec_cmp),
+        list(list(index = ipd), list(comparator = pseudo)),
+        c("the index study", "the comparator study")
+      )
     } else if (n_strata > 1L) {
       if (is.null(knots)) {
         specs <- .matched_per_study_bases(ipd, pseudo, n_knots, degree)
@@ -3332,8 +3343,8 @@ mlumr <- function(data,
 #' The flexible bases of data of the second shape
 #'
 #' One basis shared by every arm, whose intercepts must overlap on some
-#' column, or one per shape group: matched knots, or the knots given. Stops
-#' when the basis has fewer than two coefficients. Read by
+#' column under one baseline, or one per shape group: matched knots, or the
+#' knots given. Stops when the basis has fewer than two coefficients. Read by
 #' `.survival_stan_data_by_group()` and [make_knots()].
 #' @param rows `.survival_group_rows()`.
 #' @param shared_knots `TRUE` under shape regression: every shape group
@@ -3343,10 +3354,12 @@ mlumr <- function(data,
 .survival_group_basis_specs <- function(data, groups, rows, n_knots,
                                         knots, degree, shared_knots = FALSE) {
   specs <- if (groups$n == 1L || shared_knots) {
-    # One baseline, or under shape regression one set of knots for every
-    # group: the intercepts must overlap on some column.
+    # One baseline, whose intercepts must overlap on some column, or under
+    # shape regression one set of knots for the baselines of every group.
     rep(list(.shared_basis(data, data$ipd$data, data$agd$pseudo_ipd, knots,
-                           n_knots, degree, parts = rows$by_mu)), groups$n)
+                           n_knots, degree,
+                           parts = if (groups$n == 1L) rows$by_mu else list())),
+        groups$n)
   } else if (is.null(knots)) {
     .matched_group_bases(rows$parts, n_knots, degree,
                          .shape_group_words(groups))
@@ -3423,6 +3436,13 @@ mlumr <- function(data,
   specs <- .survival_group_basis_specs(data, groups, split_rows, n_knots,
                                        knots, surv_info$mspline_degree,
                                        shared_knots = shared_knots)
+  if (groups$n > 1L) {
+    .warn_group_baselines(
+      specs,
+      split(split_rows$by_mu, factor(groups$of_mu, levels = seq_len(groups$n))),
+      words
+    )
+  }
   n_scoef <- specs[[1L]]$n_scoef
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd

@@ -108,3 +108,90 @@ test_that("mlumr() refuses the shared baseline before it fits anything", {
     "shared baseline is unidentified"
   )
 })
+
+test_that("each group with coefficients of its own must determine them", {
+  spec <- .degree0_spec()
+  rows <- function(from, to) {
+    data.frame(.time = seq(from + 0.1, to, length.out = 4L), .status = 1,
+               .delay_time = from)
+  }
+  # Knots at 1 of [0, 3]: a group seen before 1 alone, and a group whose two
+  # intercepts are seen before and after it.
+  expect_warning(
+    .warn_group_baselines(list(spec, spec),
+                          list(list(a = rows(0, 3)), list(b = rows(0, 0.9))),
+                          c("study S1", "study S2")),
+    "nobody of study S2 is at risk where spline column 2 of 2 is positive"
+  )
+  expect_warning(
+    .warn_group_baselines(list(spec),
+                          list(list(a = rows(0, 0.9), b = rows(1, 3))),
+                          "treatment A"),
+    "within treatment A, a and b are observed over disjoint spline columns"
+  )
+  expect_silent(
+    .warn_group_baselines(list(spec), list(list(a = rows(0, 3),
+                                                b = rows(1, 3))), "treatment A")
+  )
+})
+
+test_that("mlumr() warns on a baseline its own arms do not determine", {
+  arm <- function(trt, study, from, to) {
+    data.frame(trt = trt, study = study, status = 1L, entry = from, x_mean = 0,
+               time = seq(from + 0.05, to, length.out = 20L))
+  }
+  ipd <- function(d) {
+    d$x <- rep(0:1, 10L)
+    set_ipd(d, "trt", covariates = "x", family = "survival", time = "time",
+            status = "status", entry_time = "entry", study = "study")
+  }
+  agd <- function(d) {
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 cov_means = "x_mean", cov_types = "binary", study = "study")
+  }
+  fit_warnings <- function(ipd, agd, ...) {
+    dat <- suppressWarnings(suppressMessages(add_integration(
+      combine_data(ipd, agd), n_int = 8, verbose = FALSE,
+      x = distr(qbern, prob = x_mean)
+    )))
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    said <- character(0)
+    withCallingHandlers(
+      suppressMessages(mlumr(dat, model = "spfa", distribution = "pexp",
+                             center = FALSE, verbose = FALSE, ...)),
+      warning = function(w) {
+        said <<- c(said, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    grep("do not determine a flexible baseline", said, value = TRUE)
+  }
+  knots <- list(internal = 1, boundary = c(0, 2))
+  # Shape regression gives both studies the knots of all the times.
+  short <- agd(arm("B", "S2", 0, 0.75))
+  expect_match(
+    fit_warnings(ipd(arm("A", "S1", 0, 2)), short, aux_by = ".study",
+                 aux_regression = ~ x, knots = knots),
+    "nobody of the comparator study is at risk where spline column 2 of 2"
+  )
+  long <- agd(arm("B", "S2", 0, 2))
+  expect_length(
+    fit_warnings(ipd(arm("A", "S1", 0, 2)), long, aux_by = ".study",
+                 aux_regression = ~ x, knots = knots), 0L
+  )
+  # One baseline of treatment A, whose studies are followed in turn.
+  apart <- list(ipd(arm("A", "S1", 0, 0.95)), ipd(arm("A", "S3", 1, 2)))
+  expect_match(
+    fit_warnings(apart, long, aux_by = ".trt", intercepts = "study",
+                 knots = list(A = knots, B = knots)),
+    "within treatment A, S1 (A) and S3 (A) are observed over disjoint",
+    fixed = TRUE
+  )
+  # With one intercept for the treatment nothing moves against the weights.
+  expect_length(
+    fit_warnings(apart, long, aux_by = ".trt", intercepts = "treatment",
+                 knots = list(A = knots, B = knots)), 0L
+  )
+})

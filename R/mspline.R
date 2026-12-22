@@ -415,7 +415,10 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 #' @param parts For data of the second shape, the rows of each intercept as
 #'   a named list of data frames (`.time`, `.status`, `.delay_time`); the
 #'   overlap is then required among the intercepts. `NULL` for the index and
-#'   comparator studies of two-treatment data.
+#'   comparator studies of two-treatment data. An empty list where several
+#'   shape groups take these knots: each has coefficients of its own, so no
+#'   overlap between groups is needed, and `.warn_group_baselines()` judges
+#'   each group.
 #' @return The basis spec.
 #' @noRd
 .shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree,
@@ -434,22 +437,12 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
   # Support per column is not enough with one shared simplex: the two
   # studies must overlap on some column.
   if (!is.null(parts)) {
-    .assert_shared_basis_identified(spec, lapply(parts, function(p) {
-      list(observed_max = max(p[[".time"]]), entry = p[[".delay_time"]],
-           exit = p[[".time"]], event = p[[".time"]][p[[".status"]] == 1])
-    }))
+    .assert_shared_basis_identified(spec, .basis_studies(parts))
     return(spec)
   }
-  .assert_shared_basis_identified(spec, list(
-    index = list(observed_max = max(ipd[[".time"]]),
-                 entry = ipd[[".delay_time"]],
-                 exit = ipd[[".time"]],
-                 event = ipd[[".time"]][ipd[[".status"]] == 1]),
-    comparator = list(observed_max = max(pseudo[[".time"]]),
-                      entry = pseudo[[".delay_time"]],
-                      exit = pseudo[[".time"]],
-                      event = pseudo[[".time"]][pseudo[[".status"]] == 1])
-  ))
+  .assert_shared_basis_identified(
+    spec, .basis_studies(list(index = ipd, comparator = pseudo))
+  )
   spec
 }
 
@@ -689,26 +682,7 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 #' @return `TRUE`, invisibly.
 #' @noRd
 .assert_shared_basis_identified <- function(spec, studies) {
-  inc <- vapply(studies, function(st) {
-    .live_basis_columns(spec, st$observed_max, st$entry, st$exit, st$event)
-  }, logical(spec$n_scoef))
-  inc <- matrix(inc, nrow = spec$n_scoef, ncol = length(studies),
-                dimnames = list(NULL, names(studies)))
-  if (ncol(inc) < 2L) {
-    return(invisible(TRUE))
-  }
-  # Grow one component out from the first study.
-  seen_study <- c(TRUE, rep(FALSE, ncol(inc) - 1L))
-  seen_col <- rep(FALSE, nrow(inc))
-  repeat {
-    next_col <- seen_col | apply(inc[, seen_study, drop = FALSE], 1, any)
-    next_study <- seen_study | apply(inc[next_col, , drop = FALSE], 2, any)
-    if (identical(next_col, seen_col) && identical(next_study, seen_study)) {
-      break
-    }
-    seen_col <- next_col
-    seen_study <- next_study
-  }
+  seen_study <- .linked_studies(.study_basis_columns(spec, studies))
   if (all(seen_study)) {
     return(invisible(TRUE))
   }
@@ -721,6 +695,89 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
        "one set can be rescaled and absorbed exactly by the study intercepts. ",
        "Give each study its own baseline with `aux_by = \".study\"`, or ",
        "reduce `n_knots` until the studies share a column.", call. = FALSE)
+}
+
+#' The basis columns each study informs, one matrix column per study
+#' @inheritParams .assert_shared_basis_identified
+#' @noRd
+.study_basis_columns <- function(spec, studies) {
+  inc <- vapply(studies, function(st) {
+    .live_basis_columns(spec, st$observed_max, st$entry, st$exit, st$event)
+  }, logical(spec$n_scoef))
+  matrix(inc, nrow = spec$n_scoef, ncol = length(studies),
+         dimnames = list(NULL, names(studies)))
+}
+
+#' Which studies the basis columns tie to the first one
+#' @param inc `.study_basis_columns()`.
+#' @noRd
+.linked_studies <- function(inc) {
+  if (ncol(inc) < 2L) return(rep(TRUE, ncol(inc)))
+  # Grow one component out from the first study.
+  seen_study <- c(TRUE, rep(FALSE, ncol(inc) - 1L))
+  seen_col <- rep(FALSE, nrow(inc))
+  repeat {
+    next_col <- seen_col | apply(inc[, seen_study, drop = FALSE], 1, any)
+    next_study <- seen_study | apply(inc[next_col, , drop = FALSE], 2, any)
+    if (identical(next_col, seen_col) && identical(next_study, seen_study)) {
+      break
+    }
+    seen_col <- next_col
+    seen_study <- next_study
+  }
+  seen_study
+}
+
+#' Warn about spline baselines their own shape group does not determine
+#'
+#' Each shape group has a simplex of its own, so its own rows must reach
+#' every column, and its own intercepts must be tied by shared columns. A
+#' column nobody of the group reaches, or two sets of intercepts over
+#' disjoint columns, leave weight that moves against the intercepts at no
+#' cost in fit. One group over every row is refused instead
+#' (`.shared_basis()`).
+#' @param specs One basis spec per group.
+#' @param rows Per group, the rows of each of its intercepts as a named list
+#'   of data frames (`.time`, `.status`, `.delay_time`).
+#' @param words The groups in words.
+#' @noRd
+.warn_group_baselines <- function(specs, rows, words) {
+  said <- unlist(lapply(seq_along(specs), function(g) {
+    inc <- .study_basis_columns(specs[[g]], .basis_studies(rows[[g]]))
+    unseen <- which(!apply(inc, 1L, any))
+    tied <- .linked_studies(inc)
+    c(if (length(unseen)) {
+      sprintf(paste("nobody of %s is at risk where spline column%s %s of %d",
+                    "%s positive"),
+              words[[g]], if (length(unseen) > 1L) "s" else "",
+              paste(unseen, collapse = ", "), nrow(inc),
+              if (length(unseen) > 1L) "are" else "is")
+    },
+    if (!all(tied)) {
+      sprintf("within %s, %s and %s are observed over disjoint spline columns",
+              words[[g]], paste(colnames(inc)[tied], collapse = ", "),
+              paste(colnames(inc)[!tied], collapse = ", "))
+    })
+  }))
+  if (length(said)) {
+    warning("The data do not determine a flexible baseline: ",
+            paste(said, collapse = "; "), ". Weight on those columns can ",
+            "move against the intercepts with little or no change in the ",
+            "likelihood, so the priors decide the baseline there, and with ",
+            "it predictions at other times or covariate values. Reduce ",
+            "`n_knots`, choose another `aux_by`, or fit a parametric ",
+            "`distribution`.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+#' The arguments of `.live_basis_columns()` for lists of rows
+#' @noRd
+.basis_studies <- function(parts) {
+  lapply(parts, function(p) {
+    list(observed_max = max(p[[".time"]]), entry = p[[".delay_time"]],
+         exit = p[[".time"]], event = p[[".time"]][p[[".status"]] == 1])
+  })
 }
 
 
