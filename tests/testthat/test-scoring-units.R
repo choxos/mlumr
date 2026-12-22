@@ -628,3 +628,96 @@ test_that("in every family a covariate named like another family's internal colu
                 info = family)
   }
 })
+
+test_that("subgroup rows are not matched with ordinary rows of equal counts", {
+  skip_if_not_installed("loo")
+  build <- function(subgroup, seed, covs = "x") {
+    rows <- data.frame(trt = "B", n = c(50, 50), r = c(10, 30), x_mean = 0.5,
+                       z_mean = 0.4, s = c("x == 0", "x == 1"))
+    ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 20),
+                              x = rep(c(0, 0, 1, 1), 10), z = rep(0:1, 20)),
+                   "trt", "y", covs)
+    agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = paste0(covs, "_mean"),
+                   cov_types = rep("binary", length(covs)),
+                   subgroup = if (subgroup) "s")
+    dists <- list(x = distr(qbern, prob = x_mean),
+                  z = distr(qbern, prob = z_mean))[covs]
+    dat <- suppressWarnings(do.call(add_integration, c(
+      list(combine_data(ipd, agd), n_int = 8, verbose = FALSE), dists
+    )))
+    fit <- .two_treatment_capture_fit(dat, list())$fit
+    .su_terms(fit, .su_random_terms(42L, seed = seed))
+  }
+  sub <- build(TRUE, 1)
+  plain <- build(FALSE, 2)
+  for (criterion in c("loo", "dic")) {
+    expect_error(.su_compare(a = sub, b = plain, criterion = criterion),
+                 "the aggregate rows' subgroup condition on `x`", fixed = TRUE)
+    expect_no_error(.su_compare(a = sub, b = build(TRUE, 2),
+                                criterion = criterion))
+  }
+  # Only the covariates both fits hold are compared.
+  expect_no_error(.su_compare(a = sub, b = build(TRUE, 2, c("x", "z")),
+                              criterion = "loo"))
+  expect_no_error(.su_compare(a = plain, b = build(FALSE, 2, "z"),
+                              criterion = "loo"))
+})
+
+test_that("a joint cohort is the same in either order of the covariates", {
+  skip_if_not_installed("loo")
+  build <- function(covs, r = c(60, 20, 40, 30, 30)) {
+    withr::local_seed(2026)
+    n <- 100
+    ipd <- data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4),
+                      x1 = stats::rbinom(n, 1, 0.5),
+                      x2 = stats::rbinom(n, 1, 0.4))
+    rows <- data.frame(trt = "B", sub = c(NA, "x1 == 0", "x1 == 1",
+                                          "x2 == 0", "x2 == 1"),
+                       n = c(200, 100, 100, 120, 80), r = r,
+                       x1_mean = c(0.5, NA, NA, NA, NA),
+                       x2_mean = c(0.4, NA, NA, NA, NA))
+    dat <- combine_data(
+      set_ipd(ipd, "trt", "y", covs),
+      set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = paste0(covs, "_mean"),
+              cov_types = c("binary", "binary"), subgroup = "sub",
+              subgroup_method = "joint")
+    )
+    cor <- matrix(c(1, 0.3, 0.3, 1), 2L)
+    dat <- suppressWarnings(add_integration(
+      dat, n_int = 16, verbose = FALSE, cor = cor, cor_adjust = "none",
+      x1 = distr(qbern, prob = x1_mean), x2 = distr(qbern, prob = x2_mean)
+    ))
+    .scoring_units(.two_treatment_capture_fit(dat, list())$fit)
+  }
+  a <- build(c("x1", "x2"))
+  b <- build(c("x2", "x1"))
+  expect_false(identical(a$table[["ipd:x1"]], a$table[["ipd:x2"]]))
+  expect_identical(.match_scoring_units(a, b), list(perm = NULL))
+  # Other events in one table are another observation in either order.
+  other <- build(c("x2", "x1"), r = c(60, 20, 40, 25, 35))
+  expect_identical(.match_scoring_units(a, other)$why, "differ")
+})
+
+test_that("treatments are compared by label, not by the code of a factor", {
+  skip_if_not_installed("loo")
+  relevel <- function(fit, levels) {
+    fit$data$ipd$data$.trt <- factor(fit$data$ipd$data$.trt, levels)
+    fit$data$agd$data$.trt <- factor(fit$data$agd$data$.trt, levels)
+    .scoring_units(fit)
+  }
+  fit <- .su_fit(.su_data())
+  labels <- unique(c(fit$data$ipd$data$.trt, fit$data$agd$data$.trt))
+  a <- .scoring_units(fit)
+  b <- relevel(fit, labels)
+  expect_null(.match_scoring_units(a, b)$why)
+  expect_null(.match_scoring_units(b, relevel(fit, rev(labels)))$why)
+  # The same codes of other labels are other treatments.
+  named <- fit
+  named$data$ipd$data$.trt <- paste0(named$data$ipd$data$.trt, "2")
+  named$data$agd$data$.trt <- paste0(named$data$agd$data$.trt, "2")
+  expect_identical(.match_scoring_units(
+    b, relevel(named, paste0(labels, "2"))
+  )$why, "differ")
+})

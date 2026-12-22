@@ -117,6 +117,7 @@
       labels[[nm]] <- data_cols$labels[[nm]]
     }
   }
+  tab <- .scoring_joint_order(tab)
   # The likelihood's outcome inputs, which both fits must hold; the arm
   # number is local numbering, not an outcome.
   outcome <- setdiff(names(acc$tab), c(".side", "agd_arm"))
@@ -198,6 +199,9 @@
   acc$out <- list()
   acc$labels <- character()
   add <- function(name, ipd_values, agd_values, lab) {
+    # Compared by label: two fits may number the levels of a factor apart.
+    if (is.factor(ipd_values)) ipd_values <- as.character(ipd_values)
+    if (is.factor(agd_values)) agd_values <- as.character(agd_values)
     col <- if (is.character(ipd_values) || is.character(agd_values)) {
       rep(NA_character_, n)
     } else {
@@ -238,11 +242,21 @@
     add(paste0("agd:", cv), NULL, v[agd_row],
         sprintf("the aggregate rows' summary `%s`", cv))
   }
-  # What a subgroup or joint row reports: its condition, table and margins.
-  reported <- c(".subgroup", ".subgroup_table", ".subgroup_method",
-                ".joint_table1", ".joint_table2", ".joint_level1",
-                ".joint_rest1", ".joint_level2", ".joint_rest2", ".joint_a",
-                ".joint_b", ".joint_ra", ".joint_rb")
+  # The condition of each row, by the covariate it is on and for every
+  # covariate, so that a fit without subgroup rows says that its rows have
+  # none, and a fit without the covariate does not.
+  if (n_agd) {
+    conditions <- .scoring_conditions(data, agd_row)
+    for (cv in names(conditions)) {
+      add(paste0("agd:.subgroup:", cv), NULL, conditions[[cv]],
+          sprintf("the aggregate rows' subgroup condition on `%s`", cv))
+    }
+  }
+  # The tables a subgroup or joint row reports; the margins of a joint row
+  # are its outcome inputs `H` and `R`.
+  reported <- c(".subgroup_table", ".subgroup_method", ".joint_table1",
+                ".joint_table2", ".joint_level1", ".joint_rest1",
+                ".joint_level2", ".joint_rest2")
   for (cv in intersect(reported, names(agd))) {
     v <- agd[[cv]]
     v <- if (is.numeric(v)) v[agd_row] else as.character(v[agd_row])
@@ -267,6 +281,60 @@
   }
   acc$profiles <- profiles
   list(table = acc$out, labels = acc$labels, strata = acc$profiles)
+}
+
+
+#' The subgroup condition of each aggregate term, by covariate
+#'
+#' A condition on the levels of a categorical group stands in the columns of
+#' the group's indicators (of every covariate when the group is not found).
+#' @param data The fit's data.
+#' @param agd_row The data row of each term.
+#' @return A named list with one character vector per covariate, `NA` for a
+#'   term without a condition on it.
+#' @noRd
+.scoring_conditions <- function(data, agd_row) {
+  covariates <- as.character(data$covariates)
+  text <- as.character(data$agd$data[[".subgroup"]] %||%
+                         rep(NA_character_, NROW(data$agd$data)))[agd_row]
+  groups <- .data_groups(data)
+  on <- lapply(text, function(x) {
+    if (is.na(x)) return(character(0))
+    cov <- .subgroup_interval(x)$cov
+    if (cov %in% covariates) cov else groups[[cov]]$indicators %||% covariates
+  })
+  out <- lapply(covariates, function(cv) {
+    ifelse(vapply(on, function(o) cv %in% o, logical(1)), text, NA_character_)
+  })
+  stats::setNames(out, covariates)
+}
+
+
+#' The two tables of each joint row in one order
+#'
+#' A joint record lists two tables of two rows in the order of the fit's
+#' covariates, which two fits of one arm may give differently. They are put
+#' in the order of their conditions' text, with their margins. Where a table
+#' has more rows, the record's own order does not read the covariates.
+#' @param tab The columns of the scoring table, a named list.
+#' @noRd
+.scoring_joint_order <- function(tab) {
+  one <- tab[["agd:.joint_level1"]]
+  two <- tab[["agd:.joint_level2"]]
+  if (is.null(one)) return(tab)
+  # A table of more rows holds its levels as one deparsed `c(...)`.
+  swap <- which(!is.na(one) & !is.na(two) & !startsWith(two, "c("))
+  swap <- swap[vapply(swap, function(i) {
+    order(c(one[[i]], two[[i]]), method = "radix")[[1L]] == 2L
+  }, logical(1))]
+  for (f in list(c("H[,2]", "H[,3]"), c("R[,2]", "R[,3]"),
+                 paste0("agd:.joint_table", 1:2),
+                 paste0("agd:.joint_level", 1:2),
+                 paste0("agd:.joint_rest", 1:2))) {
+    tab[f] <- list(replace(tab[[f[[1L]]]], swap, tab[[f[[2L]]]][swap]),
+                   replace(tab[[f[[2L]]]], swap, tab[[f[[1L]]]][swap]))
+  }
+  tab
 }
 
 
