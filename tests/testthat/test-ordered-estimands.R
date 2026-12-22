@@ -540,3 +540,28 @@ test_that("every reader of newdata refuses a row that breaks a declared group", 
                  label = nm)
   }
 })
+
+test_that("a target of an ordered fit is read at one retained draw", {
+  fit <- .om_fit(.om_data(), model = "spfa")$fit
+  fit$draws <- fit$draws[rep(1L, 2L), ]
+  fit$draws[["beta[1,1]"]] <- 0.4
+  fit$draws[["tau[1]"]] <- 0.5
+  one <- fit
+  one$draws <- fit$draws[1L, ]
+  nd <- data.frame(x = c(-1, 1))
+  expect_identical(nrow(one$draws), 1L)
+  for (reader in list(predict, marginal_effects)) {
+    a <- reader(one, newdata = nd, summary = FALSE)
+    b <- reader(fit, newdata = nd, summary = FALSE)
+    expect_equal(.oe_cols(a, names(a)), .oe_cols(b[1L, ], names(a)),
+                 tolerance = 1e-14)
+  }
+  rows <- list(x = cbind(c(-1, 1)), w = c(0.5, 0.5))
+  std <- function(f) {
+    n <- nrow(f$draws)
+    .ordered_between_study_mean(f, rep(0.1, n), matrix(0.4, n, 1L), rows,
+                                .ordered_cut_draws(f, 1L))
+  }
+  expect_equal(std(one)$log_mass, std(fit)$log_mass[1L, , drop = FALSE],
+               tolerance = 1e-14)
+})

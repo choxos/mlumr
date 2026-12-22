@@ -99,6 +99,17 @@
   out
 }
 
+#' The ordered estimands of category masses averaged over a target's rows
+#'
+#' A matrix of draws by categories also at one draw, where `vapply()` drops
+#' the dimension.
+#' @param masses One matrix of log masses, draws by rows, per category.
+#' @noRd
+.ordered_mean_masses <- function(masses, w) {
+  m <- vapply(masses, .log_wmean_exp_rows, numeric(nrow(masses[[1L]])), w = w)
+  .ordered_m(matrix(m, ncol = length(masses)))
+}
+
 #' Standardized ordered estimands of one intercept over a target's rows
 #'
 #' The R mirror of the program's `log_mass_pop`, `log_exceed_pop` and
@@ -112,8 +123,7 @@
 .ordered_standardize_draws <- function(object, a, beta, rows, cuts) {
   eta <- a + beta %*% t(rows$x)
   masses <- .ordered_log_masses(eta, cuts, object$link)
-  .ordered_m(vapply(masses, .log_wmean_exp_rows, numeric(nrow(eta)),
-                    w = rows$w))
+  .ordered_mean_masses(masses, rows$w)
 }
 
 #' The program's ordered estimands of an intercept in a study population
@@ -183,8 +193,7 @@
     v[is.nan(v)] <- -Inf
     masses[[j]] <- v
   }
-  .ordered_m(vapply(masses, .log_wmean_exp_rows, numeric(nrow(eta)),
-                    w = rows$w))
+  .ordered_mean_masses(masses, rows$w)
 }
 
 #' Ordered estimands of every unit in every target
