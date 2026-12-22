@@ -649,6 +649,12 @@ fit_set <- mlumr(one_table, model = "relaxed", allow_unidentified = "set",
                  prior_beta = prior_normal(0, 1, autoscale = TRUE),
                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                  refresh = 0)
+```
+
+The refits of the prior sensitivity warn in the same words, which are left out
+here:
+
+```{r sub-sets-sensitivity, warning = FALSE}
 prior_sensitivity(fit_set, prior_beta_scales = c(0.5, 2),
                   estimand = list(population = "A-101", effect = "lor"))
 ```
@@ -1004,7 +1010,7 @@ knitr::kable(
 Six designs per family is a coarse basis for a rank correlation, and ties are
 extensive, so read the table as a direction rather than a calibration. The
 paired contrasts below carry the weight, because they compare designs on the
-SAME draw and so are not limited by having only six of them.
+same draw and so are not limited by having only six of them.
 
 ```{r sim-contrast, echo = FALSE}
 # ---- sim-contrast chunk ----------------------------------------------------
@@ -1264,7 +1270,7 @@ that: a design with more rows can be strictly worse than a design with fewer.
 
 The generator draws each cohort at the individual level and each aggregate row
 reports the realized moments of its own members, so a row's members are exactly
-the people its summary describes. What the row does not carry is the SHAPE of
+the people its summary describes. What the row does not carry is the shape of
 that membership: a design that bands on age reports a mean and a standard
 deviation for a within-band age distribution that is truncated, while the fit
 integrates a normal with those two moments, and only `crosstab_4` leaves the
