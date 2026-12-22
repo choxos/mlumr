@@ -1852,6 +1852,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   if (.has_imputations(ipd)) return(.combine_imputations(ipd, agd))
   ipd_list <- .as_source_list(ipd, "mlumr_ipd", "`ipd` must be created with set_ipd()")
   agd_list <- .as_source_list(agd, "mlumr_agd", "`agd` must be created with set_agd() or set_agd_surv()")
+  .check_source_labels(c(ipd_list, agd_list))
   if (!.is_two_treatment_input(ipd_list, agd_list)) {
     return(.combine_network(ipd_list, agd_list))
   }
@@ -1894,6 +1895,18 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 
   class(out) <- c("mlumr_data", "list")
   .without_covariates(out)
+}
+
+#' Refuse labels of different sources that differ only in white space
+#' @noRd
+.check_source_labels <- function(sources) {
+  labels <- function(col) {
+    unlist(lapply(sources, function(s) {
+      unique(as.character(.likelihood_rows(s)[[col]]))
+    }))
+  }
+  .refuse_space_variants(labels(".trt"), "treatment")
+  .refuse_space_variants(labels(".study"), "study")
 }
 
 #' Stop a function that reads covariates on data without any

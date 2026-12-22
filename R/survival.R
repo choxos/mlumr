@@ -414,7 +414,9 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #' A missing identifier matches no rows, so the arm summary would be all NA,
 #' and an aggregate row without a study gets no integration specification.
 #' Distinct values that print as one label (doubles 1e15 and 1e15 + 1 both
-#' print as "1e+15") would merge their rows, so they are refused.
+#' print as "1e+15") would merge their rows, so they are refused. A whole
+#' number that does not print in full is refused also when the column holds no
+#' other: another source may hold the number it prints as.
 #' @param x The identifier column.
 #' @param arg Name of the argument that named the column, for the message.
 #' @param col Name of the column.
@@ -428,6 +430,18 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                         "as one label, so their rows would be merged. Give ",
                         "the labels as character."), arg, col), call. = FALSE)
   }
+  if (is.numeric(values) && !is.object(values)) {
+    cut <- which(is.finite(values) & values == trunc(values) &
+                   suppressWarnings(as.numeric(x)) != values)
+    if (length(cut)) {
+      stop(sprintf(paste0("`%s`: column '%s' holds the whole number %s, which ",
+                          "does not print in full as a label (\"%s\"), so ",
+                          "another number can have the same label. Give the ",
+                          "labels as character."),
+                   arg, col, sprintf("%.0f", values[cut[1L]]), x[cut[1L]]),
+           call. = FALSE)
+    }
+  }
   bad <- which(is.na(x) | !nzchar(trimws(x)))
   if (length(bad)) {
     shown <- paste(utils::head(bad, 10L), collapse = ", ")
@@ -439,7 +453,30 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                         "identifies which rows belong together."),
                  arg, col, shown), call. = FALSE)
   }
+  .refuse_space_variants(x, arg)
   x
+}
+
+
+#' Refuse labels that differ only in the white space around them
+#'
+#' They print alike and were surely meant as one label, but compare as two:
+#' two sources of one treatment would be fitted as two treatments.
+#' @param x Labels, as character.
+#' @param what What they label: `"treatment"`, `"study"` or `"arm"`.
+#' @noRd
+.refuse_space_variants <- function(x, what) {
+  x <- unique(x)
+  bare <- trimws(x, whitespace = "[\\h\\v]")
+  twice <- bare[duplicated(bare)]
+  if (length(twice)) {
+    stop(sprintf(paste0("The %s labels %s differ only in the white space ",
+                        "around them. Give one label if they name one %s, and ",
+                        "labels that differ otherwise if they do not."), what,
+                 paste0("\"", x[bare == twice[1L]], "\"", collapse = " and "),
+                 what), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 
