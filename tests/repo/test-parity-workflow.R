@@ -180,3 +180,25 @@ test_that("every script a workflow job runs exists and loads what the job has", 
     }
   }
 })
+
+test_that("the full test suite compares the grids with the release", {
+  # The checkout brings no tags, and the comparison skips without its tag.
+  job <- .job("full-test-suite")
+  test <- readLines(file.path(.root, "tests", "testthat",
+                              "test-integration-construction.R"))
+  tag <- sub(".*refs/tags/([^\"]+)\".*", "\\1",
+             grep("refs/tags/", test, value = TRUE))
+  expect_length(tag, 1L)
+  fetch <- grep(paste("git fetch --depth=1 origin tag", tag), job, fixed = TRUE)
+  expect_length(fetch, 1L)
+  expect_lt(fetch, grep("- name: Run the full test suite", job, fixed = TRUE))
+  # A skip of the comparison fails the job, by the reasons the test gives.
+  scan <- sub(".*grep\\(\"([^\"]+)\", reasons.*", "\\1",
+              grep("tag_skips <- grep(", job, fixed = TRUE, value = TRUE))
+  expect_length(scan, 1L)
+  reasons <- c(paste("the source tree has no tag", tag), "git is not available")
+  for (reason in reasons) {
+    expect_length(grep(reason, test, fixed = TRUE), 1L)
+    expect_match(reason, scan)
+  }
+})
