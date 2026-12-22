@@ -352,7 +352,12 @@
     })
     survival::survfit(y ~ 1)
   }
-  tab <- summary(fit, rmean = horizon)$table
+  # Before its first time the curve is at one, which summary() refuses.
+  tab <- if (horizon < min(fit$time)) {
+    c(rmean = horizon, `se(rmean)` = 0)
+  } else {
+    summary(fit, rmean = horizon)$table
+  }
   list(rmst = unname(tab[["rmean"]]), se = unname(tab[["se(rmean)"]]),
        unobserved = NA_character_,
        influence = if (!interval) .km_rmst_influence(y, fit, horizon))

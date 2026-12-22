@@ -594,3 +594,16 @@ test_that("an unadjusted survival row says that it contrasts fitted curves", {
                tolerance = 1e-6)
   expect_match(row$note, "by the arms' fitted curves", fixed = TRUE)
 })
+
+test_that("an RMST horizon before an arm's first time is that arm's RMST", {
+  rows <- .sim_survival_several("two")$agd$pseudo_ipd
+  first <- min(rows$.time)
+  h <- first / 2
+  arm <- .naive_surv_rmst(rows, h)
+  expect_identical(c(arm$rmst, arm$se), c(h, 0))
+  expect_identical(arm$influence, numeric(nrow(rows)))
+  # The limit from above, with the first death just before the horizon.
+  near <- .naive_surv_rmst(rows, first * (1 + 1e-9))
+  expect_equal(near$rmst, first, tolerance = 1e-8)
+  expect_lt(near$se, 1e-8)
+})
