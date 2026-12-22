@@ -254,14 +254,6 @@
                      ifelse(refit$method[done] == "mean", "plain mean", "bridge")),
              collapse = "; "))
   }
-  zero <- done & !is.na(refit$all_zero %||% NA) & (refit$all_zero %||% FALSE)
-  if (any(zero)) {
-    out <- c(out, sprintf(paste0(
-      "The likelihood of %s is zero at every draw of the posterior without ",
-      "it, so its log predictive density is minus infinity at this number of ",
-      "draws, and so are the totals."
-    ), .and_list(refit$label[zero])))
-  }
   if (any(!done)) {
     out <- c(out, sprintf(paste0(
       "Not refitted, so their matched estimates stand: %s."

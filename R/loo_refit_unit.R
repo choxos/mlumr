@@ -320,11 +320,13 @@
                                 bridge_tol = 0.05, k_max = 0.7) {
   lme <- function(x) .log_sum_exp(x) - log(length(x))
   # A likelihood that is zero at every draw of the posterior without the
-  # unit: its mean is zero and the log predictive density minus infinity, a
-  # result at this number of draws, not a failure.
+  # unit. Every value of the full posterior has a positive likelihood, so
+  # the predictive density is positive: these draws only miss its support,
+  # and give neither an estimate nor an error.
   if (length(ll_h) && all(ll_h == -Inf)) {
-    return(list(elpd = -Inf, mcse = NA_real_, method = "mean",
-                reason = "", k = NA_real_, n_eff = NA_real_, mean = -Inf,
+    return(list(elpd = NA_real_, mcse = NA_real_, method = NA_character_,
+                reason = paste0("its likelihood is zero at every draw of the ",
+                                "posterior without it"), k = NA_real_, n_eff = NA_real_, mean = -Inf,
                 mean_mcse = NA_real_, mean_k = NA_real_, chain_spread = NA_real_,
                 bridge = NA_real_, bridge_mcse = NA_real_, bridge_k = NA_real_,
                 bridge_converged = NA, bridge_iterations = NA_integer_,
