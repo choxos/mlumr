@@ -178,3 +178,75 @@ test_that("a flat slope prior reads the means of rows given as strata", {
                prior_intercept = prior_flat(), prior_beta = prior_flat())
   expect_true(all(r$sent$prior_slope_dist == 5L))
 })
+
+test_that("a flat location asks moments of a flexible baseline's smoothing", {
+  flat <- prior_flat()
+  agd <- set_agd_surv(
+    data.frame(study = "S2", trt = "B", time = c(0.6, 1.5, 2), status = 1L),
+    treatment = "trt", study = "study", time = "time", status = "status"
+  )
+  # Treatment A by intervals: (from, to], NA where still at risk.
+  fit <- function(from, to, ...) {
+    ipd <- set_ipd(data.frame(study = "S1", trt = rep("A", length(from))),
+                   treatment = "trt", study = "study", family = "survival",
+                   Surv = survival::Surv(from, to, type = "interval2"))
+    dat <- suppressMessages(add_integration(combine_data(ipd, agd),
+                                            verbose = FALSE))
+    knots <- list(internal = 1, boundary = c(0, 2), n_knots = 1L)
+    .pf_fit(dat, distribution = "pexp",
+            knots = list(index = knots, comparator = knots), ...)
+  }
+  cauchy <- prior_cauchy(0, 1)
+  between <- function(...) fit(c(0.5, 0.5), c(2, NA), ...)
+  expect_error(between(prior_intercept = flat, prior_smooth = cauchy),
+               "`prior_smooth` needs as many finite moments")
+  expect_error(between(prior_intercept = flat,
+                       prior_smooth = prior_log_student_t(9, 0, 1)),
+               "`prior_smooth` needs")
+  ok <- function(r) expect_s3_class(r$fit, "mlumr_fit")
+  ok(between(prior_intercept = flat, prior_smooth = prior_student_t(2, 0, 1)))
+  ok(between(prior_intercept = flat))
+  ok(between(prior_smooth = cauchy))
+  # An exact event bounds its location whatever the smoothing SD.
+  ok(fit(c(0.5, 1.5), c(0.5, 1.5), prior_intercept = flat,
+         prior_smooth = cauchy))
+  # At the knot its hazard is that of the next piece, seen only if observed.
+  expect_error(fit(c(0.5, 1), c(0.5, 1), prior_intercept = flat),
+               "falls on an internal knot")
+  ok(fit(c(0.5, 1, 1.5), c(0.5, 1, NA), prior_intercept = flat))
+  ok(fit(c(0.5, 1), c(0.5, 1)))
+})
+
+test_that("flat slopes beside binary rows ask moments of what they depend on", {
+  flat <- prior_flat()
+  # Treatment A has counts at one covariate value per study, so its patients
+  # tell the slope only given the intercepts.
+  fit <- function(..., y = c(1, 0), x1 = c(1, 2)) {
+    ipd <- lapply(c("S1", "S2"), function(s) {
+      set_ipd(data.frame(trt = "A", study = s, y = y, x = x1, E = 1),
+              treatment = "trt", study = "study", outcome = "y",
+              covariates = "x", exposure = "E", family = "poisson")
+    })
+    agd <- set_agd(data.frame(trt = "B", study = "S3", n = 10, r = 5, fu = 1,
+                              x_mean = 1, x_sd = 1),
+                   treatment = "trt", study = "study", family = "binomial",
+                   outcome_n = "n", outcome_r = "r", follow_up = "fu",
+                   cov_means = "x_mean", cov_sds = "x_sd")
+    dat <- suppressMessages(suppressWarnings(add_integration(
+      combine_data(ipd, agd), n_int = 8L, verbose = FALSE,
+      x = distr(qnorm, mean = x_mean, sd = x_sd)
+    )))
+    .pf_fit(dat, intercepts = "hierarchical", prior_trt = flat,
+            prior_beta = flat, center = FALSE, ...)
+  }
+  cauchy <- prior_cauchy(0, 1)
+  half <- prior_normal(0, 1)
+  expect_error(fit(prior_intercept = cauchy, prior_het = half),
+               "1 finite moment of `prior_intercept`")
+  expect_error(fit(prior_intercept = half, prior_het = cauchy),
+               "1 finite moment of `prior_het`")
+  ok <- function(r) expect_s3_class(r$fit, "mlumr_fit")
+  ok(fit(prior_intercept = prior_student_t(2, 0, 1), prior_het = half))
+  # Events at two covariate values within a study tell the slope alone.
+  ok(fit(prior_intercept = cauchy, prior_het = cauchy, y = c(1, 2)))
+})

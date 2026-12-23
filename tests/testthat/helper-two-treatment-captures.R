@@ -300,6 +300,9 @@
       sent$stan_data <- stan_data
       .capture_backend_result(sent$variables)
     },
+    # Six events at three times in an arm leave some posteriors improper. The
+    # captures hold what is sent and stored, and nothing is sampled.
+    .check_survival_exact_times = function(...) invisible(TRUE),
     .package = "mlumr"
   )
   fit <- suppressMessages(suppressWarnings(do.call(mlumr, c(

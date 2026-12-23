@@ -871,8 +871,21 @@ and by \code{prior_aux}; the fit says how many rows inform it.
 outcome exactly has an improper posterior for the residual SD, so
 \code{mlumr()} refuses a constant outcome and a least-squares fit that is exact
 to numerical precision (residual sum of squares at most 1e-12 of the
-total) before sampling, and warns when the design is saturated. Everything
-else is left to the sampler and its diagnostics.
+total) before sampling, and warns when the design is saturated. Under
+hierarchical intercepts the same holds for a fit with one intercept per
+treatment, where the residual and between-study SDs can vanish together,
+and under the log link for outcomes of zero, which a fitted mean near zero
+reproduces. With a log-normal \code{prior_sigma}, which has no mass near zero,
+the posterior is proper and \code{mlumr()} warns that this prior alone sets the
+residual SD. Everything else is left to the sampler and its diagnostics.
+
+\strong{Few or tied event times.} The same happens to the scale of a
+log-normal or generalized gamma survival model when its locations fit
+every exact event time that shares the scale, as with two tied events and
+no others in an arm: \code{mlumr()} refuses the fit unless a censored patient
+contradicts it or \code{prior_aux} is log-normal. A Student t \code{prior_aux} with
+few degrees of freedom is refused in the same case for the shape of an
+accelerated Weibull or log-logistic model, which then grows without bound.
 }
 \section{Likelihoods of binary aggregate rows}{
 

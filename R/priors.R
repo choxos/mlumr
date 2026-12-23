@@ -270,7 +270,10 @@ prior_log_student_t <- function(df, meanlog, sdlog) {
 #'   \item A flat intercept for a binary or ordered outcome needs a
 #'     coefficient prior with light enough tails, and for a survival outcome
 #'     with a shape a shape prior whose moments are finite: normal,
-#'     exponential or log-normal.
+#'     exponential or log-normal. Where events in intervals are all that
+#'     bounds an intercept of a flexible baseline, the smoothing prior needs
+#'     finite moments too, and with binary aggregate rows beside counts so can
+#'     the priors that flat coefficients are left to depend on.
 #'   \item A normal outcome with the log link never takes one: its likelihood
 #'     does not vanish as the mean goes to zero.
 #' }
@@ -749,7 +752,7 @@ is_single_prior <- function(x) {
 #'
 #' Falls back to 1, no rescaling, when the IPD outcome has no SD, as with a
 #' single row or a constant outcome; `mlumr()` warns about the first and
-#' refuses the second.
+#' refuses the second unless the residual SD has a log-normal prior.
 #' @param y The IPD outcome.
 #' @return A positive finite number.
 #' @noRd

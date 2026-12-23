@@ -62,7 +62,8 @@
 #' @noRd
 .loo_refit_take <- function(x, keep) {
   if (is.null(dim(x))) return(as.array(x[keep]))
-  idx <- c(list(keep), rep(list(TRUE), length(dim(x)) - 1L))
+  # Whole extents by number: TRUE is refused on an extent of zero.
+  idx <- c(list(keep), lapply(dim(x)[-1L], seq_len))
   do.call(`[`, c(list(x), idx, list(drop = FALSE)))
 }
 

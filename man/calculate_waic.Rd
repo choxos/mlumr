@@ -62,6 +62,11 @@ formulas round differently, and at 32 equal logits of -35 and \code{n = 1e9} a
 row's log scores differ by 2e-7. Two fits differ further by Monte Carlo
 error, as any two fits do. \code{\link[=compare_models]{compare_models()}} refuses the pair either
 way, by the likelihood's name.
+
+WAIC approximates leave-one-out prediction. Where the posterior without a
+unit is not shown to be proper that prediction does not exist, and
+\code{calculate_waic()} warns and names the unit (see "Units without a score" in
+\code{\link[=calculate_loo]{calculate_loo()}}).
 }
 \examples{
 \dontrun{

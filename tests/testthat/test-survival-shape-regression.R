@@ -1034,3 +1034,41 @@ test_that("each model stc() fits without a shape regression holds one shape", {
     }
   }
 })
+
+test_that("a covariate without an SD keeps its shape prior undivided", {
+  # Every patient of the reference study has the same value; the
+  # reconstructed studies differ in it.
+  arm <- function(trt, study, time, ...) {
+    data.frame(trt = trt, study = study, time = time, status = 1L, ...)
+  }
+  ipd <- set_ipd(arm("A", "S1", c(0.5, 1, 1.7, 2.5), x = 0), "trt",
+                 covariates = "x", family = "survival", time = "time",
+                 status = "status", study = "study")
+  agd <- lapply(list(
+    arm("B", "S2", c(0.4, 0.9, 1.6, 2.2, 3), x_mean = 0, x_sd = 0),
+    arm("B", "S3", c(0.3, 0.7, 1.1, 1.9, 2.6), x_mean = 1, x_sd = 0)
+  ), function(d) {
+    set_agd_surv(d, "trt", time = "time", status = "status", study = "study",
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  })
+  dat <- suppressWarnings(suppressMessages(add_integration(
+    combine_data(ipd, agd), n_int = 4L, verbose = FALSE,
+    x = distr(function(p, m) rep(m, length(p)), m = x_mean)
+  )))
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (dist in c("weibull", "pexp")) {
+    said <- testthat::capture_warnings(suppressMessages(
+      fit <- .several_fit(dat, model = "spfa", distribution = dist,
+                          intercepts = "treatment", aux_by = "none",
+                          aux_regression = ~ x)
+    ))
+    expect_match(said, "shape regression has covariate.*: x\\. Their prior",
+                 all = FALSE)
+    expect_equal(as.numeric(env$stan_data$aux_cov_sd), 1)
+    out <- utils::capture.output(prior_summary(fit))
+    expect_true(any(grepl("x: no usable IPD SD, so per unit", out)))
+    expect_false(any(grepl("NaN|Inf", out)))
+  }
+})

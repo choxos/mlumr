@@ -167,7 +167,9 @@
 #'
 #' Sent for every survival fit, empty without shape regression: the columns
 #' of the shape covariates among the model's covariates, their IPD SDs (the
-#' unit of the priors), and the prior fields the program reads.
+#' unit of the priors), and the prior fields the program reads. A covariate
+#' without a usable SD keeps the prior on its own unit, with a warning, as
+#' in `stan_prior_fields_beta()`: an SD of zero would divide it by zero.
 #' @param aux_reg `.resolve_aux_regression()` output, or `NULL`.
 #' @param sd_x The IPD SD of every covariate.
 #' @param surv_info From `.survival_distribution_info()`.
@@ -175,9 +177,18 @@
 #' @noRd
 .aux_reg_stan_fields <- function(aux_reg, sd_x, surv_info, priors) {
   idx <- aux_reg$index %||% integer(0)
+  sds <- as.numeric(sd_x[idx])
+  none <- !is.finite(sds) | sds <= 0
+  if (any(none)) {
+    warning("The shape regression has covariate(s) with no usable empirical ",
+            "SD in ", attr(sd_x, "source") %||% "the IPD", " (zero or ",
+            "undefined): ", paste(aux_reg$covariates[none], collapse = ", "),
+            ". Their prior is not divided by a covariate SD.", call. = FALSE)
+    sds[none] <- 1
+  }
   out <- list(n_aux_cov = length(idx),
               aux_cov = as.array(as.integer(idx)),
-              aux_cov_sd = as.array(as.numeric(sd_x[idx])))
+              aux_cov_sd = as.array(sds))
   if (identical(surv_info$kind, "flexible")) {
     f <- stan_prior_fields(priors$aux_reg_smooth %||%
                              default_prior_aux_reg_smooth())

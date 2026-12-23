@@ -191,8 +191,14 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     }, sep = "")
     cat("  ", .format_prior(reg, digits = digits), "\n", sep = "")
     .print_default_tag(reg)
-    cat(sprintf("  %s: %s %s, so per unit %s\n", covs, unit,
-                format(sd$aux_cov_sd, digits = digits),
+    # A covariate without an SD has the prior on its own unit.
+    X <- if (is.null(object$data$ipd)) sd$X_int else sd$X_ipd
+    X <- matrix(X, ncol = length(object$data$covariates))
+    none <- apply(X[, sd$aux_cov, drop = FALSE], 2L,
+                  function(x) all(x == x[1L]))
+    cat(sprintf("  %s: %s, so per unit %s\n", covs,
+                ifelse(none, paste("no usable", unit),
+                       paste(unit, format(sd$aux_cov_sd, digits = digits))),
                 if (smooth) {
                   sprintf("SD scale %s", format(reg$sd / sd$aux_cov_sd,
                                                 digits = digits))

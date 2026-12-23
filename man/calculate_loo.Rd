@@ -487,8 +487,8 @@ diagnostics, the plain mean with its SE, k and the spread of the chains'
 estimates, the bridge with its SE, k, whether it converged, its
 iterations and last change, its overlap and the effective sizes of its
 terms, the deviation of the identity, and the seconds.
-Every prior of mlumr is proper, so a unit that alone informs a parameter
-can be refit: the parameter is sampled from its prior, where the unit's
+A unit that alone informs a parameter with a proper prior can be refit:
+the parameter is sampled from its prior, where the unit's
 likelihood is mostly small, so the plain mean of \code{L} has a heavy tail and
 the bridge little overlap, and the unit is often not refitted. In
 simulated survival fits of three treatments, refits of ten arms at the
@@ -498,6 +498,17 @@ and units that alone inform a parameter were not refitted. A refit
 costs about one fit of the model with \code{refit_chains} chains of
 \code{refit_iter} iterations, plus one evaluation of the program's generated
 quantities at each of its draws.
+
+\strong{Units without a score.} The posterior without a unit can be improper
+where that of the fit is proper: when the unit is an arm whose intercept
+has a \code{\link[=prior_flat]{prior_flat()}}, or when the other patients of a very small design are
+fitted exactly and nothing keeps the residual SD, or the scale of a
+log-normal survival model, away from zero. The unit then has no
+leave-one-out predictive density, although importance sampling returns a
+number for it. Each unit is judged as \code{\link[=mlumr]{mlumr()}} judges the data of a fit.
+One that fails has missing scores and an infinite Pareto k, is neither
+matched nor refitted, and is named in a warning; the totals are then
+missing too.
 
 \strong{Sharing and comparing scores.} The returned object holds the scores
 only. Objects from mlumr 0.2.2 also carry a \code{yhash} attribute holding the

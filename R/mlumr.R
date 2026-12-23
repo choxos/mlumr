@@ -6,61 +6,149 @@
 #' and a least-squares fit that is exact to numerical precision (residual
 #' sum of squares at most 1e-12 of the total) are refused; a saturated design
 #' (`n <= rank`) has a proper posterior whose residual SD is not separated
-#' from the coefficients, so it warns. Under `link = "log"` the question is
-#' asked on `log(y)` when every outcome is positive, and not otherwise.
+#' from the coefficients, so it warns. A log-normal prior of the residual SD
+#' has every negative moment, so the posterior stays proper; the prior alone
+#' then sets the residual SD, which warns.
 #'
-#' @param data An `mlumr_data` object.
+#' Under `link = "log"` the question is asked on `log(y)`. A zero outcome is
+#' fitted exactly in the limit of a fitted mean of zero, which the linear
+#' predictor reaches at minus infinity: as `sigma` goes to zero it must fall
+#' below `log(sigma)`. A Student t prior leaves that region a power of
+#' `1 / |log(sigma)|`, too much to make `sigma^(rank - n)` integrable for
+#' `n - rank` of 2 or more; at 1 the integral diverges for a power of at most
+#' 1, as with a Cauchy prior. A normal prior leaves it less than any power of
+#' `sigma`, and the posterior is proper through that prior alone. A negative
+#' outcome is never fitted exactly. The mean of an aggregate row may go to
+#' zero with the others, but not to infinity.
+#'
+#' With hierarchical intercepts the residual SD and the between-study SD can
+#' vanish together. Integrating the study deviations leaves
+#' `r^(p - n)` at distance `r` from the origin of the two SDs, `p` the rank
+#' of the design with one intercept per treatment, against the area `r dr`:
+#' it diverges when that design fits exactly and `n - p` is 2 or more.
+#'
+#' @param d The Stan data list, after centering.
 #' @param link The resolved link, `"identity"` or `"log"`.
-#' @param center The centers the model subtracts from the covariates, or a
-#'   logical for the raw design.
-#' @param design The patients' rows of the design the model fits, intercept
-#'   columns included, or `NULL` for one intercept and the covariates.
+#' @param certify Whether to stop at any exact fit, however few the patients:
+#'   passing then also shows that no larger set of patients is fitted exactly.
 #' @return `TRUE` invisibly if the data were warned about.
 #' @noRd
-.check_normal_residual_variation <- function(data, link = "identity",
-                                             center = TRUE, design = NULL) {
-  ipd <- data$ipd$data
+.check_normal_residual_variation <- function(d, link = "identity",
+                                             certify = FALSE) {
+  y <- as.vector(d$y_ipd)
   # Without patients there is no patient-level design to fit exactly.
-  if (is.null(ipd)) return(invisible(FALSE))
-  y <- suppressWarnings(as.numeric(ipd[[".outcome"]]))
-  X <- as.matrix(ipd[, data$covariates, drop = FALSE])
-  if (!length(y) || !all(is.finite(y)) || !all(is.finite(X))) {
+  if (!length(y)) {
+    if (certify) .stop_improper("No patients are left.")
     return(invisible(FALSE))
   }
-  if (is.numeric(center)) X <- sweep(X, 2, as.numeric(center))
+  design <- .layout_design(d, d$X_ipd, d$X_int)
+  X <- design$ipd
+  zero <- logical(length(y))
   if (identical(link, "log")) {
-    if (any(y <= 0)) return(invisible(FALSE))
-    y <- log(y)
+    if (any(y < 0)) return(invisible(FALSE))
+    zero <- y == 0
+    y <- log(y[!zero])
   }
-  X <- if (is.null(design)) cbind(1, X) else design
-  n <- length(y)
-  rank <- qr(X)$rank
-  if (n <= rank) {
+  n <- length(zero)
+  fit <- .exact_fit(X[!zero, , drop = FALSE], y)
+  if (certify && fit$exact) .stop_improper("The patients are fitted exactly.")
+  prior_alone <- function(why) {
+    warning(why, ", so nothing in the data keeps the residual SD away from ",
+            "zero. The posterior is proper only through the priors, which ",
+            "alone set the residual SD.", call. = FALSE)
+    invisible(TRUE)
+  }
+  bounded <- .vanishes_at_zero(d$prior_sigma_dist)
+  if (any(zero)) {
+    if (!fit$exact) return(invisible(FALSE))
+    falls <- function(map, agd = X[0L, , drop = FALSE]) {
+      .falls_only_at(X[!zero, , drop = FALSE] %*% map,
+                     X[zero, , drop = FALSE] %*% map, agd %*% map)
+    }
+    if (isFALSE(falls(diag(1, ncol(X))))) return(invisible(FALSE))
+    # The patients beyond the rank, with one more for a log Student t prior,
+    # whose density at zero is almost that of 1 / sigma.
+    excess <- n - fit$rank +
+      (as.vector(d$prior_sigma_dist) == .prior_dist_codes[["log_student_t"]])
+    moves <- .heavy_tailed_moves(d)
+    sets <- if (excess >= 2) list(seq_along(moves)) else .move_sets(moves, 1)
+    improper <- function(...) {
+      any(vapply(if (!bounded && n > fit$rank) sets, function(k) {
+        move <- .joint_moves(moves[k], X[0L, , drop = FALSE])
+        held <- qr(X[!zero, , drop = FALSE] %*% move$map)$rank
+        (excess >= 2 || move$df + held <= 1) && isTRUE(falls(move$map, ...))
+      }, logical(1)))
+    }
+    if (improper(matrix(design$int, ncol = ncol(X)))) {
+      .stop_improper(
+        "The IPD outcomes of zero are fitted exactly as their mean goes to ",
+        "zero under the log link, and so are the others, and a prior of the ",
+        "linear predictor has tails too heavy to prevent it, so the ",
+        "posterior for the residual SD is improper. Use normal priors, or an ",
+        "outcome with variation the covariates do not explain."
+      )
+    }
+    if (improper()) {
+      warning(warningCondition(paste0(
+        "The IPD outcomes of zero are fitted exactly as their mean goes to ",
+        "zero under the log link, and so are the others. Whether the ",
+        "aggregate data prevent that is not established, so the posterior ",
+        "may be improper. Use normal priors of the linear predictor."
+      ), class = "mlumr_posterior_not_established"))
+      return(invisible(TRUE))
+    }
+    return(prior_alone(paste0(
+      "The IPD outcomes of zero are fitted exactly as their mean goes to ",
+      "zero under the log link, and so are the others"
+    )))
+  }
+  if (fit$exact && n > fit$rank) {
+    constant <- all(y == y[1L])
+    if (bounded) {
+      return(prior_alone(paste("The IPD", if (constant) {
+        "outcome is constant"
+      } else {
+        "covariates fit the outcome exactly"
+      })))
+    }
+    if (constant) {
+      .stop_improper(
+        "The IPD outcome is constant, so the normal model has no residual ",
+        "variation and the posterior for the residual SD is improper. The ",
+        "outcome needs variation the covariates do not explain."
+      )
+    }
+    .stop_improper(
+      "The IPD covariates fit the outcome exactly, so the posterior for ",
+      "the residual SD is improper. The outcome needs variation the ",
+      "covariates do not explain."
+    )
+  }
+  if (isTRUE(d$hierarchical == 1L)) {
+    pooled <- .exact_fit(X %*% .pooled_columns(d), y)
+    if (pooled$exact && n - pooled$rank >= .two_scale_excess(
+      c(d$prior_sigma_dist, d$prior_het_dist),
+      c(d$prior_sigma_df, d$prior_het_df)
+    )) {
+      why <- paste0("The treatments' mean intercepts and the covariates fit ",
+                    "the IPD outcome exactly")
+      if (bounded || .vanishes_at_zero(d$prior_het_dist)) {
+        return(prior_alone(why))
+      }
+      .stop_improper(
+        why, ", so the posterior is improper where the residual SD and the ",
+        "between-study SD `tau` go to zero together. The outcome needs ",
+        "variation that the treatments and the covariates do not explain."
+      )
+    }
+  }
+  if (n <= fit$rank) {
     warning("The IPD design has as many free columns as rows (", n, " rows, ",
-            "rank ", rank, "), so nothing in the data separates the residual ",
-            "SD from the coefficients and its estimate follows the priors.",
-            call. = FALSE)
-    return(invisible(TRUE))
+            "rank ", fit$rank, "), so nothing in the data separates the ",
+            "residual SD from the coefficients and its estimate follows the ",
+            "priors.", call. = FALSE)
   }
-  # Center and scale the outcome so the ratio below does not depend on its
-  # units; with an intercept in the design only the intercept moves.
-  y <- y - mean(y)
-  scale <- max(abs(y))
-  if (is.finite(scale) && scale > 0) y <- y / scale
-  tss <- sum(y^2)
-  if (tss == 0) {
-    stop("The IPD outcome is constant, so the normal model has no residual ",
-         "variation and the posterior for the residual SD is improper. The ",
-         "outcome needs variation the covariates do not explain.",
-         call. = FALSE)
-  }
-  rss <- sum(stats::lm.fit(X, y)$residuals^2)
-  if (rss <= 1e-12 * tss) {
-    stop("The IPD covariates fit the outcome exactly, so the posterior for ",
-         "the residual SD is improper. The outcome needs variation the ",
-         "covariates do not explain.", call. = FALSE)
-  }
-  invisible(FALSE)
+  invisible(n <= fit$rank)
 }
 
 
@@ -841,8 +929,21 @@
 #' outcome exactly has an improper posterior for the residual SD, so
 #' `mlumr()` refuses a constant outcome and a least-squares fit that is exact
 #' to numerical precision (residual sum of squares at most 1e-12 of the
-#' total) before sampling, and warns when the design is saturated. Everything
-#' else is left to the sampler and its diagnostics.
+#' total) before sampling, and warns when the design is saturated. Under
+#' hierarchical intercepts the same holds for a fit with one intercept per
+#' treatment, where the residual and between-study SDs can vanish together,
+#' and under the log link for outcomes of zero, which a fitted mean near zero
+#' reproduces. With a log-normal `prior_sigma`, which has no mass near zero,
+#' the posterior is proper and `mlumr()` warns that this prior alone sets the
+#' residual SD. Everything else is left to the sampler and its diagnostics.
+#'
+#' **Few or tied event times.** The same happens to the scale of a
+#' log-normal or generalized gamma survival model when its locations fit
+#' every exact event time that shares the scale, as with two tied events and
+#' no others in an arm: `mlumr()` refuses the fit unless a censored patient
+#' contradicts it or `prior_aux` is log-normal. A Student t `prior_aux` with
+#' few degrees of freedom is refused in the same case for the shape of an
+#' accelerated Weibull or log-logistic model, which then grows without bound.
 #'
 #' @seealso [prior_sensitivity()], [check_identification()], [set_agd()],
 #'   [prior_summary()].
@@ -1421,18 +1522,8 @@ mlumr <- function(data,
     cutpoints = cutpoints
   )
   stan_data <- prepared$stan_data
-  # Judged on the design the model fits, before any backend is chosen: the
-  # patients' rows of the layout's design, whose intercept columns are the
-  # arms (or treatments) of the second shape.
-  if (family == "normal") {
-    .check_normal_residual_variation(
-      data, link_info$link, center = stan_data$cov_center,
-      design = if (network) .layout_design(layout, stan_data$X_ipd,
-                                           stan_data$X_int)$ipd
-    )
-  }
-
-  .check_flat_priors(stan_data, likelihoods, link_info$link)
+  # Judged on the data the program receives, before any backend is chosen.
+  .check_proper_posterior(stan_data, likelihoods, link_info$link)
 
   # Select Stan model. family_config gives the default prefix; the survival
   # family overrides it for the flexible-baseline distributions.

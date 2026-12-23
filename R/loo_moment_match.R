@@ -102,7 +102,8 @@
 #'   not returned.
 #' @return A `psis_loo` object.
 #' @noRd
-.loo_moment_match <- function(object, unit, settings, ...) {
+.loo_moment_match <- function(object, unit, settings, ...,
+                              improper = integer(0)) {
   dots <- list(...)
   if (!is.null(dots$is_method) && !identical(dots$is_method, "psis")) {
     .loo_mm_refuse(sprintf(paste0(
@@ -133,14 +134,18 @@
     ncol(log_lik)), call. = FALSE)
   }
   units <- .log_lik_units(object, unit)
+  # A unit without which the posterior is improper has no score to improve,
+  # neither by moved draws nor by a refit.
+  high <- setdiff(high, improper)
+  named <- setdiff(named, improper)
   # Units whose likelihood can be zero are never importance sampled: they
   # are scored by a refit without them.
-  zero <- .zero_support_units(object, units$groups)
+  zero <- setdiff(.zero_support_units(object, units$groups), improper)
   if (!length(high) && !length(named) && !length(zero)) {
     message(sprintf(paste0(
-      "Moment matching: no unit has a Pareto k above %s, so the PSIS-LOO ",
+      "Moment matching: no %sunit has a Pareto k above %s, so the PSIS-LOO ",
       "result is returned as it is."
-    ), format(signif(threshold, 3))))
+    ), if (length(improper)) "other " else "", format(signif(threshold, 3))))
     return(loo0)
   }
   engine <- .loo_mm_stan_engine(object, units$log_lik)
@@ -164,7 +169,7 @@
   matched <- setdiff(union(high, named), zero)
   out <- if (length(matched)) {
     .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold,
-                also = setdiff(named, zero), skip = zero)
+                also = setdiff(named, zero), skip = union(zero, improper))
   } else {
     loo0
   }
@@ -181,8 +186,8 @@
   sole <- .loo_sole_informers(object, units$groups, integrated)
   out$moment_match <- .loo_mm_frame(out$moment_match, labels, sole, threshold)
   out$moment_match$status[out$moment_match$unit %in% zero] <- "zero support"
-  refit <- sort(union(.loo_refit_which(settings[["refit"]], out$moment_match),
-                      zero))
+  refit <- .loo_refit_which(settings[["refit"]], out$moment_match)
+  refit <- sort(union(setdiff(refit, improper), zero))
   if (length(refit)) {
     out <- .loo_refit_units(object, out, engine, units$groups, maps, refit,
                             integrated, settings, labels)
