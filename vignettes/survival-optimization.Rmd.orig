@@ -576,12 +576,14 @@ net_surv <- suppressWarnings(add_integration(
 ```
 
 ```{r opt-several-optimization}
+# init = 0.1 keeps the chains from starting far away: age is in years, see
+# vignette("survival-outcomes").
 fit_all <- mlumr(net_surv, model = "spfa", distribution = "weibull",
-                 optimization = "all",
+                 optimization = "all", init = 0.1,
                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                  refresh = 0)
 fit_none <- mlumr(net_surv, model = "spfa", distribution = "weibull",
-                  optimization = "none",
+                  optimization = "none", init = 0.1,
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                   refresh = 0)
 # Rows of reconstructed data sent to the sampler under each setting.

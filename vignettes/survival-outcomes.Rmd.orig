@@ -408,10 +408,19 @@ In a call of one patient-level and one aggregate study,
 several studies have no single comparator, so `prior_beta` holds for every
 slope group.
 
+Stan starts every parameter at random between -2 and 2 on its unconstrained
+scale, and a slope is per unit of its covariate. The slope of age is per year,
+so for a patient 30 years from the mean age a start near 2 multiplies the hazard
+by $e^{60}$, and in a Weibull fit of these data a chain that starts there can
+spend hours of warmup on the way back. `init = 0.1`, an argument of the sampler
+that `mlumr()` passes on, starts every parameter between -0.1 and 0.1. It
+changes where the chains start, not the posterior they sample. (rstan's name for
+this range is `init_r`.)
+
 ```{r fit-weibull}
 # Parametric comparison: Weibull proportional hazards
 fit_weibull <- mlumr(net, model = "spfa", distribution = "weibull",
-                     rmst_horizon = tau_rmst,
+                     rmst_horizon = tau_rmst, init = 0.1,
                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
@@ -739,12 +748,13 @@ headline.
 
 The question it answers here is whether age or ISS stage III changes how the
 hazard moves over follow-up, not only its level. The Weibull fit above is
-extended with both:
+extended with both. The coefficients of the shape are per unit of their
+covariate too, so the range of the starting values matters even more here:
 
 ```{r shape-regression}
 fit_weibull_shape <- mlumr(net, model = "spfa", distribution = "weibull",
                            aux_regression = ~ age + iss_stage3,
-                           rmst_horizon = tau_rmst,
+                           rmst_horizon = tau_rmst, init = 0.1,
                            chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                            refresh = 0)
 shape <- fit_weibull_shape$summary
