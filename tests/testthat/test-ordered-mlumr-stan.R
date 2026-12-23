@@ -129,7 +129,7 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
   # would leave the unit as matched.
   mm <- suppressMessages(suppressWarnings(calculate_loo(
     fit, unit = "observation",
-    moment_match = list(refit = 1L, refit_adapt_delta = 0.999)
+    moment_match = list(refit = 1L, refit_seed = 2026L, refit_adapt_delta = 0.999)
   )))
   expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
   expect_identical(nrow(mm$refit), 1L)

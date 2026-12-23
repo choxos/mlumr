@@ -530,7 +530,8 @@
               "at the largest tree depth %d, largest Rhat %s, smallest bulk and ",
               "tail effective sizes %s and %s)%s"
             ), as.integer(s$divergent), as.integer(s$treedepth),
-            format(signif(s$rhat, 3)), format(round(s$ess_bulk)),
+            # Rounded up, so an Rhat just above 1.01 does not print as 1.01.
+            format(ceiling(1000 * s$rhat) / 1000), format(round(s$ess_bulk)),
             format(round(s$ess_tail)),
             if (isTRUE(s$divergent > 0)) sprintf(paste0(
               "; with divergent transitions, raise moment_match$refit_adapt_delta ",

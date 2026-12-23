@@ -79,7 +79,8 @@ test_that("a study refit without its data scores its integrated term", {
   j <- which.min(plain$diagnostics$pareto_k)
   res <- suppressMessages(suppressWarnings(calculate_loo(
     fit, unit = "study",
-    moment_match = list(refit = j, refit_iter = 4000L, refit_adapt_delta = 0.99)
+    moment_match = list(refit = j, refit_iter = 4000L, refit_seed = 2026L,
+                        refit_adapt_delta = 0.99)
   )))
   rf <- res$refit
   expect_identical(rf$unit, j)
