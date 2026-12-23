@@ -924,7 +924,15 @@ print.mlumr_stc <- function(x, ...) {
       "the index population.\n\n", sep = "")
 
   # An unverified estimate must not print like a verified one.
-  if (identical((x$separation %||% list())$status, "unknown")) {
+  if (identical(x$penalty, "firth")) {
+    index <- .treatment_labels(x$data)[[1L]]
+    of_index <- function(s) stats::setNames(list(s), index)
+    .print_stc_penalty(
+      if (!is.null(x$separation)) of_index(x$separation),
+      lapply(x$imputations, function(r) of_index(r$separation))
+    )
+    cat("\n")
+  } else if (identical((x$separation %||% list())$status, "unknown")) {
     cat("Separation: NOT VERIFIED (", x$separation$reason, "). Only the ",
         "fitted-value screen ran, which cannot see quasi-complete ",
         "separation.\n\n", sep = "")

@@ -296,12 +296,14 @@ test_that("a refit that fails its checks keeps the matched estimate and says why
   plain <- suppressMessages(suppressWarnings(
     calculate_loo(fit, unit = "aggregate", moment_match = list(max_iters = 3L))
   ))
-  r <- .refit_mocked(fit, function(m) stored, rhat = 1.2, max_iters = 3L,
+  r <- .refit_mocked(fit, function(m) stored, rhat = 1.0104, max_iters = 3L,
                      refit = 121L)
   res <- r$res
   expect_identical(res$moment_match$status, plain$moment_match$status)
   expect_identical(res$pointwise, plain$pointwise)
   expect_match(res$refit$result, "did not pass the convergence checks", fixed = TRUE)
+  # An Rhat just above the limit of 1.01 does not print as the limit.
+  expect_match(res$refit$result, "largest Rhat 1.011", fixed = TRUE)
   expect_match(r$msg, "Not refitted, so their matched estimates stand: all aggregate rows",
                fixed = TRUE)
 })

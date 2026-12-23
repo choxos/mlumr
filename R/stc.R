@@ -229,6 +229,12 @@
 #'   shape and without `aux_regression`. Each time is used as given: to compare like with like, pass the
 #'   fit's fitted prediction times (`fit$stan_data$pred_times`), at which
 #'   [marginal_effects()] reads them. Refused for other data.
+#' @param penalty For binary patients: `"none"` (default) fits the outcome
+#'   model by maximum likelihood and refuses separated outcomes; `"firth"`
+#'   fits it by penalized likelihood, whose estimate is finite for them too
+#'   (see the section on the penalized outcome model). Ordered data with two
+#'   categories and binary patients paired with counts take it as well.
+#'   Refused where `stc()` fits no binary outcome model.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies in the binomial, normal,
@@ -422,6 +428,67 @@
 #' `glm()` of the binary comparison, with its covariance, so the rows equal
 #' those of binary data.
 #'
+#' @section Penalized outcome model of binary patients:
+#' Where a combination of the covariates separates the patients with the
+#' event from those without, or no patient or every patient has the event,
+#' the maximum likelihood estimate of the outcome model is not finite and
+#' `stc()` refuses the fit. `penalty = "firth"` gives a finite one. The
+#' slopes maximize the log likelihood plus half the log determinant of the
+#' expected information, Jeffreys' prior as a penalty: for the logit link
+#' the bias-reducing penalty of Firth (1993), which Heinze and Schemper
+#' (2002) proposed for separated data. Kosmidis and Firth (2021) show for the
+#' logit, probit and complementary log-log links that this estimate is finite
+#' whenever the design has full rank. Their model has no offset; with the
+#' follow-up offset of binary patients paired with counts the finiteness was
+#' checked numerically only. In a small data set the penalized likelihood can
+#' have several local maxima, mostly under the complementary log-log link; the
+#' fit is started from several points and keeps the highest maximum it
+#' reaches, which is not proof that there is no higher one. Collinear
+#' covariates are refused as without the penalty. The penalty is never chosen
+#' for you: the refusal names it.
+#'
+#' The penalty also draws the predicted probabilities toward 1/2 (logit and
+#' probit) or about 0.8 (complementary log-log), and the standardized risk is
+#' an average of predictions. So the intercept is estimated again by maximum
+#' likelihood with the penalized slopes held fixed, as Puhr et al. (2017)
+#' proposed for the logit link; the mean fitted probability of the patients
+#' is then their observed proportion under that link. Where no patient or
+#' every patient has the event, that likelihood has no finite maximum either,
+#' and the intercept takes its own one-parameter penalized fit: with zero
+#' slopes and the logit link, `(r + 0.5) / (n + 1)`, the correction of
+#' [naive()].
+#'
+#' For separated data the likelihood sets no limit to the separating
+#' coefficients, so their size comes from the penalty and not from the data.
+#' A standardized effect that rests on them does too. The printout says when
+#' the data are separated, and `separation` records it. [mlumr()] is the
+#' alternative: its prior is stated, can be changed and can be varied in
+#' [prior_sensitivity()].
+#'
+#' The intervals are the delta-method ones, with the inverse expected
+#' information at the estimate as the covariance. In simulations of nine
+#' designs (30 to 200 patients, true standardized risks from 0.01 to 0.63, all
+#' three links, 2000 samples each) the 95% intervals of the link-scale effect,
+#' the risk difference and the standardized risk covered the truth in 94% to
+#' 99% of all samples. In the samples that were separated they can fall short:
+#' in the seven designs that gave such samples at a risk of 5% or more, the
+#' interval of the risk difference covered in 89% to 96% of them. With 150
+#' patients, four covariates and a risk of 5%, the risk of the separated
+#' samples was underestimated by 0.017 on average, and every interval of the
+#' risk difference that missed lay below the truth. With 30 patients and a
+#' strong covariate the interval of the standardized risk covered in 87% of the
+#' 78 separated samples; with a stronger one, in 96% of 721. With a risk of 1%
+#' in 60 patients the intervals were wide and covered in 97% to 99% of all
+#' samples.
+#'
+#' In the samples that were not separated the root mean squared errors of the
+#' three quantities were at most 2% above those of maximum likelihood, and
+#' mostly below. The second estimate of the intercept is what keeps a low risk
+#' low: without it the standardized risk was 0.070 on average where the truth
+#' was 0.053, and 0.025 where it was 0.010. It has a price: the root mean
+#' squared errors were up to 5% larger with it at risks between 0.2 and 0.7,
+#' and that of the link-scale effect was 11% larger at the risk of 0.053.
+#'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
 #' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
@@ -541,7 +608,9 @@
 #'   separation), and `"not_applicable"` for other outcome models. A
 #'   separated fit, a count fit with no events, and a count fit whose
 #'   finite maximum the exact check could not confirm are refused rather
-#'   than returned.
+#'   than returned. For binary patients `penalty` records the argument; under
+#'   `"firth"` the fit is returned whatever the check finds, `status` can be
+#'   `"separated"`, and `"unknown"` means that the check did not run.
 #' @importFrom stats gaussian poisson dnorm
 #' @export
 #'
@@ -573,6 +642,21 @@
 #' data. *Research Synthesis Methods*, 13(6), 716-744.
 #' \doi{10.1002/jrsm.1565}
 #'
+#' Firth D (1993). Bias reduction of maximum likelihood estimates.
+#' *Biometrika*, 80(1), 27-38. \doi{10.1093/biomet/80.1.27}
+#'
+#' Heinze G, Schemper M (2002). A solution to the problem of separation in
+#' logistic regression. *Statistics in Medicine*, 21(16), 2409-2419.
+#' \doi{10.1002/sim.1047}
+#'
+#' Kosmidis I, Firth D (2021). Jeffreys-prior penalty, finiteness and
+#' shrinkage in binomial-response generalized linear models. *Biometrika*,
+#' 108(1), 71-82. \doi{10.1093/biomet/asaa052}
+#'
+#' Puhr R, Heinze G, Nold M, Lusa L, Geroldinger A (2017). Firth's logistic
+#' regression with rare events: accurate effect estimates and predictions?
+#' *Statistics in Medicine*, 36(14), 2302-2317. \doi{10.1002/sim.7273}
+#'
 #' @examples
 #' \dontrun{
 #' result <- stc(dat)
@@ -599,8 +683,10 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_knots = 7L, knots = NULL, aux_by = ".study",
                 mspline_degree = NULL, population = NULL,
                 pool = c("none", "treatment"), weights = NULL,
-                at_time = NULL, aux_regression = NULL) {
+                at_time = NULL, aux_regression = NULL,
+                penalty = c("none", "firth")) {
 
+  penalty <- match.arg(penalty)
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(stc, match.call(), environment()))
   }
@@ -624,6 +710,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   family <- data$family %||% "binomial"
   z <- .z_from_conf_level(conf_level)
+  if (penalty != "none") .stc_refuse_penalty(data, family)
 
   if (family == "survival") {
     shared <- .resolve_aux_strata(aux_by) == 1L
@@ -711,12 +798,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   if (identical(family, "ordered")) {
     return(.stc_mark_patients(
-      .stc_ordered(data, link, conf_level, population, pool, weights), data
+      .stc_ordered(data, link, conf_level, population, pool, weights,
+                   penalty), data
     ))
   }
   if (.is_network_data(data)) {
     return(.stc_mark_patients(
-      .stc_network(data, link, conf_level, population, pool, weights), data
+      .stc_network(data, link, conf_level, population, pool, weights,
+                   penalty), data
     ))
   }
 
@@ -744,7 +833,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   model <- .stc_outcome_model(ipd, cov_names, ipd_family,
                               if (timed) "cloglog" else link_resolved,
-                              timed = timed)
+                              timed = timed, penalty = penalty)
   fit <- model$fit
   inv_phi <- model$inv_phi
   glm_params <- model$params
@@ -797,8 +886,28 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
 
   out$separation <- glm_params$separation
+  if (ipd_family == "binomial") out$penalty <- penalty
   class(out) <- c("mlumr_stc", "list")
   out
+}
+
+#' Refuse a penalty where stc() fits no binary outcome model
+#' @noRd
+.stc_refuse_penalty <- function(data, family) {
+  fits <- if (family == "binomial" ||
+                (family == "ordered" && length(data$categories) == 2L)) {
+    if (!is.null(data$ipd)) return(invisible())
+    "these data hold aggregate sources only, so stc() fits no outcome model"
+  } else if (family == "survival") {
+    "survival STC fits survival curves"
+  } else if (family == "ordered") {
+    paste("the outcome model of ordered data with more than two categories",
+          "is a cumulative link model")
+  } else {
+    paste0("the outcome model of family = '", family, "' is not binary")
+  }
+  stop("`penalty = \"firth\"` penalizes the outcome model of binary ",
+       "patients; ", fits, ".", call. = FALSE)
 }
 
 #' Fit the STC outcome model to the patients of one arm
@@ -811,12 +920,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @param timed For binary patients paired with count data: the binomial
 #'   model takes the offset `log(.follow_up)`, so that under the
 #'   complementary log-log link its linear predictor is the log rate.
+#' @param penalty For the binomial family, `"firth"` for the penalized fit of
+#'   [.stc_scoring_fit()].
 #' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
 #'   for the negative binomial family) and `params`, the checked
 #'   coefficients, their covariance and the separation status.
 #' @noRd
 .stc_outcome_model <- function(ipd, cov_names, family, link_resolved,
-                               inv_phi = NULL, timed = FALSE) {
+                               inv_phi = NULL, timed = FALSE,
+                               penalty = "none") {
   if (family == "negbinomial" && !is.null(inv_phi)) {
     formula <- .stc_formula(cov_names, family)
     fit <- glm(formula, family = poisson(link = "log"), data = ipd)
@@ -863,10 +975,23 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       start <- c(log(mean_outcome),
                  rep(0, ncol(stats::model.matrix(formula, ipd)) - 1L))
     }
-    fit <- glm(formula, family = glm_family, data = ipd, start = start)
+    fit <- if (penalty == "firth") {
+      glm(formula, family = glm_family, data = ipd,
+          method = .stc_scoring_fit)
+    } else {
+      glm(formula, family = glm_family, data = ipd, start = start)
+    }
+    # glm() bounds a probability at zero and one within rounding, and with it
+    # the likelihood of a patient fitted on the wrong side, so it can report
+    # convergence far from the maximum, which has no such bound.
+    if (family == "binomial" && penalty == "none" &&
+          any(abs(fit$y - stats::fitted(fit)) >= 1 - 4 * .Machine$double.eps)) {
+      fit <- glm(formula, family = glm_family, data = ipd,
+                 method = function(...) .stc_scoring_fit(..., penalized = FALSE))
+    }
   }
   list(fit = fit, inv_phi = inv_phi,
-       params = .stc_glm_parameters(fit, family))
+       params = .stc_glm_parameters(fit, family, penalty))
 }
 
 #' Build the STC GLM formula without assuming syntactic covariate names
@@ -889,15 +1014,20 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
 #' Validate fitted STC GLM parameters before delta-method calculations
 #' @noRd
-.stc_glm_parameters <- function(fit, family) {
+.stc_glm_parameters <- function(fit, family, penalty = "none") {
   if (!isTRUE(fit$converged)) {
-    stop("STC GLM did not converge; check the IPD model or use mlumr().",
-         call. = FALSE)
+    stop("STC GLM did not converge; check the IPD model or use ",
+         if (family == "binomial" && penalty == "none") {
+           "penalty = \"firth\" or "
+         }, "mlumr().", call. = FALSE)
   }
   # Decided before the coefficients are read: a fit with no finite maximum
   # can stop at finite numbers.
   separation <- if (.is_count_family(family)) {
     .stc_refuse_count_recession(fit, family)
+  } else if (penalty == "firth") {
+    # The estimate is finite either way, so the check only informs.
+    .stc_separation_status(.stc_drop_offset(fit))
   } else {
     .stc_refuse_separation(fit)
   }
@@ -906,13 +1036,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # dispersion would otherwise estimate it.
   V <- if (.is_count_family(family)) vcov(fit, dispersion = 1) else vcov(fit)
   if (anyNA(beta_hat) || anyNA(V)) {
-    stop(
-      paste(
-        "STC GLM produced aliased coefficients or covariance terms.",
-        "Check for collinear covariates or insufficient variation."
-      ),
-      call. = FALSE
-    )
+    .stc_stop_aliased()
   }
   if (any(!is.finite(beta_hat)) || any(!is.finite(V))) {
     stop(
@@ -927,6 +1051,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   list(beta_hat = beta_hat, V = V, separation = separation)
 }
 
+#' Refuse an outcome model with a rank-deficient design
+#' @noRd
+.stc_stop_aliased <- function() {
+  stop("STC GLM produced aliased coefficients or covariance terms. Check for ",
+       "collinear covariates or insufficient variation.", call. = FALSE)
+}
 
 #' Refuse a count fit whose likelihood has no finite maximum
 #'
@@ -1180,28 +1310,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                      "test does not apply")
     )))
   }
-  if (!is.null(fit$offset)) {
-    # glm() bounds a probability at zero and one within rounding, and with
-    # it the likelihood of a patient fitted on the wrong side, so it can
-    # report convergence far from the maximum, which has no such bound.
-    if (any(abs(fit$y - stats::fitted(fit)) >= 1 - 4 * .Machine$double.eps)) {
-      stop("The STC outcome model did not reach its maximum: the fitted rate ",
-           "gives the outcome of a patient a probability of zero. The ",
-           "events of patients with a very short follow-up do not fit one ",
-           "rate with the patients followed for longer; check `follow_up`, ",
-           "or use mlumr().", call. = FALSE)
-    }
-    # An offset (the follow-up of binary patients paired with counts) only
-    # shifts the linear predictor, so whether the outcomes are separated is
-    # a question of the design alone, while a fitted probability is near
-    # zero or one for a very short or long follow-up too. glm() also refits
-    # the null model of an offset fit with its `method`, which the linear
-    # program cannot be. So both read the same design without the offset.
-    screen <- data.frame(.y = fit$y)
-    screen$.X <- stats::model.matrix(fit)
-    fit <- suppressWarnings(glm(.y ~ .X - 1, family = binomial(),
-                                data = screen))
-  }
+  fit <- .stc_drop_offset(fit)
   mu <- stats::fitted(fit)
   mu <- mu[is.finite(mu)]
   if (!length(mu)) {
@@ -1216,7 +1325,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   if (all(mu < eps | mu > 1 - eps)) {
     stop("The STC outcome model is separated: every fitted probability sits ",
          "at 0 or 1, so the maximum likelihood estimate is not finite. Use ",
-         "mlumr(), whose prior makes the posterior proper.", call. = FALSE)
+         "mlumr(), whose prior makes the posterior proper, or ",
+         "penalty = \"firth\", the penalized fit.", call. = FALSE)
   }
   exact <- .stc_separation_status(fit)
   if (identical(exact$status, "unknown")) {
@@ -1230,9 +1340,27 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("The STC outcome model is separated: a linear combination of the ",
          "covariates separates the outcome, so the maximum likelihood ",
          "estimate is not finite. Use mlumr(), whose prior makes the ",
-         "posterior proper.", call. = FALSE)
+         "posterior proper, or penalty = \"firth\", the penalized fit.",
+         call. = FALSE)
   }
   invisible(exact)
+}
+
+#' The design of a binomial fit without its offset, for the separation check
+#'
+#' An offset (the follow-up of binary patients paired with counts) only
+#' shifts the linear predictor, so whether the outcomes are separated is a
+#' question of the design alone, while a fitted probability is near zero or
+#' one for a very short or long follow-up too. `glm()` also refits the null
+#' model of an offset fit with its `method`, which the linear program cannot
+#' be. So both read the same design without the offset.
+#' @return A `glm` without an offset; `fit` itself when it has none.
+#' @noRd
+.stc_drop_offset <- function(fit) {
+  if (is.null(fit$offset)) return(fit)
+  screen <- data.frame(.y = fit$y)
+  screen$.X <- stats::model.matrix(fit)
+  suppressWarnings(glm(.y ~ .X - 1, family = binomial(), data = screen))
 }
 
 

@@ -128,7 +128,8 @@ test_that("a two-treatment study refit agrees with a refit on data cut by hand",
             0.05 + 4 * (exact_se + plain$pointwise[j, "mcse_elpd_loo"]))
   res <- suppressMessages(suppressWarnings(calculate_loo(
     fit, unit = "study",
-    moment_match = list(refit = j, refit_iter = 1500L, refit_adapt_delta = 0.95)
+    moment_match = list(refit = j, refit_iter = 1500L, refit_seed = 2026L,
+                        refit_adapt_delta = 0.95)
   )))
   rf <- res$refit
   expect_identical(rf$result, "refitted")

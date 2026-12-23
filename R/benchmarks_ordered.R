@@ -429,11 +429,12 @@
 #' @return A list: `binary`, `fit`, `beta` and `V` (the coefficients and
 #'   their covariance), `terms` (for C > 2) and `separation` (for C = 2).
 #' @noRd
-.ordered_stc_model <- function(ipd, cov_names, link, n_cat) {
+.ordered_stc_model <- function(ipd, cov_names, link, n_cat,
+                               penalty = "none") {
   formula <- .stc_formula(cov_names, "binomial")
   if (n_cat == 2L) {
     ipd[[".outcome"]] <- as.integer(ipd[[".outcome"]] == 2L)
-    m <- .stc_outcome_model(ipd, cov_names, "binomial", link)
+    m <- .stc_outcome_model(ipd, cov_names, "binomial", link, penalty = penalty)
     return(list(binary = TRUE, fit = m$fit, beta = m$params$beta_hat,
                 V = m$params$V, separation = m$params$separation))
   }
@@ -543,7 +544,8 @@
 #' over the coefficients of the models and the exceedances of the aggregate
 #' rows, so rows covary across cuts, categories, treatments and targets.
 #' @noRd
-.stc_ordered <- function(data, link, conf_level, population, pool, weights) {
+.stc_ordered <- function(data, link, conf_level, population, pool, weights,
+                         penalty = "none") {
   link <- .ordered_link(link %||% "logit")
   .z_from_conf_level(conf_level)
   categories <- data$categories
@@ -564,7 +566,7 @@
   for (a in fitted) {
     models[[a]] <- tryCatch(
       .ordered_stc_model(.bench_arm_rows(data, layout, a, "ipd"),
-                         data$covariates, link, n_cat),
+                         data$covariates, link, n_cat, penalty),
       error = function(e) {
         stop(sprintf("The outcome model of %s: %s", units$label[[a]],
                      conditionMessage(e)), call. = FALSE)
@@ -678,5 +680,6 @@
                 separation = stats::setNames(
                   lapply(models[fitted], `[[`, "separation"),
                   units$label[fitted]
-                ))
+                ),
+                penalty = if (n_cat == 2L) penalty)
 }

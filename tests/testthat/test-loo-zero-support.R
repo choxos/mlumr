@@ -163,7 +163,7 @@ test_that("a refit of each two-parameter binomial row samples and scores it", {
   expect_error(suppressWarnings(calculate_loo(fit)),
                "whose likelihood is zero", fixed = TRUE)
   res <- suppressMessages(suppressWarnings(calculate_loo(
-    fit, moment_match = list(refit = "flagged", refit_iter = 1000L,
+    fit, moment_match = list(refit = "flagged", refit_seed = 2026L,
                              refit_adapt_delta = 0.99)
   )))
   rf <- res$refit

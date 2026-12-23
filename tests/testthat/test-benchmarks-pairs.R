@@ -995,11 +995,21 @@ test_that("separation of timed binary patients is a question of the design", {
   # Twenty events by a time of 1e-12 or 1e-3 beside one event and one
   # non-event by 1: glm() stops at rates of 1e15 and 4500, the maximum is
   # near 20.
+  at_maximum <- function(time, y) {
+    score <- function(log_rate) {
+      rate <- exp(log_rate)
+      sum(ifelse(y == 1, time / expm1(rate * time), -time))
+    }
+    stats::uniroot(score, c(-5, 25), tol = 1e-12)$root - log(0.4)
+  }
   for (u in c(1e-12, 1e-3)) {
-    expect_error(fit_to(rep(c(u, 1), c(20, 2)), rep(1:0, c(21, 1))),
-                 "did not reach its maximum", fixed = TRUE)
+    time <- rep(c(u, 1), c(20, 2))
+    y <- rep(1:0, c(21, 1))
+    expect_equal(fit_to(time, y)$estimate, at_maximum(time, y),
+                 tolerance = 1e-6)
   }
   # It can stop at a rate of zero too.
-  expect_error(fit_to(rep(c(1e-9, 1e3), c(50, 20)), rep(0:1, c(49, 21))),
-               "did not reach its maximum", fixed = TRUE)
+  time <- rep(c(1e-9, 1e3), c(50, 20))
+  y <- rep(0:1, c(49, 21))
+  expect_equal(fit_to(time, y)$estimate, at_maximum(time, y), tolerance = 1e-6)
 })
