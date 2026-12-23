@@ -277,10 +277,11 @@ knitr::kable(int_check$rows[, c("study", "treatment", "resolution",
 ```
 
 The errors are in units of their budget, so a value at or below 1 is within
-it. The margins of every arm are. The four marked for review exceed only the
-budget for the change of the correlations when the points are doubled, the
-largest by about a third; the correlation of a binary with a continuous
-covariate settles slowly. What that costs an estimand is the question of `check_resolution()`, which
+it. The margins of every arm are. The six marked for review exceed only the
+budget for the change of the correlations when the points are doubled, two of
+them by less than 1% and the largest by about a third; the correlation of a
+binary with a continuous covariate settles slowly. What that costs an estimand
+is the question of `check_resolution()`, which
 `vignette("fitting-and-diagnostics")` runs on a fit of these data.
 
 ## Covariate balance and identification
@@ -374,6 +375,30 @@ knitr::kable(res_stc[grepl("SEC_300", res_stc$contrast),
              digits = 3, row.names = FALSE,
              caption = "STC log odds ratios against secukinumab 300 mg, population of FIXTURE")
 ```
+
+The refusal names another way. With `penalty = "firth"`, `stc()` fits the
+outcome models by likelihood penalized with Jeffreys' prior [@Firth1993;
+@Kosmidis2021], whose maximum is finite for separated patients too, and then
+estimates each intercept again with the slopes held fixed [@Puhr2017]. Every
+patient-level arm can then be compared with FIXTURE:
+
+```{r stc-firth}
+res_firth <- as.data.frame(stc(net, population = "FIXTURE", link = "probit",
+                               penalty = "firth"))
+res_firth <- res_firth[res_firth$adjustment == "adjusted" &
+                         res_firth$effect == "LOR", ]
+knitr::kable(res_firth[grepl("SEC_300", res_firth$contrast),
+                       c("contrast", "estimate", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "Penalized STC log odds ratios against secukinumab 300 mg, population of FIXTURE")
+```
+
+The contrasts of the UNCOVER arms hardly move, since the penalty weighs little
+beside the 345 patients or more of each arm. The interval of the separated arm is
+about twice as wide, and its estimate does not come from the data alone: they
+set no limit to the coefficient of previous systemic therapy in that arm, so the
+penalty sets its size. The printed result of `stc()` names the arms for which
+this holds.
 
 ## Fitting the ML-UMR models
 
