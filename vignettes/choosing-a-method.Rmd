@@ -303,27 +303,27 @@ fit_spfa <- mlumr(net, model = "spfa", prior_beta = prior_b,
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 3 finished in 36.5 seconds.
-#> Chain 2 finished in 37.5 seconds.
-#> Chain 1 finished in 37.7 seconds.
-#> Chain 4 finished in 38.3 seconds.
+#> Chain 3 finished in 38.9 seconds.
+#> Chain 2 finished in 40.0 seconds.
+#> Chain 1 finished in 40.9 seconds.
+#> Chain 4 finished in 41.8 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 37.5 seconds.
-#> Total execution time: 38.6 seconds.
+#> Mean chain execution time: 40.4 seconds.
+#> Total execution time: 42.1 seconds.
 fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes,
                      prior_beta = prior_b,
                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 1 finished in 41.8 seconds.
-#> Chain 3 finished in 42.3 seconds.
-#> Chain 2 finished in 44.0 seconds.
-#> Chain 4 finished in 44.4 seconds.
+#> Chain 1 finished in 43.8 seconds.
+#> Chain 3 finished in 44.4 seconds.
+#> Chain 2 finished in 45.8 seconds.
+#> Chain 4 finished in 46.4 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 43.1 seconds.
-#> Total execution time: 44.7 seconds.
+#> Mean chain execution time: 45.1 seconds.
+#> Total execution time: 46.8 seconds.
 ```
 
 ## A comparison table
@@ -410,7 +410,7 @@ forest_df <- with(comparison,
              est = LOR, lo = CI_lower, hi = CI_upper))
 mlumr_forest(forest_df, ref_line = 0,
              x = "Log odds ratio",
-             title = "Methods compared: contrasts with secukinumab 300 mg",
+             title = "Contrasts with secukinumab 300 mg by method",
              subtitle = "ML-UMR shown in two target populations")
 ```
 
@@ -643,28 +643,28 @@ fit_trt <- mlumr(net, model = "spfa", intercepts = "treatment",
                  warmup = 1000, seed = 2026, refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 2 finished in 17.3 seconds.
-#> Chain 3 finished in 17.8 seconds.
-#> Chain 1 finished in 18.5 seconds.
-#> Chain 4 finished in 18.7 seconds.
+#> Chain 2 finished in 20.0 seconds.
+#> Chain 3 finished in 20.7 seconds.
+#> Chain 1 finished in 21.4 seconds.
+#> Chain 4 finished in 21.4 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 18.1 seconds.
-#> Total execution time: 19.1 seconds.
+#> Mean chain execution time: 20.9 seconds.
+#> Total execution time: 21.9 seconds.
 fit_hier <- mlumr(net, model = "spfa", intercepts = "hierarchical",
                   prior_het = prior_normal(0, 0.5), prior_beta = prior_b,
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                   refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 1 finished in 103.3 seconds.
-#> Chain 3 finished in 106.7 seconds.
-#> Chain 4 finished in 107.8 seconds.
-#> Chain 2 finished in 108.6 seconds.
+#> Chain 1 finished in 108.3 seconds.
+#> Chain 2 finished in 113.1 seconds.
+#> Chain 3 finished in 113.7 seconds.
+#> Chain 4 finished in 113.6 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 106.6 seconds.
-#> Total execution time: 108.7 seconds.
+#> Mean chain execution time: 112.2 seconds.
+#> Total execution time: 114.2 seconds.
 ```
 
 The contrasts answer slightly different questions. Under study intercepts they
@@ -778,14 +778,14 @@ fit_hier_thin <- mlumr(net, model = "spfa", intercepts = "hierarchical",
                        seed = 2026, refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 1 finished in 95.8 seconds.
-#> Chain 2 finished in 100.4 seconds.
-#> Chain 4 finished in 101.3 seconds.
-#> Chain 3 finished in 102.2 seconds.
+#> Chain 1 finished in 98.3 seconds.
+#> Chain 4 finished in 102.1 seconds.
+#> Chain 2 finished in 104.6 seconds.
+#> Chain 3 finished in 104.4 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 99.9 seconds.
-#> Total execution time: 102.6 seconds.
+#> Mean chain execution time: 102.4 seconds.
+#> Total execution time: 104.9 seconds.
 #> Warning: Some Rhat values > 1.01 (max = 1.021). Chains may not have fully converged.
 #> Warning: Some ESS values < 400 (min = 270.2). Consider running more iterations.
 #> Warning: Some tail-ESS values < 400 (min = 219.3). Tail quantiles (e.g. 2.5%/97.5%) may be
@@ -891,14 +891,14 @@ fit_agd_wide <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
 #>   Seed: 2026
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 1 finished in 85.4 seconds.
-#> Chain 2 finished in 94.8 seconds.
-#> Chain 4 finished in 99.9 seconds.
-#> Chain 3 finished in 104.9 seconds.
+#> Chain 1 finished in 104.4 seconds.
+#> Chain 2 finished in 114.9 seconds.
+#> Chain 4 finished in 121.3 seconds.
+#> Chain 3 finished in 127.6 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 96.3 seconds.
-#> Total execution time: 105.3 seconds.
+#> Mean chain execution time: 117.0 seconds.
+#> Total execution time: 128.2 seconds.
 #> Warning: Some Rhat values > 1.05 (max = 1.226). Chains have likely not converged.
 #> Warning: Some ESS values < 400 (min = 12.51). Consider running more iterations.
 #> Warning: Some tail-ESS values < 400 (min = 40.5). Tail quantiles (e.g. 2.5%/97.5%) may be
@@ -935,14 +935,14 @@ fit_agd <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
                  refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 3 finished in 83.4 seconds.
-#> Chain 2 finished in 87.5 seconds.
-#> Chain 1 finished in 88.0 seconds.
-#> Chain 4 finished in 96.1 seconds.
+#> Chain 3 finished in 102.1 seconds.
+#> Chain 1 finished in 105.7 seconds.
+#> Chain 2 finished in 108.6 seconds.
+#> Chain 4 finished in 117.0 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 88.7 seconds.
-#> Total execution time: 96.6 seconds.
+#> Mean chain execution time: 108.3 seconds.
+#> Total execution time: 117.8 seconds.
 max(fit_agd$summary$Rhat, na.rm = TRUE)
 #> [1] 1.003545
 slopes <- function(fit, label) {
@@ -1118,14 +1118,14 @@ pair_spfa <- mlumr(dat, model = "spfa", prior_beta = prior_b,
                    chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 1 finished in 1.2 seconds.
-#> Chain 3 finished in 1.2 seconds.
-#> Chain 2 finished in 1.4 seconds.
-#> Chain 4 finished in 1.3 seconds.
+#> Chain 1 finished in 1.5 seconds.
+#> Chain 2 finished in 1.7 seconds.
+#> Chain 3 finished in 1.4 seconds.
+#> Chain 4 finished in 1.5 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 1.3 seconds.
-#> Total execution time: 1.7 seconds.
+#> Mean chain execution time: 1.5 seconds.
+#> Total execution time: 2.3 seconds.
 pair_relaxed <- mlumr(dat, model = "relaxed", prior_beta = prior_b,
                       chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 #> Warning: Relaxed model with 1 AgD row(s), 1 of them distinct, and 3 covariate(s): the comparator
@@ -1134,14 +1134,14 @@ pair_relaxed <- mlumr(dat, model = "relaxed", prior_beta = prior_b,
 #> `prior_beta_comparator`, or use model = "spfa".
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 2 finished in 6.3 seconds.
-#> Chain 1 finished in 6.9 seconds.
-#> Chain 3 finished in 6.7 seconds.
-#> Chain 4 finished in 6.8 seconds.
+#> Chain 2 finished in 7.8 seconds.
+#> Chain 4 finished in 8.2 seconds.
+#> Chain 1 finished in 9.0 seconds.
+#> Chain 3 finished in 8.8 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 6.7 seconds.
-#> Total execution time: 7.2 seconds.
+#> Mean chain execution time: 8.4 seconds.
+#> Total execution time: 9.4 seconds.
 ```
 
 
