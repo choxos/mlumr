@@ -1814,9 +1814,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     if (!is.null(p)) w <- w * p
     w <- w / sum(w)
     h_min <- min(h)
-    e <- exp(h_min + log(expm1(h - h_min)))
+    # exp(h) - exp(h_min) from the larger of the two, whose factor
+    # 1 - exp(h_min - h) cannot overflow however far apart they are.
+    e <- exp(h + log(-expm1(h_min - h)))
     big_l <- log1p(sum(w * expm1(-e)))
-    log_hazard <- h_min + log1p(-big_l / exp(h_min))
+    log_hazard <- .logspace_add(h_min, log(-big_l))
     # The gradient sum(w z exp(-z) x) / (S H), each weight on the log scale.
     omega <- exp(log(w) + h - log_hazard - e - big_l)
     return(list(score = log_hazard - log(t[[1L]]),

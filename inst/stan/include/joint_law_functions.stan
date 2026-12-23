@@ -148,20 +148,32 @@ real joint_levels_part(vector l1, vector l2, data array[] int b, data int a,
       real below = logit(s * 1.0 / t) - max(theta);
       real above = logit(s * 1.0 / t) - min(theta);
       tau = 0.5 * (below + above);
-      for (it in 1:60) {
+      // An ordinary bracket takes a few steps. One as wide as exp(eta) of
+      // the complementary log-log link takes one step per factor of two, at
+      // most the 1100 or so between the largest double and adjacent ones.
+      for (it in 1:1100) {
         real gap = dot_product(to_vector(c), inv_logit(theta + tau)) - s;
         if (abs(gap) < 0.5) break;
         if (gap > 0) above = tau; else below = tau;
         tau = 0.5 * (below + above);
+        // The ends are adjacent numbers.
+        if (tau <= below || tau >= above) break;
       }
     }
-    for (i in 1:n) {
-      real whole = log_sum_exp(x[i] + tau, y[i]);
-      lp[i] = x[i] + tau - whole;
-      lq[i] = y[i] - whole;
-      out += c[i] * whole - lfact[c[i] + 1];
+    // c_i log(e^(x_i + tau) + e^(y_i)) from the larger term of each column,
+    // with the multiples of tau counted apart: risks far apart give a large
+    // tau, whose multiples cancel and would leave their rounding.
+    {
+      int over = 0;
+      for (i in 1:n) {
+        real d = x[i] - y[i] + tau;
+        lp[i] = -log1p_exp(-d);
+        lq[i] = -log1p_exp(d);
+        if (d > 0) over += c[i];
+        out += c[i] * (d > 0 ? x[i] - lp[i] : y[i] - lq[i]) - lfact[c[i] + 1];
+      }
+      if (over != s) out += (over - s) * tau;
     }
-    out -= s * tau;
     // `state` holds P(Y_1 + ... + Y_i = lo), ..., P(... = hi).
     {
       vector[s + 1] state;
@@ -224,9 +236,7 @@ vector joint_cell_log(vector log_pi, array[] int cell_in) {
 // points. At L = 2, `C` and `base` hold the event summands at rows `pos[1]` to
 // `pos[1] + len[1] - 1` and the non-event summands at `pos[2]` on; with more
 // levels the sums are formed from the margins `h` and `r` and `log_pi`. `den`
-// is log Z(pi, h). Under the complementary log-log link a predictor beyond the
-// log of the largest double has event probability one, written so, so that
-// no derivative is formed at an infinite rate.
+// is log Z(pi, h).
 real joint_law(array[] vector eta_cell, data array[] int cell_in, data int link,
                data matrix C, data vector base, data array[] int pos,
                data array[] int len, data real den, data vector log_pi,
@@ -237,19 +247,10 @@ real joint_law(array[] vector eta_cell, data array[] int cell_in, data int link,
   for (c in 1:K) {
     if (cell_in[c]) {
       int m = num_elements(eta_cell[c]);
-      vector[m] e;
-      vector[m] f;
-      for (i in 1:m) {
-        if (link == 3 && eta_cell[c][i] > 709.782712893384) {
-          e[i] = 0;
-          f[i] = negative_infinity();
-        } else {
-          e[i] = log_event_prob_binary(eta_cell[c][i], link);
-          f[i] = log_nonevent_prob_binary(eta_cell[c][i], link);
-        }
-      }
-      le[c] = joint_alive_lse(e) - log(m);
-      lf[c] = joint_alive_lse(f) - log(m);
+      le[c] = joint_alive_lse(log_event_prob_binary_vec(eta_cell[c], link))
+              - log(m);
+      lf[c] = joint_alive_lse(log_nonevent_prob_binary_vec(eta_cell[c], link))
+              - log(m);
     }
   }
   if (K > 4) {

@@ -19,7 +19,7 @@ real log_mean_surv(int dist, real t, vector eta, vector log_w, real aux,
   int n = num_elements(eta);
   vector[n] log_s;
   for (i in 1:n) log_s[i] = log_surv_scalar(dist, t, eta[i], aux, aux2);
-  return log_sum_exp(log_w + log_s);
+  return log_wmean_prob(log_s, log_w);
 }
 
 // Standardized log hazard, log sum_i w_i f(t | eta_i) - log sum_i w_i S(t |
@@ -102,7 +102,7 @@ real log_mean_surv(int dist, real t, vector eta, vector log_w, vector aux,
   int n = num_elements(eta);
   vector[n] log_s;
   for (i in 1:n) log_s[i] = log_surv_scalar(dist, t, eta[i], aux[i], aux2[i]);
-  return log_sum_exp(log_w + log_s);
+  return log_wmean_prob(log_s, log_w);
 }
 
 // The standardized survival itself.

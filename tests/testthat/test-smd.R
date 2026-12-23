@@ -454,6 +454,14 @@ test_that("a log-link SMD is finite where its mean difference overflows", {
   expect_identical(md[[1]], -Inf)
   expect_equal(smd_draws(fit, newdata = nd)[[1]],
                -sqrt(2) * (1 + exp(-2)) / (1 - exp(-2)), tolerance = 1e-12)
+  # The same rows as the fit's index population, whose stored difference is
+  # -Inf: the log marginal means of the program are read instead.
+  fit$stan_data$X_ipd <- cbind(c(-1, 1), 0)
+  fit$draws$delta_index <- -Inf
+  fit$draws$link_y_index_index <- -711
+  fit$draws$link_y_comparator_index <- 711 + log(cosh(1))
+  expect_equal(smd_draws(fit, population = "index")[[1]],
+               -sqrt(2) * (1 + exp(-2)) / (1 - exp(-2)), tolerance = 1e-12)
 })
 
 # A draw is rescaled only when one of its conditional means overflows, so

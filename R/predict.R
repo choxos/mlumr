@@ -1749,8 +1749,14 @@ marginal_effects <- function(object,
       pw <- .fit_point_weights(sd)
       if (!is.null(pw)) w <- w * as.vector(pw) * n_int
     }
+    # Under the log link the log marginal means the program reports, so an
+    # SMD stays finite where the mean difference overflows.
+    logs <- if (identical(object$link, "log")) {
+      cols <- paste0("link_y_", c("index", "comparator"), "_", p)
+      if (all(cols %in% names(object$draws))) unname(as.list(object$draws[cols]))
+    }
     effect_draws[[paste0("smd_", p)]] <- .smd_from_md(
-      object, object$draws[[paste0("delta_", p)]], x, w, standardize_by
+      object, object$draws[[paste0("delta_", p)]], x, w, standardize_by, logs
     )
   }
   effect_draws <- as.data.frame(effect_draws)
@@ -2091,6 +2097,10 @@ marginal_effects <- function(object,
 
   s_idx <- NULL
   s_cmp <- NULL
+  # On the log scale, the sums of expm1(log S) beside those of S, for a mean
+  # survival near one (.log_mean_near_one()).
+  m_idx <- 0
+  m_cmp <- 0
   decay_idx <- NULL
   decay_cmp <- NULL
   add_decay <- function(total, s) {
@@ -2106,6 +2116,10 @@ marginal_effects <- function(object,
                            "comparator", log_scale, x = x)
     decay_idx <- add_decay(decay_idx, si)
     decay_cmp <- add_decay(decay_cmp, sc)
+    if (log_scale) {
+      m_idx <- m_idx + expm1(si)
+      m_cmp <- m_cmp + expm1(sc)
+    }
     if (is.null(s_idx)) {
       s_idx <- si
       s_cmp <- sc
@@ -2120,7 +2134,9 @@ marginal_effects <- function(object,
   share <- list(index = .decay_share(decay_idx$max, decay_idx$total),
                 comparator = .decay_share(decay_cmp$max, decay_cmp$total))
   if (log_scale) {
-    list(index = s_idx - log(n_target), comparator = s_cmp - log(n_target),
+    list(index = .log_mean_near_one(s_idx - log(n_target), m_idx / n_target),
+         comparator = .log_mean_near_one(s_cmp - log(n_target),
+                                         m_cmp / n_target),
          share = share)
   } else {
     list(index = s_idx / n_target, comparator = s_cmp / n_target,

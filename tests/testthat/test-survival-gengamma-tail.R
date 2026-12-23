@@ -409,3 +409,51 @@ test_that("the lognormal hazard uses the series where the difference cannot hold
   expect_true(grepl("z > 20", body, fixed = TRUE))
   expect_true(grepl("74 * iz2", body, fixed = TRUE))
 })
+
+test_that("a gamma argument near zero has a finite gradient", {
+  skip_on_cran()
+  # A generalized gamma of shape k = 1e-6 censored at time 1 whose argument
+  # is exp(-744): positive, but its power k - 1 overflows. The survival is 1
+  # - exp(k log x) / Gamma(k + 1), whose derivative in log x is closed.
+  k <- 1e-6
+  rows <- data.frame(trt = "A", x = c(0, 1, 0), time = c(1, 0.5, 0.6),
+                     status = c(0, 1, 1))
+  ipd <- set_ipd(rows, "trt", covariates = "x", family = "survival",
+                 time = "time", status = "status")
+  agd <- set_agd_surv(data.frame(trt = "B", time = c(0.5, 0.6, 0.7, 0.4),
+                                 status = 1, x_mean = 0, x_sd = 1),
+                      "trt", time = "time", status = "status",
+                      cov_means = "x_mean", cov_sds = "x_sd",
+                      cov_types = "continuous")
+  dat <- suppressWarnings(suppressMessages(add_integration(
+    combine_data(ipd, agd), n_int = 4L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  )))
+  sd <- .surv_several_fit(dat, distribution = "gengamma", aux_by = "none",
+                          center = FALSE)$sent
+  # The same data with the censored patient a second time: the difference of
+  # the two gradients is that patient's.
+  twice <- sd
+  own_rows <- which(vapply(sd, NROW, 1L) == 3L & grepl("ipd", names(sd)))
+  for (nm in names(sd)[own_rows]) {
+    v <- sd[[nm]]
+    again <- c(1L, 1:3)
+    twice[[nm]] <- if (is.matrix(v)) v[again, , drop = FALSE] else v[again]
+  }
+  twice$n_ipd <- 4L
+  mu <- (744 + log(k)) * sqrt(k)
+  par <- c(mu, mu, 0, 0, log(k))
+  grad <- function(d) {
+    fit <- suppressWarnings(rstan::sampling(
+      stanmodels$mlumr_survival, data = d, chains = 1, iter = 1,
+      algorithm = "Fixed_param", refresh = 0, seed = 2026
+    ))
+    as.vector(rstan::grad_log_prob(fit, par))
+  }
+  own <- grad(twice)[[1L]] - grad(sd)[[1L]]
+  log_x <- -744
+  log_p <- k * log_x - lgamma(k + 1)
+  # d log x / d eta = -1 / sqrt(k) at sigma = 1.
+  expect_equal(own, k * exp(log_p) / -expm1(log_p) / sqrt(k),
+               tolerance = 1e-6)
+})

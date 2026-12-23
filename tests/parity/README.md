@@ -31,6 +31,10 @@ layout programs with those copies.
   the reuse alone. `survival_functions.stan` was refreshed again, in the
   same pull request, when the incomplete gamma tails above a shape of 500
   gained routes of their own; the four frozen models were not changed.
+  Both were refreshed once more when the averaged log survival kept a
+  cumulative hazard below the resolution of a survival near one, and when the
+  series for a small gamma argument began to take over before the argument
+  underflows.
   `binary_functions.stan`, which no frozen model includes, was refreshed
   when the plain binomial row began to form its `lgamma()` arguments in
   reals, and has not followed production since. The models are therefore 0.2.0's models with the current survival
@@ -107,6 +111,10 @@ new ones are compared with what the package fitted before.
   that froze them, so the copies are also the production files at that
   commit. They are frozen: an include may only be refreshed deliberately, with
   its hash, in the same change as the production include.
+  The averaged log survival of `survival_functions.stan` and
+  `survival_mspline_functions.stan` was refreshed so when it began to keep a
+  cumulative hazard below the resolution of a survival near one; the layout
+  programs call its helpers, so `survival-draw-identity.R` needs them here.
 * `survival-reference.R` writes the survival models in R from their
   definitions, in the layout's terms (intercepts, slope groups, shape groups,
   populations with arm weights, effects); for two-treatment data it derives

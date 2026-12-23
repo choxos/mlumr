@@ -57,7 +57,7 @@ real mspline_log_mean_surv(real h0cum, vector eta) {
   int n = num_elements(eta);
   vector[n] log_s;
   for (i in 1:n) log_s[i] = -mspline_cumhaz(h0cum, eta[i]);
-  return log_sum_exp(log_s) - log(n);
+  return log_mean_prob(log_s);
 }
 
 // Population-standardized log hazard at one time, evaluated in log space:

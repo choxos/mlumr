@@ -146,7 +146,7 @@ test_that("the other frozen includes are the production files", {
 })
 
 test_that("the frozen survival functions are in production unchanged", {
-  counts <- c(survival_functions.stan = 37L,
+  counts <- c(survival_functions.stan = 39L,
               survival_mspline_functions.stan = 6L)
   named <- character(0)
   for (inc in .function_includes) {

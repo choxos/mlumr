@@ -233,3 +233,36 @@ test_that("the two-parameter binomial takes its endpoints exactly", {
                  40 * stats::plogis(eta, log.p = TRUE), tolerance = 1e-12)
   }
 })
+
+test_that("a certain cloglog event has a finite gradient", {
+  skip_on_cran()
+  # A patient, and an aggregate row of 3 events in 10 at the predictors 0
+  # and `far`, whose rate exp(far) overflows past 709.78. The derivatives are
+  # those at a predictor of 100, where the event is as certain.
+  at <- function(ipd_x, agd_x) {
+    ipd <- set_ipd(data.frame(trt = "A", y = c(0, 1, 1), x = c(0, 1, ipd_x)),
+                   "trt", "y", "x")
+    agd <- set_agd(data.frame(trt = "B", n = 10, r = 3, x_mean = agd_x / 2,
+                              x_sd = agd_x / 2),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = "x_mean", cov_sds = "x_sd")
+    q2 <- function(p, top) ifelse(p < 0.5, 0, top)
+    dat <- suppressWarnings(add_integration(
+      combine_data(ipd, agd), n_int = 2L, verbose = FALSE,
+      x = distr(q2, top = 2 * x_mean)
+    ))
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    suppressWarnings(.several_fit(dat, link = "cloglog", center = FALSE,
+                                  prior_beta = prior_normal(0, 1000)))
+    fit <- suppressWarnings(rstan::sampling(
+      stanmodels$mlumr_binary, data = env$stan_data, chains = 1, iter = 1,
+      algorithm = "Fixed_param", refresh = 0, seed = 2026
+    ))
+    as.vector(rstan::grad_log_prob(fit, c(0, 0, 1)))
+  }
+  ref <- at(100, 100)
+  expect_equal(at(710, 100), ref, tolerance = 1e-12)
+  expect_equal(at(100, 712), ref, tolerance = 1e-12)
+})

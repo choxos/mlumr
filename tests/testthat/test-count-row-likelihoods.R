@@ -245,3 +245,38 @@ test_that("covariates named as arguments of order() are read as columns", {
   sent$X_int[1L, 1L, 1L] <- 0.5
   expect_false(.exact_row_reconciled(data, sent, 1L))
 })
+
+test_that("the moment model holds where its variances underflow", {
+  skip_on_cran()
+  # Two patients of one stratum each: the mean and the variance fix the law,
+  # so the likelihood is that of two trials of their own probabilities.
+  fun <- new.env()
+  suppressWarnings(rstan::expose_stan_functions(
+    rstan::stanc(model_code = paste(
+      "functions {", "#include include/numerical_functions.stan",
+      "#include include/binary_functions.stan",
+      "#include include/binomial2_functions.stan",
+      "#include include/binomial_moments_functions.stan", "}", sep = "\n"
+    ), isystem = dirname(stan_source_path("mlumr_binary.stan")),
+    allow_undefined = TRUE), env = fun
+  ))
+  ll <- function(r, eta, link) {
+    fun$integrated_binomial_moments_lpmf(r, 2L, eta, link, log(c(0.5, 0.5)),
+                                         c(1, 1))
+  }
+  # No event at non-event probabilities exp(-300) and exp(-500), and at
+  # exp(-400) and exp(-500), whose spread underflows as well.
+  expect_equal(ll(0L, log(c(300, 500)), 3L), -800, tolerance = 1e-12)
+  expect_equal(ll(0L, log(c(400, 500)), 3L), -900, tolerance = 1e-12)
+  expect_equal(ll(2L, c(-300, -600), 1L), -900, tolerance = 1e-12)
+  expect_equal(ll(2L, c(-1000, 2), 1L), -1000 + stats::plogis(2, log.p = TRUE),
+               tolerance = 1e-12)
+  # One certain event and one certain non-event.
+  expect_equal(ll(1L, c(-720, 720), 1L), 0, tolerance = 1e-12)
+  expect_equal(ll(0L, c(-720, 720), 1L), -720, tolerance = 1e-12)
+  expect_equal(ll(2L, c(-720, 720), 1L), -720, tolerance = 1e-12)
+  # Ordinary probabilities, for the same identity.
+  p <- stats::plogis(c(-3, -2))
+  expect_equal(ll(1L, c(-3, -2), 1L),
+               log(p[1] * (1 - p[2]) + p[2] * (1 - p[1])), tolerance = 1e-12)
+})

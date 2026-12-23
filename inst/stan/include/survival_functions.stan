@@ -458,7 +458,10 @@ real log_gamma_surv_from_log_x(real k, real log_x) {
   // `log_x = -1013.8` the survival is 0.0010127, not 1. The series reads
   // `log_x` directly and never forms `x`, so it is unaffected. A genuine
   // `log_x` of negative infinity, which is `t = 0`, still means survival 1.
-  if (x == 0 && !is_inf(log_x)) {
+  // The series takes over from -700, before `x` underflows: gamma_q()'s
+  // derivative in `x` grows as `x^(k - 1)` and overflows at a small shape
+  // while `x` is still positive.
+  if (log_x < -700 && !is_inf(log_x)) {
     real log_p = log_gamma_p_series(k, log_x);
     if (log_p >= 0) return negative_infinity();
     return log1m_exp(log_p);
@@ -1221,6 +1224,23 @@ real mean_surv(int dist, real t, vector eta, real aux, real aux2) {
   return mean(s);
 }
 
+// Log of the mean of survivals given by their logs, unweighted and with log
+// weights that sum to one. Near a mean of one the log-sum-exp form loses the
+// cumulative hazard: a log survival of -1e-20 added to a log count or weight
+// is rounded away. There the mean of expm1() of the logs, minus the mean
+// failure probability, keeps it. Past -0.5 the log-sum-exp form is the
+// accurate one, and it stays finite where the mean underflows.
+real log_mean_prob(vector log_s) {
+  real d = mean(expm1(log_s));
+  if (d > -0.5) return log1p(d);
+  return log_sum_exp(log_s) - log(num_elements(log_s));
+}
+real log_wmean_prob(vector log_s, vector log_w) {
+  real d = dot_product(exp(log_w), expm1(log_s));
+  if (d > -0.5) return log1p(d);
+  return log_sum_exp(log_w + log_s);
+}
+
 // Population-standardized (marginal) log survival at time t, in log space:
 //   log S-bar(t) = log_sum_exp_i(log S(t|eta_i)) - log(n).
 // Stays finite where the natural-scale mean(S) underflows to 0 deep in the tail,
@@ -1230,7 +1250,7 @@ real log_mean_surv(int dist, real t, vector eta, real aux, real aux2) {
   int n = num_elements(eta);
   vector[n] log_s;
   for (i in 1:n) log_s[i] = log_surv_scalar(dist, t, eta[i], aux, aux2);
-  return log_sum_exp(log_s) - log(n);
+  return log_mean_prob(log_s);
 }
 
 // Population-standardized (marginal) log hazard at time t:

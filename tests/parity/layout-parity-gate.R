@@ -1129,7 +1129,7 @@ if (do_mutations) {
   # is not finite at a whole expected count; and the slack as V - h (1 - h),
   # which loses the pair sums of two patients of small risk.
   mutate("binomial_moments", "moments_log_h_at_whole_mean",
-         "else lph = l1s + lu + h * exp(ls - l1s - lu);",
+         "else lph = l1s + lu + h * exp(ls + ch - l1s - lu);",
          "else lph = log_sum_exp(l1s + lu, ls + log(h));",
          include = "binomial_moments_functions.stan",
          reject = c(two_patients_spfa_logit = "gradient"))

@@ -728,6 +728,16 @@ test_that("the projection on a binary schedule holds at long follow-up", {
     expect_equal(exp(proj$score), 1.5e-6, tolerance = 1e-9)
     expect_equal(proj$grad[[1L]], 1, tolerance = 1e-9)
   }
+  # Log cumulative hazards of -710 and 0, more than the exponential range
+  # apart: S = (1 + exp(-1)) / 2 and the intercept derivative
+  # exp(-1) / 2 / (S H).
+  far <- s$newdata[1:2, , drop = FALSE]
+  far$x <- c(-710, 0)
+  proj <- .stc_timed_projection(s$fit, far, c(0, 1), 1, 1, 2L)
+  surv <- (1 + exp(-1)) / 2
+  expect_equal(exp(proj$score), -log(surv), tolerance = 1e-12)
+  expect_equal(proj$grad[[1L]], exp(-1) / 2 / (surv * -log(surv)),
+               tolerance = 1e-12)
   # At unequal times a survival that underflows to zero is refused by name.
   expect_error(.stc_timed_projection(s$fit, s$newdata, c(7, 0), c(4, 4),
                                      c(1, 2), s$n_int),

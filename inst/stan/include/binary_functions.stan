@@ -3,10 +3,15 @@
 
 // Exact log event and non-event probabilities. Likelihoods use these helpers
 // so extreme predictors are not changed by natural-scale probability bounds.
+// Under the complementary log-log link a predictor beyond the log of the
+// largest double has event probability one, written so: exp(eta) overflows
+// there, and its zero adjoint times infinity would make the gradient of a
+// finite likelihood NaN.
 real log_event_prob_binary(real eta, int link_code) {
   if (link_code == 1) return -log1p_exp(-eta);
   else if (link_code == 2) return std_normal_lcdf(eta);
   else if (eta < -37) return eta;
+  else if (eta > 709.782712893384) return 0;
   else return log1m_exp(-exp(eta));
 }
 
@@ -23,6 +28,7 @@ real log_nonevent_prob_binary(real eta, int link_code) {
   // log_mean_nonevent_binary(), and the marginal log odds ratio in generated
   // quantities became +inf.
   else if (link_code == 2) return std_normal_lcdf(-eta);
+  else if (eta > 709.782712893384) return negative_infinity();
   else return -exp(eta);
 }
 
