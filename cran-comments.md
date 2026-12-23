@@ -9,25 +9,27 @@ results; `NEWS.md` lists each one with the call that reproduces the results of
 
 ## R CMD check results
 
-Local `R CMD check --as-cran mlumr_0.3.0.tar.gz` on macOS FILL_IN
-(aarch64-apple-darwin23), R FILL_IN:
+Local `R CMD check --as-cran mlumr_0.3.0.tar.gz` on macOS 27.2.1
+(aarch64-apple-darwin23), R 4.6.2:
 
-* FILL_IN errors
-* FILL_IN warnings
-* FILL_IN notes
+* 0 errors
+* 0 warnings
+* 0 notes
 
 `cmdstanr` is in Suggests and is not in a mainstream repository. It is
 available from the declared
 `Additional_repositories: https://mc-stan.org/r-packages`.
 
-Tests under `--as-cran`: `[ FAIL FILL_IN | WARN FILL_IN | SKIP FILL_IN | PASS
-FILL_IN ]`. The Stan-sampling tests are marked `skip_on_cran()` because each
-one compiles or samples a model. They run in a separate CI job with
+Tests under `--as-cran`: `[ FAIL 0 | WARN 25 | SKIP 23 | PASS 2230 ]`. To keep
+the check short, CRAN runs a quick part of the suite: 30 files that cover the
+data functions, every outcome family and the functions that read a fit. The
+Stan-sampling tests in them are marked `skip_on_cran()` because each one
+samples a model. The whole suite runs in a separate CI job with
 `NOT_CRAN=true` (below).
 
 ## Test environments
 
-* local macOS FILL_IN (aarch64-apple-darwin23), R FILL_IN
+* local macOS 27.2.1 (aarch64-apple-darwin23), R 4.6.2
 * GitHub Actions, `R CMD check --no-manual --as-cran`, R release: macOS,
   Windows and Ubuntu. Status FILL_IN.
 * GitHub Actions, `R CMD check --no-manual --as-cran`, Ubuntu: R devel and
@@ -37,7 +39,7 @@ one compiles or samples a model. They run in a separate CI job with
 
 ## Reverse dependencies
 
-FILL_IN
+There are none on CRAN.
 
 ## Notes to CRAN reviewers
 
@@ -46,10 +48,10 @@ FILL_IN
   and relaxed variants of a model are now one program. They are compiled at
   install time through the standard rstantools pipeline, so installation takes
   several minutes of C++ compilation.
-* The installed size is FILL_IN Mb: `libs` FILL_IN Mb (the compiled Stan
-  models), `R` FILL_IN Mb and `doc` FILL_IN Mb. As with other Stan-backed
-  packages such as `rstanarm` and `brms`, the shared library dominates. The
-  source tarball is FILL_IN Mb.
+* The installed size is 21.2 Mb: `libs` 10.0 Mb (the compiled Stan models),
+  `R` 5.0 Mb and `doc` 4.7 Mb. As with other Stan-backed packages such as
+  `rstanarm`, the shared library is the largest part. The source tarball is
+  5.6 Mb.
 * `cmdstanr` is an optional backend. rstan is the default engine and is on
   CRAN. Examples and tests do not require cmdstanr, and the cmdstanr
   comparison code is skipped unless cmdstanr and CmdStan are available.

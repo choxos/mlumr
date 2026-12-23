@@ -1,4 +1,4 @@
-# mlumr (development version)
+# mlumr 0.3.0
 
 ## Data of more than two treatments or studies
 
