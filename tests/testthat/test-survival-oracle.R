@@ -166,26 +166,6 @@ test_that("a slope must be separated at zero slopes beside the shape", {
     expect_identical(b$oracle, c("TRUE", "shape", "shape"), label = dist)
     expect_identical(b$identified, c(TRUE, NA, NA), label = dist)
   }
-  # The shape column against differences of the Weibull log likelihood.
-  d <- data.frame(.time = c(2, 2, 2, 2, 4, 2),
-                  .start_time = c(0, 0, 0, 1, 0, 0),
-                  .delay_time = c(0, 0, 0.5, 0, 0, 0.5),
-                  .status = c(0, 1, 1, 3, 2, 2))
-  loglik <- function(mu, ls) {
-    haz <- function(u) exp(mu) * u^exp(ls)
-    from <- ifelse(d$.status == 3, d$.start_time, d$.delay_time)
-    haz(d$.delay_time) + ifelse(
-      d$.status == 0, -haz(d$.time),
-      ifelse(d$.status == 1,
-             mu + ls + (exp(ls) - 1) * log(d$.time) - haz(d$.time),
-             log(exp(-haz(from)) - exp(-haz(d$.time))))
-    )
-  }
-  mu <- log(1 / 8)
-  h <- 1e-5
-  expect_equal(.zero_slope_shape(d),
-               (loglik(mu, h) - loglik(mu, -h)) /
-                 (loglik(mu + h, 0) - loglik(mu - h, 0)), tolerance = 1e-8)
 })
 
 test_that("patients all censored at one time leave the slopes a free scale", {
@@ -218,17 +198,4 @@ test_that("patients all censored at one time leave the slopes a free scale", {
   a <- .so_x1_of(.so_both(dat, "exponential"), "A")
   expect_identical(a$oracle, "TRUE")
   expect_true(a$identified)
-})
-
-test_that("a largest matching counts what each intercept's reports can hold", {
-  enters <- rbind(c(TRUE, TRUE, FALSE), c(TRUE, FALSE, TRUE))
-  expect_equal(.match_reports(enters, c(1L, 1L)), 2)
-  expect_equal(.match_reports(enters, c(1L, 2L)), 3)
-  expect_equal(.match_reports(enters, c(0L, 5L)), 2)
-  # Three unknowns, one intercept: 2 and 3 are dependent there.
-  apart <- function(a, set) a != 1L || !all(2:3 %in% set)
-  expect_equal(.match_reports(matrix(TRUE, 1L, 3L), 3L, apart), 2)
-  # A chain: 1 gives its place to 3 only by moving to the second intercept.
-  chain <- rbind(c(TRUE, FALSE, TRUE), c(TRUE, TRUE, FALSE))
-  expect_equal(.match_reports(chain, c(1L, 2L)), 3)
 })

@@ -266,7 +266,8 @@
                                    n_knots = 7L) {
   if (!length(covariates)) return(NULL)
   out <- list(covariates = covariates, kind = surv_info$kind,
-              second = identical(surv_info$dist_code, 9L))
+              second = identical(surv_info$dist_code, 9L),
+              dist = surv_info$dist_code)
   if (identical(surv_info$kind, "flexible")) {
     k <- .shared_knot_set(data$ipd$data, data$agd$pseudo_ipd, knots, n_knots)
     degree <- surv_info$mspline_degree
@@ -302,11 +303,14 @@
 #' score of the shape: for a patient, the patient's value; for a
 #' reconstructed arm, whose points share the linear predictor there, the
 #' mean of its points. The group's shape absorbs a constant, so a
-#' coefficient is identified when the design of the patients and of the
+#' coefficient is identified only when the design of the patients and of the
 #' arms' means, centered within the shape groups, separates its covariate
 #' (the slope rule with shape groups in place of intercepts): within an
 #' arm of patients, between the arms of a group, or between the means of
-#' reconstructed arms of a group. When only the points of reconstructed
+#' reconstructed arms of a group. For a parametric shape the reports must
+#' also settle it (`.survival_reports_settle()`): rows censored at one time
+#' tell one number, their location, so the coefficient is then not
+#' established. When only the points of reconstructed
 #' arms vary within a group, the coefficient has no information at zero
 #' coefficients and some at others, so it is not established (`NA`); when
 #' nothing varies, or the covariates are collinear within the groups, it
@@ -520,6 +524,11 @@
     known_points <- pair_known("points")
     known_ipd <- pair_known("ipd")
   }
+  # A parametric shape must also be told by the reports of the rows that
+  # hold the covariate, beside their linear predictors.
+  settles <- if (is.null(pair_known)) {
+    .survival_reports_settle(data, layout, aux_by, spec)$shape
+  }
   prior <- if (identical(spec$kind, "flexible")) "prior_aux_reg_smooth" else
     "prior_aux_reg"
   arm_names <- sprintf("%s, %s", rows$arms$study, rows$arms$treatment)
@@ -530,13 +539,17 @@
     # of the spline coefficients by rows that do not reach it
     # (`normalization`); otherwise not identified, but only when the stored
     # values confirm the alias exactly over every row (the softmax couples
-    # each spline coefficient to every row), else close to an alias.
+    # each spline coefficient to every row), else close to an alias. A
+    # parametric coefficient the rows separate can still be one their
+    # reports do not settle (`reports`).
     kind <- vapply(coefs, function(k) {
       if (k > 0L) {
         if (known_first[p, k]) return("first")
         if (known_points[p, k]) return("second")
       } else {
-        if (separates(design(k, "first"), p)) return("first")
+        if (separates(design(k, "first"), p)) {
+          return(if (settles(p)) "first" else "reports")
+        }
         if (separates(design(k, "points"), p)) return("second")
       }
       every <- design(0L, "points")
@@ -616,6 +629,14 @@
         ), covs[[p]], aux_by, which_of(kind == "normalization", ""),
         format(signif(spec$reference[[1L]], 4L)),
         format(signif(spec$reference[[2L]], 4L))))
+      }
+      if (any(kind == "reports")) {
+        said <- c(said, sprintf(paste(
+          "`%s` varies within its baseline shape group (aux_by = \"%s\"),",
+          "but the rows that hold its values report too few distinct times",
+          "to settle its shape coefficient beside the slopes, as when they",
+          "are all censored at one time."
+        ), covs[[p]], aux_by))
       }
       if (any(kind == "weak")) {
         said <- c(said, sprintf(paste(
@@ -717,199 +738,424 @@
   "collinear"
 }
 
-#' Do the reported times leave too few numbers for a survival slope?
+#' Do the reports of survival data settle a slope or a shape coefficient?
 #'
-#' The design rank judges a slope as if every curve gave its location. A
-#' curve gives numbers only at the times it reports: an arm censored at one
-#' time gives one, whatever its size, and a baseline shape or another slope
-#' can use it up. The likelihood depends on the parameters through the
-#' distinct reports alone (one covariate profile or arm at one time, status
-#' and entry), so its information has at most their number of dimensions, at
-#' every value of the parameters. A patient, or an arm without covariate
-#' spread, gives one linear predictor; a second report of it gives the
-#' shape, which is then counted as known. The intercepts, shapes and slopes
-#' are assigned to numbers of the intercepts they enter, one each; a slope
-#' that some largest assignment leaves out cannot be claimed.
+#' The design rank judges a slope as if every curve gave its location and
+#' its shape. The likelihood reads less: one contribution per distinct
+#' report (one covariate profile or arm at one time, status, interval and
+#' entry). What the reports of one profile tell together is what their
+#' probabilities determine. Those of right and left censoring at one time
+#' are `S` and `1 - S`, one number for a location and a shape; under an
+#' accelerated failure time distribution that number is a function of
+#' `(log(t) - eta) / sigma`, so the slopes and `sigma` can grow together.
+#' With a shape per profile (`aux_regression`) one number a profile cannot
+#' tell the slope from the shape coefficient. A flexible baseline has a
+#' hazard of its own over each piece of time, which absorbs a difference
+#' between profiles that are never at risk over the same piece.
 #'
-#' Slopes that alias each other over the points of an intercept (its
-#' patients and every point of its arms) move its reports in fewer
-#' directions than they are many, so the intercept holds only slopes whose
-#' columns are independent there. An alias counts when
-#' `.exact_design_alias()` confirms it on the stored values, as for the
-#' verdict itself; one of the arms' means alone, which their spread breaks,
-#' is none. The size of the assignment stays an upper bound on the rank of
-#' the information: a report is a function of the linear predictors at the
-#' points of its intercept, so its derivatives are combinations of the rows
-#' of that intercept's design. Unknowns whose columns are independent over
-#' all reports have a nonzero minor, which expands by intercept into
-#' products of minors; one of these is nonzero, and it assigns to each
-#' intercept unknowns that are independent there, no more than its reports.
-#' Leaving an unconfirmed alias out only raises the bound.
-#'
-#' An intercept all of whose reports say only that the event came after (or
-#' before) one time gives the survival at that time alone. Under an
-#' accelerated failure time distribution that is a function of
-#' `(log(t) - eta) / sigma`, so `sigma` can grow with the slopes and
-#' `log(t) - mu` at an unchanged likelihood, however many patients there
-#' are. The check does not know the distribution of data, so unless the
-#' other intercepts can settle the shape, such an intercept is set aside:
-#' the rows of the others must separate the slope.
-#'
-#' The count bounds the rank at every value. At zero slopes the rank can be
-#' lower: reports of one time, status and entry then all move the shape and
-#' the intercept in one ratio, so patients who report one time cannot spare
-#' the report an arm of the same intercept needs. The location rule has no
-#' shape, so the slope must also be separated with the shape of its reports
-#' at zero slopes beside the locations (`.zero_slope_shape()`).
-#'
-#' A shape group counts as one unknown, a lower bound for the distributions
-#' with more (the generalized gamma and the flexible baselines). The counts
-#' are of stored values, with no tolerance and no draw.
-#' @param design From `.identification_design()`.
-#' @param p The slope parameter.
-#' @param aux_by,baseline As for `.identification_table()`.
-#' @return `TRUE` when the slope cannot be claimed.
+#' All of this is the rank of the derivatives of the distinct
+#' contributions in the intercepts, slopes, shapes and shape coefficients.
+#' A parameter is settled when its column is separated from the others at
+#' zero slopes and shape coefficients, and at a fixed other value: the
+#' derivatives are analytic in the parameters, so the rank there is the
+#' rank at almost every value. Data have no distribution yet, so every
+#' distribution of one shape must settle it.
+#' @param aux_by As for `.identification_table()`.
+#' @param surv From `.survival_baseline_model()`, or `NULL` for data.
+#' @param baseline From `.identification_baseline()`.
+#' @return A list of two functions, both `TRUE` when the reports settle the
+#'   parameter: `slope`, of a slope parameter, and `shape`, of the position
+#'   of a covariate in `surv$covariates` (each of its coefficients).
 #' @noRd
-.survival_reports_short <- function(data, layout, design, p, aux_by,
-                                    baseline = NULL) {
-  covs <- data$covariates
-  text <- function(d) {
-    do.call(paste, c(lapply(unname(as.list(d)), function(v) {
-      sprintf("%.17g", as.numeric(v) + 0)
-    }), sep = "\r"))
-  }
-  ipd <- data$ipd$data
-  pseudo <- data$agd$pseudo_ipd
-  agd <- data$agd$data
-  arm <- match(pseudo[[".arm"]], agd[[".arm"]])
-  spread <- .agd_row_spread(data)
-  x_int <- data$integration_points
-  # One key per covariate law: a patient's and a constant arm's its value.
-  law <- if (is.null(x_int)) .agd_declared_row_keys(data) else
-    .agd_row_keys(data)
-  flat <- !apply(spread, 1L, any)
-  if (!is.null(x_int) && any(flat)) {
-    law[flat] <- text(as.data.frame(matrix(x_int[flat, 1L, ],
-                                           ncol = length(covs))))
-  }
-  columns <- c(".time", ".start_time", ".delay_time", ".status")
-  obs <- data.frame(
-    row = c(seq_along(layout$mu_ipd), length(layout$mu_ipd) + arm),
-    mu = c(layout$mu_ipd, layout$mu_agd[arm]),
-    law = c(if (length(ipd)) text(ipd[covs]), law[arm]),
-    flat = c(rep(TRUE, length(layout$mu_ipd)), flat[arm]),
-    rbind(ipd[columns], pseudo[columns])
-  )
-  obs <- obs[!duplicated(obs[-1L]), ]
-  again <- duplicated(obs[c("mu", "law")])
-  n <- tabulate(obs$mu[!(obs$flat & again)], layout$n_mu)
-  # The points of each intercept, spread into the slope parameters. Before
-  # integration an arm is its means and one step along each covariate that
-  # varies within it.
-  pts <- .survival_arm_points(data, layout)
-  if (is.null(x_int) && length(layout$mu_agd)) {
-    means <- .agd_declared_means(data)
-    pts <- lapply(seq_len(nrow(means)), function(r) {
-      steps <- diag(length(covs))[spread[r, ], , drop = FALSE]
-      sweep(rbind(0, steps), 2L, means[r, ], "+")
-    })
-  }
-  at <- .survival_point_rows(data, layout, pts)
-  slope <- seq_len(layout$n_slope_par)
-  designs <- lapply(seq_len(layout$n_mu), function(a) {
-    unique(at$raw[at$g == a, , drop = FALSE])
-  })
-  varies <- function(raw) apply(raw, 2L, function(v) any(v != v[1L]))
-  slopes <- t(vapply(designs, varies, logical(length(slope))))
-  slopes <- matrix(slopes, layout$n_mu)
-  # Are these unknowns independent over the points of intercept `a`?
-  seen <- new.env()
-  independent <- function(a, set) {
-    set <- sort(intersect(set, slope))
-    if (length(set) < 2L) return(TRUE)
-    key <- paste(c(a, set), collapse = " ")
-    if (is.null(seen[[key]])) {
-      raw <- designs[[a]][, set, drop = FALSE]
-      one <- rep(1L, nrow(raw))
-      d <- c(list(raw = raw, g = one), .within_group_design(raw, one))
-      seen[[key]] <- .design_rank(d$x, d$tol) == length(set) ||
-        all(vapply(seq_along(set), function(q) {
-          .exact_design_alias(d, q) == "weak"
-        }, logical(1)))
+.survival_reports_settle <- function(data, layout, aux_by, surv = NULL,
+                                     baseline = NULL) {
+  dists <- surv$dist %||% if (identical(baseline, "none")) 1L else
+    c(2L, 3L, 5L, 6L, 7L, 8L)
+  found <- new.env()
+  # A few reports of each arm settle most parameters, and more reports
+  # never undo that; all of them are read only for the others.
+  systems <- function(which) {
+    if (is.null(found[[which]])) {
+      if (is.null(found$reports)) {
+        found$reports <- .survival_distinct_reports(data, layout, aux_by,
+                                                    surv$covariates)
+        found$bases <- if (anyNA(dists)) surv$bases()
+      }
+      reports <- found$reports
+      if (which == "few") reports <- .fewer_reports(reports)
+      found[[which]] <- unlist(lapply(dists, function(d) {
+        lapply(c(FALSE, TRUE), function(away) {
+          .survival_report_derivatives(reports, d, away, found$bases)
+        })
+      }), recursive = FALSE)
     }
-    seen[[key]]
+    found[[which]]
   }
-  # Which intercepts' numbers each unknown enters.
-  enters <- cbind(slopes, diag(layout$n_mu) == 1)
-  claims <- function(enters, n, q) {
-    without <- enters
-    without[, q] <- FALSE
-    .match_reports(enters, n, independent) >
-      .match_reports(without, n, independent)
-  }
-  if (identical(baseline, "none")) return(!claims(enters, n, p))
-  of_mu <- .survival_shape_groups(data, layout, aux_by)$of_mu
-  shape <- .zero_slope_shape(obs) * outer(of_mu[obs$mu], unique(of_mu), "==")
-  zero <- .within_group_design(cbind(design$z[obs$row, , drop = FALSE],
-                                     shape), obs$mu)
-  if (!.identified_on(zero$x, p, zero$tol) ||
-        !.column_separated(zero$x, p)) {
-    return(TRUE)
-  }
-  known <- of_mu[obs$mu[obs$flat & again]]
-  free <- setdiff(of_mu, known)
-  enters <- cbind(enters, outer(of_mu, free, "=="))
-  one_time <- vapply(seq_len(layout$n_mu), function(a) {
-    d <- obs[obs$mu == a, ]
-    all(d[[".status"]] %in% c(0, 2)) && all(d[[".delay_time"]] == 0) &&
-      length(unique(d[[".time"]])) == 1L
-  }, logical(1))
-  loose <- of_mu %in% free & one_time
-  if (any(loose)) {
-    others <- replace(n, loose, 0L)
-    settled <- vapply(seq_along(free), function(s) {
-      claims(enters, others, ncol(enters) - length(free) + s)
-    }, logical(1))
-    loose <- loose & !of_mu %in% free[settled]
-  }
-  if (any(loose)) {
-    rest <- design$z[!loose[design$mu], , drop = FALSE]
-    if (!nrow(rest) || !.identified_on(rest, p, design$tol) ||
-          !.column_separated(rest, p)) {
-      return(TRUE)
+  settled <- function(block, p) {
+    by <- function(which) {
+      all(vapply(systems(which), function(s) {
+        cols <- s[[block]][p, ]
+        all(vapply(cols, function(k) .report_column_separated(s$a, k),
+                   logical(1)))
+      }, logical(1)))
     }
-    n[loose] <- 0L
+    by("few") || by("all")
   }
-  !claims(enters, n, p)
+  list(slope = function(p) settled("slope", p),
+       shape = function(c) settled("coef", c))
 }
 
-#' The shape a report informs at zero slopes, per unit of its intercept
-#'
-#' The derivative of a report's log likelihood in the log shape over that in
-#' the intercept, for a Weibull baseline with shape 1 whose cumulative
-#' hazard at the last time is 1/2. At zero slopes the information of the
-#' reports has the rank of their covariate means beside this column, within
-#' the intercepts. Separation at one baseline is separation at almost
-#' every one, since the derivatives are analytic in the baseline.
-#' @param obs Reports, with `.time`, `.start_time`, `.delay_time`, `.status`.
+#' At most `n` reports of each arm or profile and status, spread over its
+#' times
+#' @param reports `.survival_distinct_reports()`.
+#' @return The same list with those reports.
 #' @noRd
-.zero_slope_shape <- function(obs) {
-  t <- obs[[".time"]]
-  entry <- obs[[".delay_time"]]
-  status <- obs[[".status"]]
-  rate <- 1 / (2 * max(t))
-  # The cumulative hazard and its derivative in the log shape.
-  haz <- function(u) rate * u
-  dhaz <- function(u) ifelse(u > 0, rate * u * log(pmax(u, 1e-300)), 0)
-  # An event in (from, t]: `from` is the entry of a left-censored time.
-  from <- ifelse(status == 3, obs[[".start_time"]], entry)
-  w <- 1 / expm1(haz(t) - haz(from))
-  part <- function(h, event) {
-    ifelse(status == 0, h(entry) - h(t),
-           ifelse(status == 1, event + h(entry) - h(t),
-                  h(entry) - h(from) + (h(t) - h(from)) * w))
+.fewer_reports <- function(reports, n = 12L) {
+  obs <- reports$obs
+  group <- paste(obs$mu, match(obs$law, unique(obs$law)), obs[[".status"]])
+  rank <- stats::ave(obs[[".time"]], group, FUN = function(t) {
+    rank(t, ties.method = "first")
+  })
+  size <- stats::ave(obs[[".time"]], group, FUN = length)
+  keep <- size <= n |
+    ceiling(rank * n / size) > ceiling((rank - 1) * n / size)
+  on <- keep[reports$at]
+  reports$obs <- obs[keep, ]
+  reports$at <- match(reports$at[on], which(keep))
+  reports$logw <- reports$logw[on]
+  reports$x <- reports$x[on, , drop = FALSE]
+  reports$z <- reports$z[on, , drop = FALSE]
+  reports
+}
+
+#' Is a column of the report derivatives separated from the others?
+#'
+#' Rows and columns have unit length, and the derivatives errors near
+#' 1e-12, so a distance above 1e-7 is more than rounding.
+#' @noRd
+.report_column_separated <- function(a, k) {
+  if (all(a[, k] == 0)) return(FALSE)
+  res <- qr.resid(qr(a[, -k, drop = FALSE], tol = 1e-9), a[, k])
+  sqrt(sum(res^2)) > 1e-7
+}
+
+#' The baseline a survival fit gives its identification check
+#' @param covariates The covariates of `aux_regression`, or `NULL`.
+#' @return A list: `dist` (the program's code, `NA` for a flexible
+#'   baseline), `covariates`, and `bases`, a function giving the basis of
+#'   each shape group.
+#' @noRd
+.survival_baseline_model <- function(data, layout, aux_by, surv_info,
+                                     covariates = NULL, knots = NULL,
+                                     n_knots = 7L) {
+  list(dist = surv_info$dist_code, covariates = covariates,
+       bases = function() {
+         groups <- .survival_shape_groups(data, layout, aux_by)
+         # The fit gives the messages and warnings of these bases itself.
+         suppressWarnings(suppressMessages(.survival_group_basis_specs(
+           data, groups, .survival_group_rows(data, layout, groups), n_knots,
+           knots, surv_info$mspline_degree,
+           shared_knots = length(covariates) > 0L
+         )))
+       })
+}
+
+#' The baseline model of a fit of the second shape, for its check
+#' @noRd
+.fit_baseline_model <- function(fit, aux_by) {
+  if (!identical(fit$data$family, "survival")) return(NULL)
+  sc <- fit$surv_controls
+  .survival_baseline_model(
+    fit$data, fit$layout, aux_by,
+    .survival_distribution_info(fit$distribution),
+    if (.has_aux_regression(fit)) fit$data$covariates[fit$stan_data$aux_cov],
+    sc$knots, sc$n_knots %||% 7L
+  )
+}
+
+#' The distinct reports of survival data at their covariate points
+#'
+#' Patients and pseudo-individuals of one intercept, covariate law, times
+#' and status report the same thing. Before [add_integration()] an arm is
+#' its declared mean, with that mean moved both ways along each covariate
+#' that varies within it.
+#' @param aux_covariates The covariates of the shapes, or `NULL`.
+#' @return A list: `obs` (one row per report: the times, status, intercept
+#'   `mu` and shape group `shape`); per point of a report `at` (its
+#'   report), `logw` (its log weight), `x` (its slope columns, centered
+#'   within its intercept) and `z` (the covariates of the shapes, centered
+#'   within its shape group), each column scaled to unit size; `n_mu` and
+#'   `n_shape`.
+#' @noRd
+.survival_distinct_reports <- function(data, layout, aux_by,
+                                       aux_covariates = NULL) {
+  covs <- data$covariates
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  n_ipd <- length(layout$mu_ipd)
+  pts <- .survival_arm_points(data, layout)
+  weights <- lapply(pts, function(x) rep(1 / nrow(x), nrow(x)))
+  counts <- .point_weights(data$integration_counts)
+  if (length(pts) && !is.null(counts)) {
+    weights <- lapply(seq_along(pts), function(r) counts[r, counts[r, ] > 0])
   }
-  part(dhaz, 1 + log(t)) / part(haz, 1)
+  if (!length(pts) && length(layout$mu_agd)) {
+    means <- .agd_declared_means(data)
+    spread <- .agd_row_spread(data)
+    pts <- lapply(seq_len(nrow(means)), function(r) {
+      steps <- diag(length(covs))[spread[r, ], , drop = FALSE]
+      if (!nrow(steps)) return(means[r, , drop = FALSE])
+      sweep(rbind(steps, -steps), 2L, means[r, ], "+")
+    })
+    weights <- lapply(pts, function(x) rep(1 / nrow(x), nrow(x)))
+  }
+  # One key per law: its points and their weights.
+  text <- function(m) {
+    do.call(paste, c(lapply(seq_len(ncol(m)), function(j) {
+      sprintf("%.17g", m[, j] + 0)
+    }), sep = "\r"))
+  }
+  x_ipd <- as.matrix(.patient_rows(data)[, covs, drop = FALSE])
+  storage.mode(x_ipd) <- "double"
+  # An arm without spread is a patient's profile, one point.
+  flat <- vapply(pts, function(x) nrow(unique(x)) == 1L, logical(1))
+  pts[flat] <- lapply(pts[flat], function(x) x[1L, , drop = FALSE])
+  weights[flat] <- 1
+  law <- c(if (n_ipd) text(x_ipd), vapply(seq_along(pts), function(r) {
+    if (flat[[r]]) return(text(pts[[r]]))
+    paste(sort(text(cbind(pts[[r]], weights[[r]]))), collapse = "\n")
+  }, character(1)))
+  arm <- n_ipd + match(pseudo[[".arm"]], data$agd$data[[".arm"]])
+  unit <- c(seq_len(n_ipd), arm)
+  mu_of <- c(layout$mu_ipd, layout$mu_agd)
+  columns <- c(".time", ".start_time", ".delay_time", ".status")
+  obs <- data.frame(mu = mu_of[unit], law = law[unit],
+                    rbind(ipd[columns], pseudo[columns]))
+  keep <- !duplicated(obs)
+  obs <- obs[keep, ]
+  unit <- unit[keep]
+  obs$shape <- .survival_shape_groups(data, layout, aux_by)$of_mu[obs$mu]
+
+  points <- c(lapply(seq_len(n_ipd), function(i) x_ipd[i, , drop = FALSE]),
+              pts)
+  weights <- c(rep(list(1), n_ipd), weights)
+  at <- rep(seq_along(unit), vapply(points[unit], nrow, integer(1)))
+  raw <- do.call(rbind, points[unit])
+  mu <- obs$mu[at]
+  unit_size <- function(m) {
+    size <- sqrt(colMeans(m^2))
+    sweep(m, 2L, ifelse(size > 0, size, 1), "/")
+  }
+  z <- raw[, match(aux_covariates, covs), drop = FALSE]
+  for (g in unique(obs$shape)) {
+    in_g <- obs$shape[at] == g
+    z[in_g, ] <- .center_exact(z[in_g, , drop = FALSE])
+  }
+  list(obs = obs, at = at, logw = log(unlist(weights[unit])),
+       x = unit_size(.spread_design(raw, mu, layout$slope_of_mu[mu],
+                                    layout$slope_map, layout$n_slope_par,
+                                    rep(1, length(covs)))),
+       z = unit_size(z), n_mu = layout$n_mu, n_shape = max(obs$shape))
+}
+
+#' The derivatives of the distinct contributions of survival data
+#'
+#' A contribution is the mean over the report's points of the likelihood at
+#' each point's linear predictor and shapes, so its log has the points'
+#' derivatives averaged by their share of that mean. The baselines are
+#' centered on the times each intercept reports.
+#' @param reports `.survival_distinct_reports()`.
+#' @param dist The distribution code, `NA` for a flexible baseline.
+#' @param away `FALSE` for zero slopes and shape coefficients, `TRUE` for a
+#'   fixed other value.
+#' @param bases The basis of each shape group of a flexible baseline.
+#' @return A list: `a`, one row per report and one column per parameter,
+#'   and the columns of the slopes (`slope`) and of the shape coefficients
+#'   (`coef`), one row per slope or covariate.
+#' @noRd
+.survival_report_derivatives <- function(reports, dist, away, bases = NULL) {
+  obs <- reports$obs
+  at <- reports$at
+  mu <- obs$mu[at]
+  shape <- obs$shape[at]
+  n_type <- if (is.na(dist)) bases[[1L]]$n_scoef - 1L else
+    c(0L, 1L, 1L, 0L, 1L, 1L, 1L, 1L, 2L)[[dist]]
+  n_slope <- ncol(reports$x)
+  n_coef <- ncol(reports$z)
+  # Values without pattern in (lo, hi): multiples of the golden ratio.
+  drawn <- new.env()
+  drawn$n <- 0
+  values <- function(n, lo, hi) {
+    k <- drawn$n + seq_len(n)
+    drawn$n <- drawn$n + n
+    lo + (hi - lo) * ((k * (sqrt(5) - 1) / 2) %% 1)
+  }
+  signed <- function(n, size) {
+    values(n, 0.5, 1) * rep_len(c(1, -1, -1), n) * size / sqrt(max(n, 1L))
+  }
+  # The shapes on the log scale, or the log ratios of a spline's weights.
+  middle <- vapply(seq_len(reports$n_shape), function(g) {
+    stats::median(obs[[".time"]][obs$shape == g])
+  }, numeric(1))
+  theta <- matrix(0, reports$n_shape, n_type)
+  if (is.na(dist)) {
+    for (g in seq_len(reports$n_shape)) {
+      theta[g, ] <- .mspline_constant_hazard(bases[[g]])
+    }
+  } else if (n_type) {
+    theta[] <- 0.2
+    if (dist == 3L) theta[, 1L] <- -log(middle)
+  }
+  slope <- numeric(n_slope)
+  coef <- matrix(0, n_coef, n_type)
+  if (away) {
+    theta <- theta + values(length(theta), -0.3, 0.3)
+    slope <- signed(n_slope, 0.8)
+    coef[] <- signed(length(coef), 0.3)
+  }
+  shapes <- theta[shape, , drop = FALSE] + reports$z %*% coef
+  times <- obs[at, c(".time", ".start_time", ".delay_time")]
+  rows <- if (is.na(dist)) .report_basis_rows(times, shape, bases)
+  loglik <- function(eta, shapes) {
+    .survival_contribution(dist, times, obs[[".status"]][at], eta, shapes,
+                           rows)
+  }
+  # Each intercept puts the cumulative hazard near 1/2 at its middle time:
+  # at 1 an event there would not move with the location.
+  start <- vapply(seq_len(reports$n_mu), function(a) {
+    i <- which(obs$mu == a)
+    if (!length(i)) return(0)
+    t <- stats::median(obs[[".time"]][i])
+    if (dist %in% 4:9) return(log(t) + 0.4)
+    g <- obs$shape[[i[[1L]]]]
+    one <- data.frame(.time = t, .start_time = 0, .delay_time = 0)
+    log(0.5) - log(-.survival_contribution(
+      dist, one, 0, 0, theta[g, , drop = FALSE],
+      if (is.na(dist)) .report_basis_rows(one, g, bases)
+    ))
+  }, numeric(1))
+  if (away) start <- start + values(length(start), -0.4, 0.4)
+  eta <- start[mu] + drop(reports$x %*% slope)
+
+  share <- loglik(eta, shapes) + reports$logw
+  top <- vapply(split(share, at), max, numeric(1))
+  share <- exp(share - top[at])
+  share <- share / rowsum(share, at)[at]
+  # Fourth-order central differences.
+  slope_of <- function(f) {
+    h <- 1e-3
+    (8 * (f(h) - f(-h)) - (f(2 * h) - f(-2 * h))) / (12 * h)
+  }
+  d_eta <- share * slope_of(function(h) loglik(eta + h, shapes))
+  d_shape <- lapply(seq_len(n_type), function(k) {
+    share * slope_of(function(h) {
+      shapes[, k] <- shapes[, k] + h
+      loglik(eta, shapes)
+    })
+  })
+  on <- function(index, n) outer(index, seq_len(n), "==") + 0
+  parts <- c(list(d_eta * on(mu, reports$n_mu), d_eta * reports$x),
+             lapply(d_shape, function(d) d * on(shape, reports$n_shape)),
+             lapply(d_shape, function(d) d * reports$z))
+  a <- unname(rowsum(do.call(cbind, parts), at))
+  # Rows, then columns, of unit length; one of rounding alone is 0.
+  a[!is.finite(a)] <- 0
+  size <- sqrt(rowSums(a^2))
+  a <- a[size > 0, , drop = FALSE] / size[size > 0]
+  size <- sqrt(colSums(a^2))
+  size[size <= 1e-11 * max(size, 0)] <- Inf
+  a <- sweep(a, 2L, size, "/")
+  first <- reports$n_mu + n_slope + n_type * reports$n_shape
+  list(a = a, slope = matrix(reports$n_mu + seq_len(n_slope), ncol = 1L),
+       coef = first + matrix(seq_len(n_coef * n_type), n_coef, n_type))
+}
+
+#' The spline bases of the times of each report point
+#' @param times The columns `.time`, `.start_time` and `.delay_time`.
+#' @param shape The shape group of each row.
+#' @return A list of matrices: the basis at the time (`event`) and the
+#'   integrated basis from entry to the time (`whole`), from entry to the
+#'   start of the interval (`before`) and from there to the time (`within`).
+#' @noRd
+.report_basis_rows <- function(times, shape, bases) {
+  basis <- function(t, integral) {
+    out <- matrix(0, length(t), bases[[1L]]$n_scoef)
+    for (g in unique(shape)) {
+      i <- shape == g
+      out[i, ] <- .eval_basis(bases[[g]], t[i], integral = integral)
+    }
+    out
+  }
+  to <- basis(times[[".time"]], TRUE)
+  from <- basis(times[[".start_time"]], TRUE)
+  entry <- basis(times[[".delay_time"]], TRUE)
+  list(event = basis(times[[".time"]], FALSE), whole = to - entry,
+       before = from - entry, within = to - from)
+}
+
+#' The log likelihood contribution of survival reports at one point each
+#'
+#' The definitions of `inst/stan/include/survival_functions.stan`, at the
+#' moderate values of `.survival_report_derivatives()`.
+#' @param dist The distribution code, `NA` for a flexible baseline.
+#' @param times,status The times and status codes.
+#' @param eta,shapes The linear predictor and the shapes (log scale; the log
+#'   ratios of the weights of a flexible baseline).
+#' @param rows `.report_basis_rows()` for a flexible baseline.
+#' @noRd
+.survival_contribution <- function(dist, times, status, eta, shapes,
+                                   rows = NULL) {
+  t <- times[[".time"]]
+  if (is.na(dist)) {
+    w <- exp(cbind(0, shapes))
+    w <- w / rowSums(w)
+    part <- function(b) rowSums(b * w) * exp(eta)
+    event <- log(part(rows$event))
+    whole <- part(rows$whole)
+    before <- part(rows$before)
+    within <- part(rows$within)
+  } else {
+    a <- if (ncol(shapes)) exp(shapes[, 1L]) else 1
+    k <- if (dist == 9L) exp(shapes[, 2L]) else a
+    # The gamma argument: log(t) - eta, or that of the generalized gamma.
+    arg <- function(u) {
+      if (dist == 9L) (log(u) - eta) / (a * sqrt(k)) + log(k) else
+        log(u) - eta
+    }
+    cumhaz <- function(u) {
+      switch(
+        dist, u * exp(eta), exp(a * log(u) + eta),
+        exp(eta) * expm1(a * u) / a, u * exp(-eta),
+        exp(a * (log(u) - eta)),
+        -stats::pnorm((log(u) - eta) / a, lower.tail = FALSE, log.p = TRUE),
+        log1p(exp(a * (log(u) - eta))),
+        -stats::pgamma(exp(arg(u)), k, lower.tail = FALSE, log.p = TRUE),
+        -stats::pgamma(exp(arg(u)), k, lower.tail = FALSE, log.p = TRUE)
+      )
+    }
+    to <- cumhaz(t)
+    whole <- to - cumhaz(times[[".delay_time"]])
+    before <- cumhaz(times[[".start_time"]]) - cumhaz(times[[".delay_time"]])
+    within <- to - cumhaz(times[[".start_time"]])
+    event <- switch(
+      dist, eta, log(a) + (a - 1) * log(t) + eta, eta + a * t, -eta,
+      log(a) + a * (log(t) - eta) - log(t),
+      stats::dnorm((log(t) - eta) / a, log = TRUE) - log(a) - log(t) + to,
+      log(a) - log(t) + stats::plogis(a * (log(t) - eta), log.p = TRUE),
+      stats::dgamma(exp(arg(t)), k, log = TRUE) + arg(t) - log(t) + to,
+      stats::dgamma(exp(arg(t)), k, log = TRUE) + arg(t) -
+        log(a * sqrt(k) * t) + to
+    )
+  }
+  # log(1 - exp(-h)), the probability of an event over a cumulative hazard.
+  reached <- function(h) {
+    h <- pmax(h, 0)
+    ifelse(h < log(2), log(-expm1(-h)), log1p(-exp(-h)))
+  }
+  ifelse(status == 0, -whole,
+         ifelse(status == 1, event - whole,
+                ifelse(status == 2, reached(whole),
+                       reached(within) - before)))
 }
 
 #' The reason of a slope the reported times cannot settle
@@ -917,58 +1163,11 @@
 #' @noRd
 .few_reports_reason <- function(slope) {
   sprintf(paste(
-    "The arms' locations separate %s, but they report too few distinct times",
-    "to settle it together with the intercepts, the baseline shape and the",
-    "other slopes; check how the slope and the transported treatment effect",
+    "The arms' locations separate %s, but they report too few distinct times,",
+    "or times at risk that overlap too little, to settle it together with the",
+    "intercepts, the baseline shape and the other slopes; check how the slope and the transported treatment effect",
     "change under other priors."
   ), slope)
-}
-
-#' The size of a largest assignment of unknowns to reports
-#'
-#' Each unknown goes to one intercept it enters; an intercept holds no more
-#' unknowns than it has reports, and only `independent` ones. Unknowns are
-#' added one at a time along a shortest chain of moves, which gives a
-#' largest assignment (matroid partition).
-#' @param enters Logical, intercepts by unknowns.
-#' @param n The reports of each intercept.
-#' @param independent A function of an intercept and a set of unknowns.
-#' @noRd
-.match_reports <- function(enters, n, independent = function(a, set) TRUE) {
-  owner <- integer(ncol(enters))
-  fits <- function(a, set) length(set) <= n[[a]] && independent(a, set)
-  for (q in seq_along(owner)) {
-    from <- integer(length(owner))
-    queue <- q
-    done <- FALSE
-    while (length(queue) && !done) {
-      u <- queue[[1L]]
-      queue <- queue[-1L]
-      for (a in setdiff(which(enters[, u]), owner[[u]])) {
-        held <- which(owner == a)
-        if (fits(a, c(held, u))) {
-          # Move the chain that led here, one place each.
-          to <- a
-          repeat {
-            left <- owner[[u]]
-            owner[[u]] <- to
-            if (u == q) break
-            to <- left
-            u <- from[[u]]
-          }
-          done <- TRUE
-          break
-        }
-        for (o in held) {
-          if (from[[o]] == 0L && fits(a, c(setdiff(held, o), u))) {
-            from[[o]] <- u
-            queue <- c(queue, o)
-          }
-        }
-      }
-    }
-  }
-  sum(owner > 0L)
 }
 
 #' Is a survival slope that the table finds aliased aliased exactly?

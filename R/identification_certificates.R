@@ -287,7 +287,7 @@
       tol <- max(dim(b)) * .Machine$double.eps * max(c(d, 0))
       v <- if (length(s$d) < ncol(b)) {
         full_v <- qr.Q(qr(s$v), complete = TRUE)
-        full_v[, -seq_len(sum(s$d > tol)), drop = FALSE]
+        full_v[, seq_len(ncol(b)) > sum(s$d > tol), drop = FALSE]
       } else {
         s$v[, d <= tol, drop = FALSE]
       }
@@ -385,28 +385,32 @@
 #' The verdict systems of a layout
 #'
 #' Built for every family but survival (whose verdicts read reconstructed
-#' curves and are left as they were) and for data without joint arms (whose
-#' three margins are read through their cells). Patients are rows of one
+#' curves and are left as they were). Patients are rows of one
 #' point; ordered patients report every boundary. An aggregate row enters
 #' the zero-slope system at the mean of its points (or, before
 #' [add_integration()], its declared means), and the point system at each
 #' of its points (before [add_integration()], its declared mean and that
 #' mean moved by its declared SD, or by 1/2 for a binary covariate, in each
 #' covariate its declared distribution lets vary: the same affine set the
-#' points will span, and one set per declared distribution).
+#' points will span, and one set per declared distribution). A joint arm
+#' enters through each of its margins, the mean over the weighted points of
+#' the margin's cells (`.joint_mixture()`), as its rows in the identification
+#' design do. A slope it informs is judged by the rank of those margins, so
+#' that `TRUE` needs no certificate there (`joint`).
 #' @param declared The declared means of the aggregate rows.
 #' @param scale_sd The covariate scales of the identification design.
 #' @return `NULL`, or a list: `cert` (`.true_certificates()`), `alias`
 #'   (`.exact_alias_test()` on the system the alias is judged on: the row
 #'   means under the identity link of the normal family, else the points of
-#'   the rows whose constraints no intercept or cut point absorbs) and
-#'   `identity`.
+#'   the rows whose constraints no intercept or cut point absorbs),
+#'   `identity`, and `joint`, a function of a slope parameter: does its
+#'   covariate vary over the cells of a joint arm that uses it?
 #' @noRd
 .verdict_systems <- function(data, layout, link, declared, scale_sd) {
   family <- data$family %||% "binomial"
   agd <- data$agd$data
   if (identical(family, "survival") || !length(layout$mu_agd) ||
-        length(.joint_rows(agd)) || is.null(declared)) {
+        is.null(declared)) {
     return(NULL)
   }
   covs <- data$covariates
@@ -475,11 +479,34 @@
     x <- do.call(rbind, c(list(m), moved))
     list(x = x, w = rep(1, nrow(x)))
   })
+  mu_agd <- layout$mu_agd
+  # The margins of joint arms, in the order of `.joint_expand_index()`.
+  jr <- .joint_design_rows(data)
+  joint_slopes <- integer(0)
+  for (k in jr$rows) {
+    cl <- data$joint_cells[[as.character(k)]]
+    margin <- function(...) {
+      m <- .joint_mixture(cl, "reported", ...)
+      list(x = unname(m$X[, covs, drop = FALSE]), w = m$w)
+    }
+    row_pts[[k]] <- margin()
+    levels <- seq_len(sum(jr$src == k) - 1L)
+    row_pts <- c(row_pts, list(margin(table = 1L)),
+                 lapply(levels, function(l) margin(table = 2L, level = l)))
+    x <- row_pts[[k]]$x
+    vary <- apply(x, 2L, function(v) any(v != v[[1L]]))
+    group <- layout$slope_of_mu[[layout$mu_agd[[k]]]]
+    joint_slopes <- c(joint_slopes, layout$slope_map[group, vary])
+  }
+  if (!is.null(jr)) {
+    mu_agd <- c(mu_agd, layout$mu_agd[jr$src])
+    b <- matrix(TRUE, length(mu_agd), 1L)
+  }
   at <- which(b, arr.ind = TRUE)
   at <- at[order(at[, 1L], at[, 2L]), , drop = FALSE]
   ar <- at[, 1L]
   ak <- at[, 2L]
-  mu_r <- layout$mu_agd[ar]
+  mu_r <- mu_agd[ar]
   zero_agd <- .verdict_rows(
     lapply(ar, function(r) row_pts[[r]]$x),
     lapply(ar, function(r) row_pts[[r]]$w),
@@ -516,8 +543,8 @@
   )) {
     key <- if (points) .agd_row_keys(data, x_int) else
       .agd_declared_row_keys(data)
-    for (a in setdiff(unique(layout$mu_agd), layout$mu_ipd)) {
-      in_a <- layout$mu_agd == a
+    for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
+      in_a <- mu_agd == a
       if (length(unique(key[in_a])) == 1L) keep[in_a[ar]] <- FALSE
     }
   }
@@ -529,20 +556,22 @@
 
   list(cert = .true_certificates(zero, point_all, layout, n_set, scale_sd),
        alias = .exact_alias_test(alias_rows, layout, n_set, scale_sd),
-       identity = identity)
+       identity = identity, joint = function(p) p %in% joint_slopes)
 }
 
 #' A slope verdict checked against its certificates
 #'
 #' `TRUE` stays only with a certificate of `.true_certificates()`, except
 #' under the identity link of the normal family, whose information is the
-#' linear system of the row means at every parameter value. `FALSE` from a
-#' numerical alias stays only when the alias is confirmed exactly.
-#' Otherwise the slope is not established, with the reason.
+#' linear system of the row means at every parameter value, and for a slope
+#' that a joint arm informs. `FALSE` from a numerical alias stays only when
+#' the alias is confirmed exactly. Otherwise the slope is not established,
+#' with the reason.
 #' @return A list: `identified` and `reason`.
 #' @noRd
 .certified_verdict <- function(sys, p, identified, reason, slope) {
-  if (isTRUE(identified) && !sys$identity && is.na(sys$cert(p))) {
+  if (isTRUE(identified) && !sys$identity && !sys$joint(p) &&
+        is.na(sys$cert(p))) {
     return(list(identified = NA, reason = sprintf(paste(
       "The row means separate %s at zero slopes, but other slopes of the",
       "same rows are not identified, and away from zero they can move with",

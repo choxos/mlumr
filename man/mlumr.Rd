@@ -189,9 +189,15 @@ as a sensitivity analysis when the Kaplan-Meier curves plainly share a
 shape. With two treatments each study contributes one arm, so \code{".trt"}
 builds the model of \code{".study"}, and in general a study-specific and a
 treatment-specific baseline shape cannot be told apart when every
-treatment has one study. A stratified fit carries each arm's shape with
-its treatment when predictions are transported; where that is
-doubtful, prefer the RMST estimands and report both settings. With a
+treatment has one study. Each flexible baseline has spline coefficients
+of its own, which its own arms must determine: the fit warns when no arm
+of a baseline is at risk where one of its spline columns is positive
+(possible under \code{aux_regression}, whose knots are common to every
+baseline), or when its arms are observed over disjoint columns, since
+the priors then decide the baseline there. A stratified fit carries
+each arm's shape with its treatment when predictions are transported;
+where that is doubtful, prefer the RMST estimands and report both
+settings. With a
 shape per study or treatment the marginal hazard ratio varies with
 time and has no default time: \code{\link[=marginal_effects]{marginal_effects()}} reports it only at
 the \code{at_time} given.}
@@ -529,11 +535,14 @@ of knots over all the times, whatever \code{aux_by} is, and a message says
 so. One set of coefficients serves every intercept. A patient's shape is
 read from the patient's covariates, and an aggregate arm's
 pseudo-individual averages its likelihood over the arm's integration
-points, each with its own shape. A coefficient is identified when its
-covariate varies within a shape group of \code{aux_by} over the patients or
+points, each with its own shape. A coefficient is identified only when
+its covariate varies within a shape group of \code{aux_by} over the patients or
 the means of the reconstructed arms: within an arm of patients, or
-between the arms of the group. Varying only over the points of
-reconstructed arms, it is not established, since at zero coefficients
+between the arms of the group. The rows that hold its values must also
+report enough distinct times: patients all censored at one time tell
+their location but not their shape, and the coefficient of a parametric
+shape is then not established, with a warning. Varying only over the
+points of reconstructed arms, it is not established, since at zero coefficients
 an arm's shape moves only with its mean, and the fit warns; varying
 nowhere, or collinear with the other covariates within the groups,
 exactly on the stored values, it is refused. A design only close to
