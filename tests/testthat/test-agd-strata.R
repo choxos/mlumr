@@ -111,6 +111,11 @@ test_that("stratified rows take their strata as points, padded at count 0", {
     .strata_n_int(combine_data(src$ipd, wide), 4L, verbose = TRUE),
     "n_int raised from 4 to 6"
   )
+  # What is no number of points is refused, not raised.
+  for (bad in list(0, -1, 1.5)) {
+    expect_error(.strata_integrate(combine_data(src$ipd, wide), n_int = bad),
+                 "`n_int` should be a positive integer")
+  }
 })
 
 test_that("data whose rows are all strata need no distributions", {
@@ -720,4 +725,23 @@ test_that("a study of strata weighed by exposure keeps its mixture", {
   expect_equal(mean_of(rate_row_weights = "exposure"), 0.2 * 0.2 + 0.8 * 0.6,
                tolerance = 1e-14)
   expect_equal(mean_of(), 0.5 * 0.2 + 0.5 * 0.6, tolerance = 1e-14)
+})
+
+test_that("the strata of a row without a size give its arm's size", {
+  agd <- function(study, ...) {
+    set_agd(data.frame(study = study, trt = "B", y = 3, se = 0.2, x_mean = 0.6,
+                       n = 90), "trt", family = "normal", outcome_mean = "y",
+            outcome_se = "se", cov_means = "x_mean", cov_types = "binary",
+            study = "study", ...)
+  }
+  table <- data.frame(row = 1, x = c(0, 1), count = c(40, 60))
+  ipd <- set_ipd(data.frame(trt = "A", y = c(1, 2, 4, 3), x = c(0, 1, 0, 1)),
+                 "trt", "y", "x", family = "normal")
+  dat <- combine_data(ipd, list(set_strata(agd("S1"), table),
+                                agd("S2", outcome_n = "n"), agd("S3")))
+  expect_identical(dat$arms$n, c(4, 100, 90, NA))
+  # Pooling by sample size reads the arm's size.
+  units <- data.frame(treatment = "B", trt = 2L, study = c("S1", "S2"),
+                      n = dat$arms$n[2:3], label = c("S1 (B)", "S2 (B)"))
+  expect_equal(.pool_weights(units, "n"), c(100, 90) / 190)
 })

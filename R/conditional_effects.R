@@ -476,8 +476,10 @@ conditional_effects <- function(object,
     stop(sprintf("Missing covariates in `newdata`: %s",
                  paste(missing, collapse = ", ")), call. = FALSE)
   }
+  .refuse_repeated_columns(newdata, covariates, "newdata")
 
-  profile_data <- newdata[, covariates, drop = FALSE]
+  profile_data <- .as_double_columns(newdata[, covariates, drop = FALSE],
+                                     covariates)
   non_numeric <- covariates[
     !vapply(profile_data, is.numeric, logical(1))
   ]

@@ -32,10 +32,7 @@ test_that("mlumr fits SPFA model", {
   expect_true("lor_comparator" %in% names(fit$draws))
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   expect_equal(fit$diagnostics$n_divergent, 0)
 
   # predict works
@@ -93,10 +90,7 @@ test_that("mlumr fits Relaxed model", {
   expect_true("delta_beta[1]" %in% fit$summary$variable)
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   expect_equal(fit$diagnostics$n_divergent, 0)
 
   # Print and summary work
@@ -152,10 +146,7 @@ test_that("mlumr fits Normal SPFA model", {
   expect_true("y_index_index" %in% names(fit$draws))
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   expect_equal(fit$diagnostics$n_divergent, 0)
 
   # predict works
@@ -200,10 +191,7 @@ test_that("mlumr fits Normal Relaxed model", {
   expect_true("sigma" %in% names(fit$draws))
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   expect_equal(fit$diagnostics$n_divergent, 0)
 })
 
@@ -241,10 +229,7 @@ test_that("mlumr fits Poisson SPFA model", {
   expect_true("rate_index_index" %in% names(fit$draws))
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   expect_equal(fit$diagnostics$n_divergent, 0)
 
   # predict works
@@ -306,10 +291,7 @@ test_that("mlumr fits Poisson Relaxed model", {
   expect_true("rate_index_index" %in% names(fit$draws))
 
   # Convergence checks
-  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f", max(fit$summary$Rhat, na.rm = TRUE)))
-  expect_true(min(fit$summary$n_eff, na.rm = TRUE) > 50,
-              info = sprintf("min ESS = %.1f", min(fit$summary$n_eff, na.rm = TRUE)))
+  expect_converged(fit)
   # A rate, not an exact count. Whether a deliberately hard posterior geometry
   # yields exactly zero divergences is not reproducible across platforms, Stan
   # versions, or compiler flags: this assertion previously failed CI on 1

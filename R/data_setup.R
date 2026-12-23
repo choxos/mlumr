@@ -24,7 +24,8 @@
 #'   `"negbinomial"` (counts with more variation than the Poisson allows; see
 #'   the details of [set_agd()]), `"survival"` (time-to-event), or
 #'   `"ordered"` (ordered categories; see "Ordered categorical outcomes" in
-#'   [set_agd()])
+#'   [set_agd()]). An argument that names an outcome column the family does
+#'   not read is refused.
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional; required when
@@ -34,7 +35,9 @@
 #'   describing the outcome (use for left/interval censoring or delayed entry).
 #' @param time,status,entry_time For `family = "survival"`, character column
 #'   names as an alternative to `Surv` (right-censoring with status `0`/`1`,
-#'   plus optional delayed entry).
+#'   plus optional delayed entry). Times of class `difftime` are read in the
+#'   unit of `time`, and [combine_data()] refuses sources whose times are in
+#'   different units, or in a unit in one source and plain numbers in another.
 #' @param follow_up For `family = "binomial"` only: column name of each
 #'   patient's follow-up time, the time by which the outcome records whether
 #'   the event happened. Required when the aggregate data are counts over
@@ -61,7 +64,7 @@
 #'   as character, whatever the class of their columns: a factor or numeric
 #'   label enters as the text it prints as, and its level order plays no
 #'   part. A column of class `integer64` is read as the doubles it converts
-#'   to, also where it labels studies or treatments. For
+#'   to, and one that only labels studies or treatments as its digits. For
 #'   `family = "ordered"`, the outcome is stored as the position of each
 #'   patient's category in `categories` (1 for the lowest), the categories
 #'   are kept as `categories`, and `category_counts` counts the patients in
@@ -107,6 +110,16 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   family <- match.arg(family)
   .validate_follow_up_family(follow_up, family)
   .ordered_args_family(family, categories, FALSE)
+  .refuse_unread_args(
+    family,
+    given = list(outcome = outcome, exposure = exposure, Surv = Surv,
+                 time = time, status = status, entry_time = entry_time),
+    read = switch(family,
+      survival = c("Surv", "time", "status", "entry_time"),
+      poisson = , negbinomial = c("outcome", "exposure"),
+      "outcome"
+    )
+  )
 
   if (inherits(data, c("mids", "mlumr_imputations"))) {
     return(.set_ipd_imputations(imputations(data), treatment, outcome,
@@ -130,10 +143,6 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   if (is.null(outcome)) {
     stop("`outcome` is required for binomial, normal, poisson, ",
          "negbinomial and ordered families", call. = FALSE)
-  }
-  if (family == "ordered" && !is.null(exposure)) {
-    stop("`exposure` is the time at risk of counts; family = \"ordered\" ",
-         "does not use it.", call. = FALSE)
   }
   .validate_non_empty_data(data, "IPD")
 
@@ -192,6 +201,27 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   out
 }
 
+#' Refuse the outcome arguments a family does not read
+#'
+#' Such a column would not enter the model, and a missing value in it would
+#' still drop its row.
+#' @param family The outcome family.
+#' @param given The arguments as given, by name; `NULL` for one left out.
+#' @param read Names of those the family reads.
+#' @noRd
+.refuse_unread_args <- function(family, given, read) {
+  given <- names(given)[!vapply(given, is.null, logical(1))]
+  unread <- setdiff(given, read)
+  if (length(unread)) {
+    several <- length(unread) > 1L
+    stop(sprintf("%s %s not read for %s family; leave %s out.",
+                 paste0("`", unread, "`", collapse = " and "),
+                 if (several) "are" else "is", family,
+                 if (several) "them" else "it"), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' Required source columns for IPD setup
 #' @noRd
 .ipd_required_columns <- function(treatment, outcome, covariates,
@@ -232,13 +262,32 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
   invisible(TRUE)
 }
 
-#' Validate that required columns are present
+#' Validate that required columns are present, each once
 #' @noRd
 .check_required_columns <- function(data, required_cols) {
   missing_cols <- setdiff(required_cols, names(data))
   if (length(missing_cols) > 0L) {
     stop(sprintf("Missing columns in data: %s",
                  paste(missing_cols, collapse = ", ")), call. = FALSE)
+  }
+  .refuse_repeated_columns(data, required_cols)
+}
+
+#' Refuse a column name that two columns of the data share
+#'
+#' `[[` reads the first column of a name, so with two columns of one name
+#' their order would decide which values are read.
+#' @param data A data frame.
+#' @param cols The names that are read from it.
+#' @param what What to call it in the message.
+#' @noRd
+.refuse_repeated_columns <- function(data, cols, what = "data") {
+  repeated <- intersect(cols, names(data)[duplicated(names(data))])
+  if (length(repeated)) {
+    stop(sprintf(paste("Several columns of `%s` have the name %s; rename them",
+                       "so that each name read from it is one column."),
+                 what, paste0("`", repeated, "`", collapse = ", ")),
+         call. = FALSE)
   }
   invisible(TRUE)
 }
@@ -561,7 +610,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   `"negbinomial"`, or `"ordered"` (counts of ordered categories; see
 #'   "Ordered categorical outcomes" below). Time-to-event comparator data go
 #'   to [set_agd_surv()] instead, which takes reconstructed pseudo-IPD rather
-#'   than a scalar outcome summary.
+#'   than a scalar outcome summary. An argument that names an outcome
+#'   column the family does not read is refused; `outcome_n` is read for all.
 #' @param outcome_n Column name for sample size. Required for binomial and
 #'   for negbinomial, where the variation of a row's total count depends on
 #'   how many patients it sums over. For normal, required when a study has
@@ -616,8 +666,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   one table, the one the likelihood fits. Exactly one of the arm's tables
 #'   must be named; an arm with one table fits it.
 #' @param subgroup_tolerance How many patients, and how many events, the
-#'   tables of an arm and its overall row may differ by: 0 by default.
-#'   Under `subgroup_method = "joint"` they must agree exactly.
+#'   tables of an arm and its overall row may differ by: 0 by default. A
+#'   table that lost patients is compared with the overall row in its
+#'   person-time (no more than the arm's) and not in the sums of a normal
+#'   outcome. Under `subgroup_method = "joint"` they must agree exactly.
 #' @param subgroup_method How the tables of an arm are fitted, declared by
 #'   the analyst and never chosen from the data: `"primary"` (the default)
 #'   fits one table per arm and reports the others; `"joint"` declares the
@@ -726,9 +778,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #' that cannot be parsed, names a variable outside the model or a text
 #' value, or does not suit its covariate's type; rows of a table that
 #' overlap or leave a gap (a table must be complete); a table of several
-#' covariates; patients or events (beyond `subgroup_tolerance`), exposures,
-#' or for normal rows the sums of the outcomes and of their squares, that
-#' differ between the tables and the overall row of an arm; tables of one
+#' covariates; patients or events (beyond `subgroup_tolerance`) that differ
+#' between the tables and the overall row of an arm; exposures, or for normal
+#' rows the sums of the outcomes and of their squares, that differ between
+#' two of these with the same number of patients; a table with fewer patients
+#' and more person-time than the overall row; tables of one
 #' covariate that do not nest (for an ordered covariate, [add_integration()]
 #' also asks that conditions holding the same levels, such as `"grade <= 1"`
 #' and `"grade < 2"`, count the same patients and events); and more than one
@@ -922,8 +976,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
 #'   study labels are stored as character, a column of class `integer64` is
-#'   read as the doubles it converts to (also where it labels studies or
-#'   treatments), and a covariate cannot be named as an internal column.
+#'   read as the doubles it converts to (one that only labels studies or
+#'   treatments, as its digits), and a covariate cannot be named as an
+#'   internal column.
 #' @export
 #'
 #' @examples
@@ -947,7 +1002,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   outcome_mean = "mean_score",
 #'   outcome_se = "se_score",
 #'   outcome_n = "n_total",
-#'   cov_means = c("age_mean", "sex_prop")
+#'   cov_means = c("age_mean", "sex_prop"),
+#'   cov_sds = c("age_sd", NA)
 #' )
 #'
 #' # Count outcome
@@ -957,7 +1013,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates = NULL,
 #'   family = "poisson",
 #'   outcome_r = "n_events",
 #'   outcome_E = "person_years",
-#'   cov_means = c("age_mean", "sex_prop")
+#'   cov_means = c("age_mean", "sex_prop"),
+#'   cov_sds = c("age_sd", NA)
 #' )
 #' }
 set_agd <- function(data, treatment,
@@ -1009,6 +1066,16 @@ set_agd <- function(data, treatment,
 
   .validate_agd_outcome_args(family, outcome_n, outcome_r, outcome_mean,
                              outcome_se, outcome_E, categories)
+  .refuse_unread_args(
+    family,
+    given = list(outcome_r = outcome_r, outcome_mean = outcome_mean,
+                 outcome_se = outcome_se, outcome_E = outcome_E),
+    read = switch(family,
+      normal = c("outcome_mean", "outcome_se"),
+      poisson = , negbinomial = c("outcome_r", "outcome_E"),
+      "outcome_r"
+    )
+  )
   categories <- if (family == "ordered") .ordered_categories(categories)
   spec <- .agd_covariate_spec(cov_means, cov_sds, cov_types)
   cov_sds <- spec$cov_sds
@@ -1147,15 +1214,6 @@ set_agd <- function(data, treatment,
            "one count column per category, and the categories from lowest ",
            "to highest.", call. = FALSE)
     }
-    given <- c(outcome_mean = !is.null(outcome_mean),
-               outcome_se = !is.null(outcome_se),
-               outcome_E = !is.null(outcome_E))
-    if (any(given)) {
-      stop(sprintf("%s %s not read for ordered family; leave %s out.",
-                   paste0("`", names(given)[given], "`", collapse = " and "),
-                   if (sum(given) > 1L) "are" else "is",
-                   if (sum(given) > 1L) "them" else "it"), call. = FALSE)
-    }
     return(invisible(TRUE))
   }
   if (length(outcome_r) > 1L) {
@@ -1226,7 +1284,7 @@ set_agd <- function(data, treatment,
   cols
 }
 
-#' Columns of 64-bit integers as doubles
+#' Columns of 64-bit integers as doubles, or as text where they are labels
 #'
 #' A column of class `integer64` (from bit64) keeps its class through
 #' arithmetic, so a size times a follow-up of 0.25 is truncated to a whole
@@ -1234,11 +1292,12 @@ set_agd <- function(data, treatment,
 #' columns as doubles before any check, after checking that every value
 #' survives the conversion (read back as `integer64`, it is the value given):
 #' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
-#' @param cols Names of the columns the constructor reads.
-#' A column also read as a study or treatment label is converted too, and
-#' the label is read from the doubles. A column of class `integer64` read
-#' only as a label is not converted, but bit64's namespace is loaded for it
-#' too, so its labels are its digits and not its raw bits.
+#' Every reader of a data frame of the user comes through here: base R reads
+#' the raw bits of such a column, in `complete.cases()` and `as.matrix()` too.
+#' @param cols Names of the columns read as numbers. A column that is also a
+#'   study or treatment label is a double too, and the label is read from it.
+#'   Any other column of class `integer64` can only be a label and becomes its
+#'   digits, which no range limits.
 #' @noRd
 .as_double_columns <- function(data, cols) {
   for (cl in names(data)) {
@@ -1250,7 +1309,10 @@ set_agd <- function(data, treatment,
       stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
                    cl), call. = FALSE)
     }
-    if (!cl %in% unlist(cols)) next
+    if (!cl %in% unlist(cols)) {
+      data[[cl]] <- as.character(x)
+      next
+    }
     # bit64 warns of lost precision at 2^53 and above, where it is checked
     # here: compared as 64-bit integers, so exactly; a double past the range
     # of integer64 reads back as NA.
@@ -1736,11 +1798,15 @@ set_agd <- function(data, treatment,
 #' **Arms and studies.** An arm is one treatment in one study within one
 #' source. Treatments are numbered in the order they first appear, sources
 #' with patient-level data first and then the aggregate sources, each in the
-#' order given; labels are never sorted. A study label may appear in one
-#' source only. Contrasts are named `"A vs B"`, from treatment labels or arm
-#' labels `"study (treatment)"`, so no treatment or arm label may contain
-#' `"vs"` as a word (a label `"A vs"` or `"vs B"` included) and no two arms
-#' may share a label; such labels are refused by name. A study with several arms (the arms of a randomized trial)
+#' order given; labels are never sorted. In data of the second shape a study
+#' label may appear in one source only. Contrasts are named `"A vs B"`, from
+#' treatment labels or arm labels `"study (treatment)"`, so there no treatment
+#' or arm label may contain `"vs"` as a word (a label `"A vs"` or `"vs B"`
+#' included) and no two arms may share a label; such labels are refused by
+#' name. Two-treatment data accept them, with a warning for a study label
+#' that both sources have. Labels that differ only in the white space around
+#' them are refused in either shape. A study with several arms (the arms of a
+#' randomized trial)
 #' enters as separate single-arm evidence: this ignores the randomization and
 #' the dependence between the arms, and a message says so once per call.
 #' Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
@@ -1828,6 +1894,8 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   if (.has_imputations(ipd)) return(.combine_imputations(ipd, agd))
   ipd_list <- .as_source_list(ipd, "mlumr_ipd", "`ipd` must be created with set_ipd()")
   agd_list <- .as_source_list(agd, "mlumr_agd", "`agd` must be created with set_agd() or set_agd_surv()")
+  .check_source_labels(c(ipd_list, agd_list))
+  .check_time_units(c(ipd_list, agd_list))
   if (!.is_two_treatment_input(ipd_list, agd_list)) {
     return(.combine_network(ipd_list, agd_list))
   }
@@ -1870,6 +1938,18 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 
   class(out) <- c("mlumr_data", "list")
   .without_covariates(out)
+}
+
+#' Refuse labels of different sources that differ only in white space
+#' @noRd
+.check_source_labels <- function(sources) {
+  labels <- function(col) {
+    unlist(lapply(sources, function(s) {
+      unique(as.character(.likelihood_rows(s)[[col]]))
+    }))
+  }
+  .refuse_space_variants(labels(".trt"), "treatment")
+  .refuse_space_variants(labels(".study"), "study")
 }
 
 #' Stop a function that reads covariates on data without any

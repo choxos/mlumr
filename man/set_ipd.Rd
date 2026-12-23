@@ -45,7 +45,8 @@ unadjusted comparison.}
 \code{"negbinomial"} (counts with more variation than the Poisson allows; see
 the details of \code{\link[=set_agd]{set_agd()}}), \code{"survival"} (time-to-event), or
 \code{"ordered"} (ordered categories; see "Ordered categorical outcomes" in
-\code{\link[=set_agd]{set_agd()}})}
+\code{\link[=set_agd]{set_agd()}}). An argument that names an outcome column the family does
+not read is refused.}
 
 \item{exposure}{Column name for exposure/time-at-risk (required when
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
@@ -59,7 +60,9 @@ describing the outcome (use for left/interval censoring or delayed entry).}
 
 \item{time, status, entry_time}{For \code{family = "survival"}, character column
 names as an alternative to \code{Surv} (right-censoring with status \code{0}/\code{1},
-plus optional delayed entry).}
+plus optional delayed entry). Times of class \code{difftime} are read in the
+unit of \code{time}, and \code{\link[=combine_data]{combine_data()}} refuses sources whose times are in
+different units, or in a unit in one source and plain numbers in another.}
 
 \item{follow_up}{For \code{family = "binomial"} only: column name of each
 patient's follow-up time, the time by which the outcome records whether
@@ -89,7 +92,7 @@ named as an internal column. Treatment and study labels are stored
 as character, whatever the class of their columns: a factor or numeric
 label enters as the text it prints as, and its level order plays no
 part. A column of class \code{integer64} is read as the doubles it converts
-to, also where it labels studies or treatments. For
+to, and one that only labels studies or treatments as its digits. For
 \code{family = "ordered"}, the outcome is stored as the position of each
 patient's category in \code{categories} (1 for the lowest), the categories
 are kept as \code{categories}, and \code{category_counts} counts the patients in

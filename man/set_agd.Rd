@@ -40,7 +40,8 @@ Missing or empty labels are refused.}
 \code{"negbinomial"}, or \code{"ordered"} (counts of ordered categories; see
 "Ordered categorical outcomes" below). Time-to-event comparator data go
 to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes reconstructed pseudo-IPD rather
-than a scalar outcome summary.}
+than a scalar outcome summary. An argument that names an outcome
+column the family does not read is refused; \code{outcome_n} is read for all.}
 
 \item{outcome_n}{Column name for sample size. Required for binomial and
 for negbinomial, where the variation of a row's total count depends on
@@ -109,8 +110,10 @@ one table, the one the likelihood fits. Exactly one of the arm's tables
 must be named; an arm with one table fits it.}
 
 \item{subgroup_tolerance}{How many patients, and how many events, the
-tables of an arm and its overall row may differ by: 0 by default.
-Under \code{subgroup_method = "joint"} they must agree exactly.}
+tables of an arm and its overall row may differ by: 0 by default. A
+table that lost patients is compared with the overall row in its
+person-time (no more than the arm's) and not in the sums of a normal
+outcome. Under \code{subgroup_method = "joint"} they must agree exactly.}
 
 \item{rate_row_weights}{How the aggregate rows of one population are
 weighted in its rates, for counts (\code{"poisson"}, \code{"negbinomial"}) and for
@@ -169,8 +172,9 @@ ordered outcome are given in \code{categories}.}
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
 study labels are stored as character, a column of class \code{integer64} is
-read as the doubles it converts to (also where it labels studies or
-treatments), and a covariate cannot be named as an internal column.
+read as the doubles it converts to (one that only labels studies or
+treatments, as its digits), and a covariate cannot be named as an
+internal column.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect
@@ -236,9 +240,11 @@ Checks, each refused by name with the row and the reason: a condition
 that cannot be parsed, names a variable outside the model or a text
 value, or does not suit its covariate's type; rows of a table that
 overlap or leave a gap (a table must be complete); a table of several
-covariates; patients or events (beyond \code{subgroup_tolerance}), exposures,
-or for normal rows the sums of the outcomes and of their squares, that
-differ between the tables and the overall row of an arm; tables of one
+covariates; patients or events (beyond \code{subgroup_tolerance}) that differ
+between the tables and the overall row of an arm; exposures, or for normal
+rows the sums of the outcomes and of their squares, that differ between
+two of these with the same number of patients; a table with fewer patients
+and more person-time than the overall row; tables of one
 covariate that do not nest (for an ordered covariate, \code{\link[=add_integration]{add_integration()}}
 also asks that conditions holding the same levels, such as \code{"grade <= 1"}
 and \code{"grade < 2"}, count the same patients and events); and more than one
@@ -451,7 +457,8 @@ agd <- set_agd(
   outcome_mean = "mean_score",
   outcome_se = "se_score",
   outcome_n = "n_total",
-  cov_means = c("age_mean", "sex_prop")
+  cov_means = c("age_mean", "sex_prop"),
+  cov_sds = c("age_sd", NA)
 )
 
 # Count outcome
@@ -461,7 +468,8 @@ agd <- set_agd(
   family = "poisson",
   outcome_r = "n_events",
   outcome_E = "person_years",
-  cov_means = c("age_mean", "sex_prop")
+  cov_means = c("age_mean", "sex_prop"),
+  cov_sds = c("age_sd", NA)
 )
 }
 }

@@ -13,6 +13,60 @@
 }
 
 
+#' The unit of a time column, `NULL` for plain numbers
+#' @noRd
+.time_unit <- function(x) if (inherits(x, "difftime")) attr(x, "units")
+
+
+#' Entry times in the unit of the event times
+#'
+#' Two columns of class `difftime` can be in different units, so the numbers
+#' they hold cannot be compared as they are.
+#' @param x The entry times.
+#' @param nm Name of their column.
+#' @param unit Unit of the event times, or `NULL`.
+#' @noRd
+.entry_in_unit <- function(x, nm, unit) {
+  own <- .time_unit(x)
+  if (!is.null(own) && !is.null(unit)) return(as.numeric(x, units = unit))
+  out <- .reject_factor_time(x, nm)
+  # Zero is zero in every unit.
+  if (!identical(own, unit) && any(out != 0, na.rm = TRUE)) {
+    says <- function(u) if (is.null(u)) "have no unit" else paste("are in", u)
+    stop(sprintf(paste0("The event times %s and the times in `%s` %s. Give ",
+                        "both as difftime or both as numbers in one unit."),
+                 says(unit), nm, says(own)), call. = FALSE)
+  }
+  out
+}
+
+
+#' Refuse sources whose survival times are in different units
+#'
+#' Times given as `difftime` have a unit and are read in it, so two sources
+#' can hold the same durations as different numbers.
+#' @param sources A list of sources.
+#' @noRd
+.check_time_units <- function(sources) {
+  sources <- Filter(function(s) identical(s$family, "survival"), sources)
+  unit <- vapply(sources, function(s) s[["time_unit"]] %||% NA_character_,
+                 character(1))
+  if (length(unique(unit)) > 1L) {
+    trt <- vapply(sources, function(s) {
+      paste(unique(s$treatment), collapse = ", ")
+    }, character(1))
+    has <- ifelse(is.na(unit), "have no unit", paste("are in", unit))
+    stop(sprintf(paste0("The survival times of the sources are in different ",
+                        "units: those of %s. Give every source its times in ",
+                        "one unit, as difftime (`units(x) <- \"days\"`) or ",
+                        "as numbers (`as.numeric(x, units = \"days\")`)."),
+                 paste(sprintf("'%s' %s", trt, has), collapse = ", those of ")),
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+
 #' Parse survival outcome columns into mlumr's internal contract
 #'
 #' Maps either a [survival::Surv()] object or character column names to the
@@ -25,7 +79,10 @@
 #' @param time,status,entry_time Character column names (character route). Only
 #'   right-censoring (status `0`/`1`) and optional delayed entry are supported
 #'   via this route; use a `Surv` object for left/interval censoring.
-#' @return A data frame with `.time`, `.start_time`, `.delay_time`, `.status`.
+#' @return A data frame with `.time`, `.start_time`, `.delay_time`, `.status`,
+#'   and the attribute `time_unit` where the times have a unit. A `Surv` object
+#'   of two times (interval, or start and stop) keeps the unit of its first
+#'   time at most.
 #' @noRd
 .get_surv_data <- function(data, Surv = NULL, time = NULL, status = NULL,
                            entry_time = NULL) {
@@ -35,6 +92,9 @@
       stop("`Surv` must be a survival::Surv() object", call. = FALSE)
     }
     sm <- unclass(Surv)
+    # Surv() drops the class of a difftime and records its unit here.
+    unit <- attr(Surv, "inputAttributes")[["time"]][["units"]]
+    if (!is.character(unit)) unit <- NULL
     type <- attr(Surv, "type")
     n <- nrow(sm)
     # A shorter Surv would be recycled across the data rows downstream.
@@ -78,9 +138,10 @@
         stop(sprintf("`entry_time` column '%s' not found in `data`", entry_time),
              call. = FALSE)
       }
-      out[[".delay_time"]] <- .reject_factor_time(data[[entry_time]],
-                                                  entry_time)
+      out[[".delay_time"]] <- .entry_in_unit(data[[entry_time]], entry_time,
+                                             unit)
     }
+    attr(out, "time_unit") <- unit
     return(out)
   }
 
@@ -111,17 +172,19 @@
          call. = FALSE)
   }
   delay <- if (!is.null(entry_time)) {
-    .reject_factor_time(data[[entry_time]], entry_time)
+    .entry_in_unit(data[[entry_time]], entry_time, .time_unit(data[[time]]))
   } else {
     rep(0, length(time_vals))
   }
-  data.frame(
+  out <- data.frame(
     .time = time_vals,
     .start_time = rep(0, length(time_vals)),
     .delay_time = delay,
     .status = ifelse(status_num == 1, 1L, 0L),
     stringsAsFactors = FALSE
   )
+  attr(out, "time_unit") <- .time_unit(data[[time]])
+  out
 }
 
 
@@ -174,7 +237,11 @@
                               Surv, time, status, entry_time) {
   .validate_non_empty_data(data, "IPD")
 
-  surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
+  surv_cols <- if (is.null(Surv)) {
+    c(time, status, entry_time)
+  } else {
+    intersect(entry_time, names(data))
+  }
   required_cols <- c(treatment, covariates, surv_cols, study)
   .check_required_columns(data, required_cols)
   .validate_reserved_internal_names(covariates, "Covariate name(s)",
@@ -225,6 +292,7 @@
     # reported n_events = 0 for a fully interval-censored arm.
     n_events = sum(ipd_data[[".status"]] != 0L)
   )
+  out$time_unit <- attr(surv_df, "time_unit")
   class(out) <- c("mlumr_ipd", "list")
   out
 }
@@ -256,6 +324,7 @@
 #'   this for left/interval censoring or delayed entry.
 #' @param time,status,entry_time Character column names as an alternative to
 #'   `Surv` (right-censoring with status `0`/`1`, plus optional delayed entry).
+#'   Times of class `difftime` are read as in [set_ipd()].
 #' @param cov_means Character vector of covariate mean/proportion column names
 #'   (constant within each arm). Suffixes `_mean`/`_prop` are stripped to match
 #'   the IPD covariate names. `NULL`, the default, or `character(0)` declares
@@ -293,8 +362,8 @@
 #'
 #' @return An object of class `mlumr_agd_surv` (also inheriting `mlumr_agd`).
 #'   A covariate cannot be named as an internal column, and a column of class
-#'   `integer64` is read as the doubles it converts to, also where it labels
-#'   studies or treatments.
+#'   `integer64` is read as the doubles it converts to, and one that only
+#'   labels studies, arms or treatments as its digits.
 #' @seealso [set_agd()] for non-survival aggregate data;
 #'   `multinma::set_agd_surv()` is the ML-NMR equivalent.
 #' @export
@@ -333,7 +402,11 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   cov_types <- spec$cov_types
   cov_names <- spec$cov_names
 
-  surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
+  surv_cols <- if (is.null(Surv)) {
+    c(time, status, entry_time)
+  } else {
+    intersect(entry_time, names(data))
+  }
   required_cols <- c(treatment, cov_means, cov_sds[!is.na(cov_sds)],
                      surv_cols, study, arm)
   .check_required_columns(data, required_cols)
@@ -396,6 +469,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
     n_pseudo = nrow(pseudo_ipd),
     n_events = sum(pseudo_ipd[[".status"]] != 0L)
   )
+  out$time_unit <- attr(surv_df, "time_unit")
   class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
   out
 }
@@ -406,7 +480,9 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #' A missing identifier matches no rows, so the arm summary would be all NA,
 #' and an aggregate row without a study gets no integration specification.
 #' Distinct values that print as one label (doubles 1e15 and 1e15 + 1 both
-#' print as "1e+15") would merge their rows, so they are refused.
+#' print as "1e+15") would merge their rows, so they are refused. A whole
+#' number that does not print in full is refused also when the column holds no
+#' other: another source may hold the number it prints as.
 #' @param x The identifier column.
 #' @param arg Name of the argument that named the column, for the message.
 #' @param col Name of the column.
@@ -420,6 +496,18 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                         "as one label, so their rows would be merged. Give ",
                         "the labels as character."), arg, col), call. = FALSE)
   }
+  if (is.numeric(values) && !is.object(values)) {
+    cut <- which(is.finite(values) & values == trunc(values) &
+                   suppressWarnings(as.numeric(x)) != values)
+    if (length(cut)) {
+      stop(sprintf(paste0("`%s`: column '%s' holds the whole number %s, which ",
+                          "does not print in full as a label (\"%s\"), so ",
+                          "another number can have the same label. Give the ",
+                          "labels as character."),
+                   arg, col, sprintf("%.0f", values[cut[1L]]), x[cut[1L]]),
+           call. = FALSE)
+    }
+  }
   bad <- which(is.na(x) | !nzchar(trimws(x)))
   if (length(bad)) {
     shown <- paste(utils::head(bad, 10L), collapse = ", ")
@@ -431,7 +519,30 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                         "identifies which rows belong together."),
                  arg, col, shown), call. = FALSE)
   }
+  .refuse_space_variants(x, arg)
   x
+}
+
+
+#' Refuse labels that differ only in the white space around them
+#'
+#' They print alike and were surely meant as one label, but compare as two:
+#' two sources of one treatment would be fitted as two treatments.
+#' @param x Labels, as character.
+#' @param what What they label: `"treatment"`, `"study"` or `"arm"`.
+#' @noRd
+.refuse_space_variants <- function(x, what) {
+  x <- unique(x)
+  bare <- trimws(x, whitespace = "[\\h\\v]")
+  twice <- bare[duplicated(bare)]
+  if (length(twice)) {
+    stop(sprintf(paste0("The %s labels %s differ only in the white space ",
+                        "around them. Give one label if they name one %s, and ",
+                        "labels that differ otherwise if they do not."), what,
+                 paste0("\"", x[bare == twice[1L]], "\"", collapse = " and "),
+                 what), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 

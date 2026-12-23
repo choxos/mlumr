@@ -45,8 +45,7 @@
 .expect_recovers <- function(fit, truth) {
   d <- .log_hr_draws(fit)
   expect_lte(abs(mean(d) - truth), 3 * stats::sd(d))
-  rhat <- fit$summary$Rhat[is.finite(fit$summary$Rhat)]
-  expect_lt(max(rhat), 1.01)
+  expect_converged(fit, max_rhat = 1.01, min_ess = 0)
 }
 
 for (r in .readings) {

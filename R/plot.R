@@ -9,12 +9,22 @@
 # (`.summarize_draw_matrix()` writes qNN columns, e.g. q2.5 / q97.5).
 #' @noRd
 .ci_cols <- function(df) {
-  qn <- grep("^q[0-9.]+$", names(df), value = TRUE)
-  if (length(qn) < 2) {
+  q <- .quantile_cols(df)
+  if (length(q) < 2) {
     return(NULL)
   }
-  num <- as.numeric(sub("^q", "", qn))
-  list(lo = qn[which.min(num)], hi = qn[which.max(num)])
+  list(lo = names(q)[which.min(q)], hi = names(q)[which.max(q)])
+}
+
+#' The quantile columns of a summary: their percentages, named by column
+#'
+#' A small probability is written in scientific notation (`q1e-05`), so the
+#' text after the `q` is read as a number and not matched to a pattern.
+#' @noRd
+.quantile_cols <- function(df) {
+  qn <- grep("^q[0-9.]", names(df), value = TRUE)
+  num <- suppressWarnings(as.numeric(sub("^q", "", qn)))
+  stats::setNames(num, qn)[!is.na(num)]
 }
 
 # Measures reported as natural ratios (null 1): the two exponentiated
@@ -402,8 +412,7 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   pseudo <- data$agd$pseudo_ipd
   frames <- c(
     if (!is.null(ipd) && nrow(ipd)) {
-      lapply(split(ipd, list(ipd[[".study"]], ipd[[".trt"]]), drop = TRUE),
-             cohort)
+      lapply(split(ipd, ipd[[".arm"]], drop = TRUE), cohort)
     },
     if (!is.null(pseudo) && nrow(pseudo)) {
       lapply(split(pseudo, pseudo[[".arm"]], drop = TRUE), cohort)
@@ -629,9 +638,12 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 #' @export
 #' @examples
 #' \dontrun{
+#' # A fit of two-treatment survival data `dat`
 #' plot(predict(fit, type = "survival")) + geom_km(dat)
-#' plot(predict(fit, type = "response"), ref_line = c(0, 1))
 #' plot(predict(fit, type = "loghr"))
+#'
+#' # A fit of binary data
+#' plot(predict(fit_binary, type = "response"), ref_line = c(0, 1))
 #' }
 plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   .reject_ambiguous_series(x)
@@ -673,7 +685,8 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     # A line type per study only where a treatment has several arms in one
     # panel; otherwise the plot looks as before.
     by_study <- has_trt && "study" %in% names(df) && any(
-      tapply(as.character(df$study), paste(df$population, df$treatment),
+      tapply(as.character(df$study),
+             paste(df$population, df$treatment, sep = "\r"),
              function(s) length(unique(s))) > 1L
     )
     if (by_study) df[[".line"]] <- ifelse(is.na(df$study), "none", df$study)
@@ -957,7 +970,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
     return(list(prior = priors$sigma_resolved %||% priors$sigma, lower = 0))
   }
   if (base %in% c("aux_val", "aux_val_cmp", "inv_sqrt_phi")) {
-    return(list(prior = priors$aux, lower = 0))
+    return(list(prior = priors[["aux"]], lower = 0))
   }
   # The gaps between the cut points of an ordered fit, when independent; the
   # anchored conditional Dirichlet is a joint prior of a set's gaps.
@@ -966,7 +979,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   # The second generalized-gamma shape has its own prior.
   if (base %in% c("aux2_val", "aux2_val_cmp")) {
-    return(list(prior = priors$aux2, lower = 0))
+    return(list(prior = priors[["aux2"]], lower = 0))
   }
   if (base == "sigma_smooth") return(list(prior = priors$smooth, lower = 0))
   res <- if (base %in% c("beta", "beta_index")) {
@@ -1320,7 +1333,8 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
     if (length(chr)) df[[chr[1]]] else as.character(seq_len(nrow(df)))
   }
   pdat <- data.frame(
-    .label = factor(as.character(labels), levels = rev(unique(as.character(labels)))),
+    # The row, first at the top: two rows may share a label.
+    .row = factor(seq_len(nrow(df)), levels = rev(seq_len(nrow(df)))),
     .est = pick(c("est", "estimate", "mean"), "point-estimate"),
     .lo = pick(c("lo", "q2.5", "ci_lower", "conf.low", "lower"), "lower-bound"),
     .hi = pick(c("hi", "q97.5", "ci_upper", "conf.high", "upper"), "upper-bound")
@@ -1370,7 +1384,10 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
   }
 
   ar <- ggplot2::arrow(length = ggplot2::unit(6, "pt"), type = "closed")
-  p <- ggplot2::ggplot(pdat, ggplot2::aes(y = .data$.label)) +
+  p <- ggplot2::ggplot(pdat, ggplot2::aes(y = .data$.row)) +
+    ggplot2::scale_y_discrete(
+      labels = stats::setNames(as.character(labels), seq_len(nrow(df)))
+    ) +
     ggplot2::geom_vline(
       xintercept = ref_line, linetype = "dashed", color = "gray55"
     ) +
@@ -1378,14 +1395,14 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
       # A row with no interval contributes no segment.
       data = pdat[!is.na(pdat$.dlo) & !is.na(pdat$.dhi), , drop = FALSE],
       ggplot2::aes(x = .data$.dlo, xend = .data$.dhi,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6
     )
   if (any(pdat$.clo)) {
     p <- p + ggplot2::geom_segment(
       data = pdat[pdat$.clo, , drop = FALSE],
       ggplot2::aes(x = .data$.alo, xend = .data$.dlo,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6, arrow = ar
     )
   }
@@ -1393,7 +1410,7 @@ mlumr_forest <- function(data, ref_line = NULL, log_x = FALSE,
     p <- p + ggplot2::geom_segment(
       data = pdat[pdat$.chi, , drop = FALSE],
       ggplot2::aes(x = .data$.ahi, xend = .data$.dhi,
-                   y = .data$.label, yend = .data$.label),
+                   y = .data$.row, yend = .data$.row),
       color = color, linewidth = 0.6, arrow = ar
     )
   }

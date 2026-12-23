@@ -197,3 +197,63 @@ test_that("Student-t priors render their df", {
   expect_true(any(grepl("student_t\\(df = 7", out)))
   expect_true(any(grepl("normal|student_t", out)))  # broadcast line
 })
+
+# A flexible survival baseline whose shape is regressed on age: its only
+# auxiliary priors are `smooth` and `aux_reg_smooth`.
+.shape_reg_stub <- function(prior) {
+  structure(list(
+    family = "survival", model = "spfa", distribution = "mspline",
+    priors = list(
+      intercept = prior_normal(0, 10), beta = prior_normal(0, 2.5),
+      beta_resolved = resolved_beta(0, 2.5), smooth = prior_normal(0, 1),
+      aux_reg_smooth = prior
+    ),
+    data = list(covariates = "age", ipd = list()),
+    surv_controls = list(aux_regression = ~age),
+    stan_data = list(n_aux_cov = 1L, aux_cov = 1L, aux_cov_sd = 10,
+                     X_ipd = matrix(c(50, 70)))
+  ), class = "mlumr_fit")
+}
+
+test_that("a flexible baseline's shape regression prior is not its shape prior", {
+  fit <- .shape_reg_stub(prior_lognormal(0, 0.5))
+  out <- capture.output(prior_summary(fit))
+  expect_false(any(grepl("Survival auxiliary", out)))
+  # Nor is it replayed as one.
+  args <- .refit_args(fit, verbose = FALSE)
+  expect_null(args[["prior_aux"]])
+  expect_null(args[["prior_aux_reg"]])
+  expect_identical(args[["prior_aux_reg_smooth"]], prior_lognormal(0, 0.5))
+})
+
+test_that("a shape regression prior per covariate unit is stated by family", {
+  line <- function(prior) {
+    grep("per unit", capture.output(prior_summary(.shape_reg_stub(prior))),
+         value = TRUE)
+  }
+  # A width in units of the SD is divided by it.
+  expect_match(line(prior_normal(0, 1)), "per unit normal(0, 0.1)",
+               fixed = TRUE)
+  # On the log scale, dividing by the SD moves the location alone.
+  expect_match(line(prior_lognormal(0, 0.5)),
+               "per unit lognormal(meanlog = -2.3, sdlog = 0.5)", fixed = TRUE)
+  expect_match(line(prior_log_student_t(3, 0, 0.5)),
+               "meanlog = -2.3, sdlog = 0.5)", fixed = TRUE)
+  # The mean of an exponential is the inverse of its rate.
+  expect_match(line(prior_exponential(2)), "per unit exponential(rate = 20)",
+               fixed = TRUE)
+})
+
+test_that("small coefficient scales are shown and told apart", {
+  shown <- function(sd) {
+    priors <- list(
+      intercept = prior_normal(0, 10), beta = lapply(sd, prior_normal, mean = 0),
+      beta_resolved = resolved_beta(mean = c(0, 0), sd = sd,
+                                    covariate_names = c("age", "sex"))
+    )
+    capture.output(prior_summary(make_fit_stub(priors)))
+  }
+  out <- shown(c(1e-04, 2))
+  expect_match(grep("age", out, value = TRUE), "1e-04")
+  expect_false(any(grepl("applied to all", shown(c(1e-13, 3e-13)))))
+})

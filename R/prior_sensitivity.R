@@ -309,7 +309,7 @@ prior_sensitivity <- function(fit,
                                     prior_beta_cmp_i)
     if (what == "trt") args$prior_trt <- .rescale_prior_beta(fit$priors$trt, s)
     if (what == "het") args$prior_het <- .rescale_prior_het(fit$priors$het, s)
-    if (what == "aux") args$prior_aux <- .rescale_gap_prior(fit$priors$aux, s)
+    if (what == "aux") args$prior_aux <- .rescale_gap_prior(fit$priors[["aux"]], s)
 
     fit_i <- .refit(args, dots, once)
 
@@ -346,7 +346,7 @@ prior_sensitivity <- function(fit,
           "within a prior's blocks show that these effects depend little on its",
           "scale; its family and location, and the model structure, are not",
           "varied here.", sep = "\n")
-      if (length(hier$aux) && is.null(fit$priors$aux)) {
+      if (length(hier$aux) && is.null(fit$priors[["aux"]])) {
         cat("",
             "The fit's own prior of the gaps between cut points, the anchored",
             "Dirichlet, has no scale: the `aux` blocks replace it by",

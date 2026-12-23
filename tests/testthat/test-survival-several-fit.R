@@ -13,9 +13,7 @@
     verbose = FALSE
   ))
   expect_s3_class(fit, "mlumr_fit")
-  expect_true(all(fit$summary$Rhat < 1.1, na.rm = TRUE),
-              info = sprintf("max Rhat = %.3f",
-                             max(fit$summary$Rhat, na.rm = TRUE)))
+  expect_converged(fit, max_rhat = 1.1, min_ess = 0)
   sd <- fit$stan_data
   units <- mlumr:::.network_units(fit)
   withr::local_options(mlumr.transport_baseline_note = TRUE)

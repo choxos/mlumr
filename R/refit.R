@@ -210,12 +210,12 @@
 
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
-  if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+  if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors[["aux"]]
   # The gap prior (NULL, the anchored conditional Dirichlet, is left out)
   # and the cut point sets of an ordered fit. Its intercept prior, and its
   # treatment difference prior, are stored as used, family defaults included.
   if (identical(fit$family, "ordered")) {
-    args$prior_aux <- fit$priors$aux
+    args$prior_aux <- fit$priors[["aux"]]
     args$cutpoints <- fit$cutpoints %||% "shared"
   }
   # The findings of check_identification() the fit was allowed to proceed
@@ -243,8 +243,8 @@
   if (identical(fit$family, "survival")) {
     args <- c(args, list(
       distribution = fit$distribution,
-      prior_aux    = fit$priors$aux,
-      prior_aux2   = fit$priors$aux2,
+      prior_aux    = fit$priors[["aux"]],
+      prior_aux2   = fit$priors[["aux2"]],
       prior_smooth = fit$priors$smooth,
       n_knots      = sc$n_knots      %||% 7L,
       knots        = sc$knots,
@@ -260,7 +260,7 @@
     # any other fit is unchanged.
     if (!is.null(sc$aux_regression)) {
       args$aux_regression <- sc$aux_regression
-      args$prior_aux_reg <- fit$priors$aux_reg
+      args$prior_aux_reg <- fit$priors[["aux_reg"]]
       args$prior_aux_reg_smooth <- fit$priors$aux_reg_smooth
     }
   }

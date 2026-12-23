@@ -31,7 +31,8 @@ given). Missing or empty labels are refused.}
 this for left/interval censoring or delayed entry.}
 
 \item{time, status, entry_time}{Character column names as an alternative to
-\code{Surv} (right-censoring with status \code{0}/\code{1}, plus optional delayed entry).}
+\code{Surv} (right-censoring with status \code{0}/\code{1}, plus optional delayed entry).
+Times of class \code{difftime} are read as in \code{\link[=set_ipd]{set_ipd()}}.}
 
 \item{cov_means}{Character vector of covariate mean/proportion column names
 (constant within each arm). Suffixes \verb{_mean}/\verb{_prop} are stripped to match
@@ -64,8 +65,8 @@ survival aggregate data are refused by name. Must be \code{NULL}.}
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).
 A covariate cannot be named as an internal column, and a column of class
-\code{integer64} is read as the doubles it converts to, also where it labels
-studies or treatments.
+\code{integer64} is read as the doubles it converts to, and one that only
+labels studies, arms or treatments as its digits.
 }
 \description{
 Prepare comparator aggregate survival data for an unanchored indirect

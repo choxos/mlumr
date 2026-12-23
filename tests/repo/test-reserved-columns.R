@@ -42,7 +42,7 @@
   ".events", ".none", ".X",
   # Copies of summaries for plotting: the columns written are the only ones
   # read.
-  ".label", ".est", ".lo", ".hi", ".dlo", ".dhi", ".alo", ".ahi", ".clo",
+  ".est", ".lo", ".hi", ".dlo", ".dhi", ".alo", ".ahi", ".clo",
   ".chi", ".facet", ".panel", ".series", ".line",
   # The draws of a fit handed to priorsense: posterior's own columns.
   ".chain", ".iteration", ".draw"

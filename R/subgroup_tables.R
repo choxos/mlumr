@@ -490,7 +490,9 @@
 #' partition of the cohort shares, agree within the rounding of the reported
 #' means and standard errors. The last two are checked between every two
 #' units with the same patients, since the outcomes of patients one table
-#' lost are unknown.
+#' lost are unknown. A table that lost patients of the overall row can still
+#' not have more person-time than it. Two tables that lost different patients
+#' say nothing of each other.
 #' @param v The outcome columns as numbers: `n`, `r`, `E`, `ybar`, `se`, and
 #'   `groups` for ordered rows.
 #' @noRd
@@ -534,6 +536,21 @@
                               "%s of %s; the rows of a table split the ",
                               "arm's person-time."),
                        label, u$name, .fmt_cut(sum(v$E[u$rows])), ref$name,
+                       .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
+        }
+      }
+      fewer <- i == 1L && length(overall) &&
+        sum(v$n[u$rows]) < sum(v$n[ref$rows])
+      if (fewer && !is.null(v$E)) {
+        allow <- sum(.rounding_allowance(v$E[c(ref$rows, u$rows)])) + 1e-9
+        if (sum(v$E[u$rows]) - sum(v$E[ref$rows]) > allow) {
+          stop(sprintf(paste0("In arm %s, %s has a total exposure of %s for ",
+                              "%s of the %s patients of the overall row, ",
+                              "whose exposure is %s; a part of the patients ",
+                              "cannot have more person-time than all."),
+                       label, u$name, .fmt_cut(sum(v$E[u$rows])),
+                       .fmt_cut(sum(v$n[u$rows])),
+                       .fmt_cut(sum(v$n[ref$rows])),
                        .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
         }
       }
@@ -598,7 +615,10 @@
 #' Each boundary between two rows of a table gives the patients (and the
 #' events, and for binary rows the non-events) below a cut, at `c` itself
 #' when the lower row closes there and just below `c` otherwise. Across the
-#' tables of one covariate these counts cannot fall as the cut rises.
+#' tables of one covariate these counts cannot fall as the cut rises. Every
+#' two boundaries are compared: between neighbors alone, differences within
+#' `tol` could add up, and the order of the tables would decide which cuts at
+#' one value are neighbors.
 #' @noRd
 .check_subgroup_nesting <- function(v, in_table, tab, iv, tol, family,
                                     label) {
@@ -626,9 +646,10 @@
     }))
     if (is.null(pts)) next
     pts <- pts[order(pts$cut, pts$closed), , drop = FALSE]
-    for (i in seq_len(nrow(pts) - 1L)) {
-      a <- pts[i, ]
-      b <- pts[i + 1L, ]
+    pairs <- which(upper.tri(diag(nrow(pts))), arr.ind = TRUE)
+    for (k in seq_len(nrow(pairs))) {
+      a <- pts[pairs[k, 1L], ]
+      b <- pts[pairs[k, 2L], ]
       tie <- a$cut == b$cut && a$closed == b$closed
       for (f in names(counts)) {
         d <- b[[f]] - a[[f]]

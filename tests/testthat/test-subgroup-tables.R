@@ -208,6 +208,42 @@ test_that("tables of one covariate must nest", {
                "counts 20 events below 0", fixed = TRUE)
 })
 
+test_that("whether tables nest does not depend on their order", {
+  # Four reports of one cut, each a patient more than the one before: the
+  # first and the last differ by three.
+  read <- function(n) {
+    d <- do.call(rbind, lapply(seq_along(n), function(j) {
+      data.frame(trt = "B", tab = letters[[j]], sub = c("x1 < 0", "x1 >= 0"),
+                 n = c(n[[j]], 100 - n[[j]]), r = c(10, 20), x1_mean = 0,
+                 x1_sd = 1, x2_mean = 0.4)
+    }))
+    .sg_agd(d, subgroup_table = "tab", subgroup_primary = "a",
+            subgroup_tolerance = 1)
+  }
+  for (n in list(30:33, c(30, 33, 31, 32), 33:30)) {
+    expect_error(read(n), "of `x1` do not nest", fixed = TRUE)
+  }
+  expect_no_error(read(c(30, 31, 30, 31)))
+})
+
+test_that("a table that lost patients has no more person-time than the arm", {
+  read <- function(E, n = c(100, 49, 50)) {
+    d <- data.frame(trt = "B", sub = c(NA, "x < 0", "x >= 0"), n = n,
+                    r = c(60, 20, 40), E = E, x_mean = 0, x_sd = 1)
+    set_agd(d, "trt", family = "poisson", outcome_n = "n", outcome_r = "r",
+            outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+            subgroup = "sub", subgroup_tolerance = 1)
+  }
+  expect_error(read(c(100, 500, 500)),
+               "has a total exposure of 1000 for 99 of the 100 patients",
+               fixed = TRUE)
+  # The lost patient's time is unknown, up to the rounding of the reports.
+  expect_no_error(read(c(100, 45, 50)))
+  expect_no_error(read(c(100, 50, 51)))
+  # An overall row that lost a patient bounds nothing.
+  expect_no_error(read(c(100, 60, 60), n = c(99, 50, 50)))
+})
+
 test_that("normal tables agree on the sums of the outcomes and their squares", {
   # Rows of SD 1 and means 0.52 and 1.52: the arm's SD is
   # sqrt((98 + 25) / 99), its standard error 0.1115.

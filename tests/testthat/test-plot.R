@@ -678,3 +678,34 @@ test_that("every study's curve is drawn whatever the number of studies", {
     }
   }
 })
+
+test_that("geom_km() draws one curve per arm whatever the labels hold", {
+  # Joined by a dot, "S.X" with "B" and "S" with "X.B" are one text.
+  arm <- function(study, trt, times) {
+    set_ipd(data.frame(trt = trt, study = study, t = times, st = 1), "trt",
+            family = "survival", time = "t", status = "st", study = "study")
+  }
+  net <- combine_data(list(arm("S.X", "B", 1:4), arm("S", "X.B", 11:14)))
+  km <- geom_km(net)[[1]]$data
+  expect_identical(length(unique(paste(km$study, km$treatment))), 2L)
+})
+
+test_that("an interval is read from quantile columns in scientific notation", {
+  # The column of the 1e-7 quantile.
+  d <- data.frame(effect = "LOR", population = "Index", mean = 0,
+                  "q1e-05" = -5, q2.5 = -2, q97.5 = 2, quantity = "rank",
+                  check.names = FALSE)
+  expect_identical(.ci_cols(d), list(lo = "q1e-05", hi = "q97.5"))
+  d$treatment <- "A"
+  b <- ggplot2::ggplot_build(plot.mlumr_ranks(d))
+  expect_equal(b$data[[1]]$xmin, -5)
+})
+
+test_that("mlumr_forest() gives every row its own position", {
+  d <- data.frame(label = c("A", "A", "B"), est = 1:3, lo = 0:2, hi = 2:4)
+  b <- ggplot2::ggplot_build(mlumr_forest(d))
+  points <- b$data[[length(b$data)]]
+  expect_identical(as.numeric(points$y[order(points$x)]), c(3, 2, 1))
+  expect_identical(as.character(b$layout$panel_params[[1]]$y$get_labels()),
+                   c("B", "A", "A"))
+})

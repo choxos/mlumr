@@ -231,3 +231,17 @@ test_that("PSIS-LOO of two-treatment two-moment rows is refused on every unit", 
   expect_warning(calculate_waic(moments),
                  "only two counts are possible", fixed = TRUE)
 })
+
+test_that("covariates named as arguments of order() are read as columns", {
+  # Points are compared with the strata table after sorting both.
+  covs <- c("method", "decreasing")
+  points <- cbind(method = c(1, 0, 1), decreasing = c(0, 1, 1))
+  data <- list(covariates = covs, agd = list(strata = data.frame(
+    .row = 1L, points[c(3, 1, 2), ], .count = c(5, 3, 2)
+  )))
+  sent <- list(c_int = matrix(c(3L, 2L, 5L), 1L), n_agd = 10L,
+               X_int = array(points, c(1L, 3L, 2L)))
+  expect_true(.exact_row_reconciled(data, sent, 1L))
+  sent$X_int[1L, 1L, 1L] <- 0.5
+  expect_false(.exact_row_reconciled(data, sent, 1L))
+})

@@ -619,3 +619,50 @@ test_that("combine_data() warns when IPD and AgD share an explicit study label",
                  cov_sds = "x_sd", study = "study")
   expect_warning(combine_data(ipd, agd), "share study label")
 })
+
+test_that("a column name that two columns share is refused", {
+  agd <- data.frame(trt = "B", n = 100, r = 5, r = 45, check.names = FALSE)
+  expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r"),
+               "Several columns of `data` have the name `r`", fixed = TRUE)
+  ipd <- data.frame(trt = "A", y = c(1, 0), x = 1:2, x = 3:4, z = 0, z = 1,
+                    check.names = FALSE)
+  expect_error(set_ipd(ipd, "trt", "y", "x"), "have the name `x`", fixed = TRUE)
+  # A repeated name that is not read does not matter.
+  expect_identical(set_ipd(ipd, "trt", "y")$n, 2L)
+  km <- data.frame(trt = "B", time = 1:3, time = 4:6, status = 1,
+                   check.names = FALSE)
+  expect_error(set_agd_surv(km, "trt", time = "time", status = "status"),
+               "have the name `time`", fixed = TRUE)
+  expect_error(set_agd_surv(km, "trt", Surv = survival::Surv(7:9, rep(1, 3)),
+                            entry_time = "time"),
+               "have the name `time`", fixed = TRUE)
+})
+
+test_that("an outcome argument the family does not read is refused", {
+  # Read, a missing value in the unused column would drop its patient.
+  d <- data.frame(trt = "A", y = c(1, 0, 1, 0), E = c(1, NA, 2, 3), st = 1)
+  expect_error(set_ipd(d, "trt", "y", exposure = "E"),
+               "`exposure` is not read for binomial family", fixed = TRUE)
+  expect_error(set_ipd(d, "trt", "y", family = "normal", time = "E",
+                       status = "st"),
+               "`time` and `status` are not read for normal family",
+               fixed = TRUE)
+  expect_error(set_ipd(d, "trt", "y", family = "poisson", exposure = "E",
+                       entry_time = "E"),
+               "`entry_time` is not read for poisson family", fixed = TRUE)
+  expect_error(set_ipd(d, "trt", "y", family = "survival", time = "E",
+                       status = "st"),
+               "`outcome` is not read for survival family", fixed = TRUE)
+  a <- data.frame(trt = "B", n = 50, r = 20, m = 1, se = 0.1, E = 9)
+  agd <- function(...) set_agd(a, "trt", outcome_n = "n", ...)
+  expect_error(agd(outcome_r = "r", outcome_E = "E"),
+               "`outcome_E` is not read for binomial family", fixed = TRUE)
+  expect_error(agd(family = "normal", outcome_mean = "m", outcome_se = "se",
+                   outcome_r = "r"),
+               "`outcome_r` is not read for normal family", fixed = TRUE)
+  expect_error(agd(family = "poisson", outcome_r = "r", outcome_E = "E",
+                   outcome_mean = "m"),
+               "`outcome_mean` is not read for poisson family", fixed = TRUE)
+  # The number of patients is read by every family.
+  expect_no_error(agd(family = "poisson", outcome_r = "r", outcome_E = "E"))
+})

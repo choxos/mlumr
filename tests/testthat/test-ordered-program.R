@@ -256,6 +256,10 @@ test_that("a sampled fit recovers known coefficients under each link", {
     expect_true(all(abs(z) < 3),
                 label = paste(link, "z scores", paste(round(z, 2), collapse = " ")))
     rhat <- rstan::summary(fit)$summary[, "Rhat"]
+    # The first cut point is fixed and has no R-hat; the rest must have one.
+    sampled <- grepl("^(mu|beta)|^cut\\[.*[23]\\]$", names(rhat))
+    expect_gte(sum(sampled), ncol(est))
+    expect_true(all(is.finite(rhat[sampled])))
     expect_true(all(rhat[is.finite(rhat)] < 1.05), label = paste(link, "Rhat"))
   }
 })

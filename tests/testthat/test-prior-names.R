@@ -254,3 +254,13 @@ test_that("a fit saved before names were resolved replays its lists by position"
   expect_identical(.refit_args(marked, verbose = FALSE)$prior_beta,
                    marked$priors$beta)
 })
+
+test_that("a covariate can have the name of a field of a prior", {
+  named <- list(distribution = .pn(0, 1), sd = .pn(0, 2))
+  expect_false(is_single_prior(named))
+  f <- stan_prior_fields_beta(named, 2L, sd_x = c(1, 1),
+                              covariate_names = c("distribution", "sd"))
+  expect_identical(as.numeric(f$sd), c(1, 2))
+  # A malformed single prior is still one, for its own refusal.
+  expect_true(is_single_prior(list(distribution = "gamma")))
+})

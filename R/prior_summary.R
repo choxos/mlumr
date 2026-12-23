@@ -138,30 +138,32 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   }
 
   .print_ordered_gap_prior(object, digits)
+  # Read by exact name: `$aux` completes to `aux_reg_smooth` where a flexible
+  # baseline has that prior and no other auxiliary one.
   # `aux` is the dispersion of a negative binomial fit. For a survival
   # baseline it is the parametric shape or scale, and `smooth` the
   # random-walk SD of a flexible baseline.
-  if (!is.null(priors$aux) && !identical(object$family, "ordered")) {
-    aux_label <- .constrained_prior_label(priors$aux)
+  if (!is.null(priors[["aux"]]) && !identical(object$family, "ordered")) {
+    aux_label <- .constrained_prior_label(priors[["aux"]])
     label <- if (identical(object$family, "negbinomial")) {
       paste0("Dispersion (inv_sqrt_phi = 1 / sqrt(phi), ", aux_label, "):")
-    } else if (is.null(priors$aux2)) {
+    } else if (is.null(priors[["aux2"]])) {
       paste0("Survival auxiliary (shape / scale, ", aux_label, "):")
     } else {
       paste0("Survival auxiliary 1 (gengamma sigma, ", aux_label, "):")
     }
     cat(label, "\n", sep = "")
-    cat("  ", .format_prior(priors$aux, digits = digits), "\n", sep = "")
-    .print_default_tag(priors$aux)
+    cat("  ", .format_prior(priors[["aux"]], digits = digits), "\n", sep = "")
+    .print_default_tag(priors[["aux"]])
     cat("\n")
   }
   # Generalized gamma only.
-  if (!is.null(priors$aux2)) {
+  if (!is.null(priors[["aux2"]])) {
     cat("Survival auxiliary 2 (gengamma k = 1 / Q^2, where Q is the Lawless\n")
-    cat("  shape; ", .constrained_prior_label(priors$aux2), "):\n",
+    cat("  shape; ", .constrained_prior_label(priors[["aux2"]]), "):\n",
         sep = "")
-    cat("  ", .format_prior(priors$aux2, digits = digits), "\n", sep = "")
-    .print_default_tag(priors$aux2)
+    cat("  ", .format_prior(priors[["aux2"]], digits = digits), "\n", sep = "")
+    .print_default_tag(priors[["aux2"]])
     cat("\n")
   }
   if (!is.null(priors$smooth)) {
@@ -173,7 +175,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   }
   # Shape regression: the prior per IPD SD of each covariate, and the scale
   # each coefficient per covariate unit takes from it.
-  reg <- priors$aux_reg %||% priors$aux_reg_smooth
+  reg <- priors[["aux_reg"]] %||% priors$aux_reg_smooth
   if (!is.null(reg) && .has_aux_regression(object)) {
     sd <- object$stan_data
     covs <- object$data$covariates[sd$aux_cov]
@@ -196,21 +198,33 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     X <- matrix(X, ncol = length(object$data$covariates))
     none <- apply(X[, sd$aux_cov, drop = FALSE], 2L,
                   function(x) all(x == x[1L]))
+    per_unit <- vapply(sd$aux_cov_sd, function(s) {
+      .format_prior(.divided_prior(reg, s), digits = digits)
+    }, character(1))
     cat(sprintf("  %s: %s, so per unit %s\n", covs,
                 ifelse(none, paste("no usable", unit),
                        paste(unit, format(sd$aux_cov_sd, digits = digits))),
-                if (smooth) {
-                  sprintf("SD scale %s", format(reg$sd / sd$aux_cov_sd,
-                                                digits = digits))
-                } else {
-                  sprintf("location %s, scale %s",
-                          format(reg$mean / sd$aux_cov_sd, digits = digits),
-                          format(reg$sd / sd$aux_cov_sd, digits = digits))
-                }), sep = "")
+                per_unit), sep = "")
     cat("\n")
   }
 
   invisible(priors)
+}
+
+
+#' The prior of a parameter divided by `s`
+#'
+#' The log families move by `log(s)` and keep their width; an exponential's
+#' rate is multiplied.
+#' @noRd
+.divided_prior <- function(prior, s) {
+  switch(prior$distribution,
+    exponential = prior$rate <- prior$rate * s,
+    lognormal = ,
+    log_student_t = prior$mean <- prior$mean - log(s),
+    prior[c("mean", "sd")] <- list(prior$mean / s, prior$sd / s)
+  )
+  prior
 }
 
 
@@ -308,8 +322,8 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("\n")
   } else {
     # Detect whether the resolved per-coefficient priors are homogeneous.
-    means_eq <- length(unique(round(resolved$mean, 12))) == 1L
-    sds_eq   <- length(unique(round(resolved$sd,   12))) == 1L
+    means_eq <- length(unique(signif(resolved$mean, 12))) == 1L
+    sds_eq   <- length(unique(signif(resolved$sd,   12))) == 1L
     autos_any <- any(resolved$autoscale)
     # A fit saved by 0.2.2 records no mode; its autoscaled rows rescaled the
     # location with the width, which is "standardized".
@@ -330,10 +344,10 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
       # Per-coefficient table
       tbl <- data.frame(
         coefficient = resolved$covariate_names,
-        mean = round(resolved$mean, digits),
-        scale = round(resolved$sd,  digits),
+        mean = signif(resolved$mean, digits),
+        scale = signif(resolved$sd, digits),
         autoscale = ifelse(modes == "none", "no", modes),
-        sd_x = round(resolved$sd_x, digits),
+        sd_x = signif(resolved$sd_x, digits),
         stringsAsFactors = FALSE
       )
       cat(sprintf("  Family: %s%s\n", family_label,

@@ -121,7 +121,8 @@
   table <- cbind(as.matrix(s[, covs, drop = FALSE]), s$.count) + 0
   if (nrow(sent) != nrow(table)) return(FALSE)
   sorted <- function(m) {
-    unname(m[do.call(order, as.data.frame(m)), , drop = FALSE])
+    # Without names: a covariate can be named as an argument of order().
+    unname(m[do.call(order, unname(as.data.frame(m))), , drop = FALSE])
   }
   identical(sorted(sent), sorted(table))
 }

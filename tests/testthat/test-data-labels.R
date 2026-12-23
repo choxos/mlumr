@@ -339,3 +339,28 @@ test_that("survival data saved by 0.2.2 draw their labels in geom_km()", {
   expect_identical(unique(steps$treatment), "Drug")
   expect_identical(unique(steps$population), "Index")
 })
+
+test_that("a whole number that does not print in full is refused as a label", {
+  # 1e15 and 1e15 + 1 both print as "1e+15"; each column alone is consistent,
+  # so only the number itself shows that its text is another number's.
+  expect_error(.label_agd(1e15 + 1), "does not print in full")
+  expect_error(.label_ipd("A", study = 1e15 + 1), "does not print in full")
+  expect_identical(.label_agd(1e15)$treatment, "1e+15")
+  expect_identical(.label_agd(123456789012345)$treatment, "123456789012345")
+  # A fraction with more digits than are printed is one label.
+  expect_identical(.label_agd(0.1 * 3)$treatment, "0.3")
+})
+
+test_that("labels that differ only in white space are refused", {
+  msg <- "differ only in the white space around them"
+  # Between sources, where the two would be compared as two treatments.
+  expect_error(combine_data(.label_ipd("Drug A"), .label_agd("Drug A ")), msg)
+  expect_error(combine_data(.label_ipd("A", study = "S1"),
+                            .label_agd("B", study = " S1")), msg)
+  expect_error(combine_data(agd = list(.label_agd("A", study = "S1"),
+                                       .label_agd("B", study = "S1 "))), msg)
+  # Within a column.
+  expect_error(.label_ipd(rep(c("A", "A "), 3), study = "S1"), msg)
+  # A label is stored as given.
+  expect_identical(.label_agd("Drug A ")$treatment, "Drug A ")
+})
