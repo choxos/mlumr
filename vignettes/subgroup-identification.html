@@ -445,10 +445,10 @@ are combined with <code>outcome_n</code> as well under
 <code>rate_row_weights = &quot;patients&quot;</code>, the default of
 <code>set_agd()</code>, which standardizes the population’s rate to its
 patients, and with person-time exposure under
-<code>rate_row_weights = &quot;exposure&quot;</code>. The simulation
-study below weighted its Poisson rows by person-time, and every subject
-in it has the same person-time, so the two weightings agree there. For a
-normal comparator mean,</p>
+<code>rate_row_weights = &quot;exposure&quot;</code>. The simulation study below
+weighted its Poisson rows by person-time, and every subject in it has
+the same person-time, so the two weightings agree there. For a normal
+comparator mean,</p>
 <p><span class="math display">\[
 \bar y_c=\sum_s w_s\bar y_s,\qquad
 \operatorname{Var}(\bar y_c)=\sum_s w_s^2 SE_s^2,
@@ -527,9 +527,11 @@ replace a missing direction.</p>
 </div>
 <div id="using-check_identification" class="section level2">
 <h2>Using <code>check_identification()</code></h2>
-<p>The function uses declared AgD means, so the identity-link result
-does not depend on the realized QMC points and can be run before
-<code>add_integration()</code>.</p>
+<p>The function uses declared AgD means, so it can be run before
+<code>add_integration()</code>. After it, the function also checks that
+the realized points keep the rank of the declared means: with few
+points, two rows whose declared proportions are close can receive the
+same points, and then they inform the slopes as one row does.</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2026</span>)</span>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>n_ipd <span class="ot">&lt;-</span> <span class="dv">120</span></span>
 <span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>ipd_df <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
@@ -585,10 +587,10 @@ does not depend on the realized QMC points and can be run before
 <span id="cb3-53"><a href="#cb3-53" tabindex="-1"></a>  <span class="at">flagged =</span> <span class="fu">c</span>(identity_age<span class="sc">$</span>flagged, identity_joint<span class="sc">$</span>flagged,</span>
 <span id="cb3-54"><a href="#cb3-54" tabindex="-1"></a>              nonlinear_joint<span class="sc">$</span>flagged)</span>
 <span id="cb3-55"><a href="#cb3-55" tabindex="-1"></a>)</span>
-<span id="cb3-56"><a href="#cb3-56" tabindex="-1"></a><span class="co">#&gt;           design       scope rows     cond_inv flagged</span></span>
-<span id="cb3-57"><a href="#cb3-57" tabindex="-1"></a><span class="co">#&gt; 1       age only    identity    6 1.487234e-33    TRUE</span></span>
-<span id="cb3-58"><a href="#cb3-58" tabindex="-1"></a><span class="co">#&gt; 2 joint identity    identity    6 7.070856e-01   FALSE</span></span>
-<span id="cb3-59"><a href="#cb3-59" tabindex="-1"></a><span class="co">#&gt; 3      joint log descriptive    6 7.070856e-01      NA</span></span></code></pre></div>
+<span id="cb3-56"><a href="#cb3-56" tabindex="-1"></a><span class="co">#&gt;           design       scope rows  cond_inv flagged</span></span>
+<span id="cb3-57"><a href="#cb3-57" tabindex="-1"></a><span class="co">#&gt; 1       age only    identity    6 0.0000000    TRUE</span></span>
+<span id="cb3-58"><a href="#cb3-58" tabindex="-1"></a><span class="co">#&gt; 2 joint identity    identity    6 0.7070856   FALSE</span></span>
+<span id="cb3-59"><a href="#cb3-59" tabindex="-1"></a><span class="co">#&gt; 3      joint log descriptive    6 0.7070856      NA</span></span></code></pre></div>
 <p>The package threshold <code>cond_inv &lt; 0.2</code> is an
 exploratory warning rule for the identity-link design. It is not a
 validated universal cutoff. The statistic is relative: it cannot see
@@ -604,7 +606,8 @@ and that their sample sizes or exposures represent the intended
 comparator population.</li>
 <li>Count the scalar outcome summaries. Fewer than <span class="math inline">\(K+1\)</span> rows cannot separate a relaxed
 comparator intercept and <span class="math inline">\(K\)</span> slopes
-for the non-survival families.</li>
+for the non-survival families; for survival data count the reconstructed
+arms, each once.</li>
 <li>For normal identity models, inspect design rank and
 <code>cond_inv</code>. Request jointly defined cells that vary across
 all covariates when the design is deficient.</li>
@@ -646,16 +649,1280 @@ automatically either.</p>
 count can repair. Vary plausible dependence structures and marginal
 distributions when the estimand is sensitive to them.</p>
 </div>
+<div id="slope-groups-with-several-treatments" class="section level2">
+<h2>Slope groups with several treatments</h2>
+<p>With more than two treatments there is no single comparator:
+<code>model = &quot;relaxed&quot;</code> gives each slope group its own slopes, a
+group being one treatment by default or a class of treatments under
+<code>slope_class</code>, and <code>relax</code> names the covariates
+whose slopes differ between groups. A group with patient-level data has
+its slopes informed by its patients. A group with aggregate data only
+meets the question of this vignette once per group: its rows, beyond
+what its intercepts absorb, have to span the directions of its free
+slopes. The same geometry applies, and
+<code>check_identification()</code> takes the planned layout and answers
+it group by group, with the studies that inform each slope.</p>
+<p>The simulated example has three treatments in three single-arm
+studies, with a continuous symptom score for which lower is better.
+Patient data are held for A (A-101) and B (B-201). Treatment C (C-301)
+reports its mean outcome overall and in a one-way subgroup table by
+severe disease, the way such tables are usually published; its baseline
+table gives age and the share of severe patients. In the simulation the
+effect of severity is larger on C than on A and B, so C’s severity slope
+is the one worth freeing.</p>
+<p>The data below get 64 integration points per aggregate study, fewer
+than the default of 256, so that the example builds quickly.
+<code>check_integration()</code> takes such data, one verdict for each
+row of the table; the rows of a subgroup have no reported covariate
+means of their own, so it judges only whether doubling the points would
+move them, and it finds that it would not.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2026</span>)</span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>design <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>  <span class="at">study =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>, <span class="st">&quot;C-301&quot;</span>), <span class="at">treatment =</span> <span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>),</span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a>  <span class="at">n =</span> <span class="fu">c</span>(<span class="dv">200</span>, <span class="dv">200</span>, <span class="dv">300</span>), <span class="at">age_mean =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="fl">0.3</span>, <span class="fl">0.5</span>),</span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a>  <span class="at">severe_p =</span> <span class="fu">c</span>(<span class="fl">0.35</span>, <span class="fl">0.45</span>, <span class="fl">0.50</span>)</span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a>)</span>
+<span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a>mean_trt <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="dv">2</span>, <span class="at">B =</span> <span class="fl">1.6</span>, <span class="at">C =</span> <span class="fl">2.3</span>)</span>
+<span id="cb4-8"><a href="#cb4-8" tabindex="-1"></a>slope_severe <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="fl">0.8</span>, <span class="at">B =</span> <span class="fl">0.8</span>, <span class="at">C =</span> <span class="fl">1.4</span>)</span>
+<span id="cb4-9"><a href="#cb4-9" tabindex="-1"></a>patients <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">seq_len</span>(<span class="fu">nrow</span>(design)), <span class="cf">function</span>(s) {</span>
+<span id="cb4-10"><a href="#cb4-10" tabindex="-1"></a>  d <span class="ot">&lt;-</span> design[s, ]</span>
+<span id="cb4-11"><a href="#cb4-11" tabindex="-1"></a>  age <span class="ot">&lt;-</span> <span class="fu">rnorm</span>(d<span class="sc">$</span>n, d<span class="sc">$</span>age_mean, <span class="dv">1</span>)</span>
+<span id="cb4-12"><a href="#cb4-12" tabindex="-1"></a>  severe <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(d<span class="sc">$</span>n, <span class="dv">1</span>, d<span class="sc">$</span>severe_p)</span>
+<span id="cb4-13"><a href="#cb4-13" tabindex="-1"></a>  y <span class="ot">&lt;-</span> mean_trt[[d<span class="sc">$</span>treatment]] <span class="sc">+</span> <span class="fl">0.4</span> <span class="sc">*</span> age <span class="sc">+</span></span>
+<span id="cb4-14"><a href="#cb4-14" tabindex="-1"></a>    slope_severe[[d<span class="sc">$</span>treatment]] <span class="sc">*</span> severe <span class="sc">+</span> <span class="fu">rnorm</span>(d<span class="sc">$</span>n, <span class="dv">0</span>, <span class="dv">1</span>)</span>
+<span id="cb4-15"><a href="#cb4-15" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> d<span class="sc">$</span>study, <span class="at">treatment =</span> d<span class="sc">$</span>treatment, <span class="at">y =</span> y, <span class="at">age =</span> age,</span>
+<span id="cb4-16"><a href="#cb4-16" tabindex="-1"></a>             <span class="at">severe =</span> severe)</span>
+<span id="cb4-17"><a href="#cb4-17" tabindex="-1"></a>})</span>
+<span id="cb4-18"><a href="#cb4-18" tabindex="-1"></a><span class="fu">names</span>(patients) <span class="ot">&lt;-</span> design<span class="sc">$</span>study</span>
+<span id="cb4-19"><a href="#cb4-19" tabindex="-1"></a></span>
+<span id="cb4-20"><a href="#cb4-20" tabindex="-1"></a><span class="co"># C-301 publishes its overall row and a table by severity; the covariate</span></span>
+<span id="cb4-21"><a href="#cb4-21" tabindex="-1"></a><span class="co"># summaries are those of the whole arm, given once on the overall row.</span></span>
+<span id="cb4-22"><a href="#cb4-22" tabindex="-1"></a>c301 <span class="ot">&lt;-</span> patients[[<span class="st">&quot;C-301&quot;</span>]]</span>
+<span id="cb4-23"><a href="#cb4-23" tabindex="-1"></a>summary_row <span class="ot">&lt;-</span> <span class="cf">function</span>(x, condition) {</span>
+<span id="cb4-24"><a href="#cb4-24" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> <span class="st">&quot;C-301&quot;</span>, <span class="at">treatment =</span> <span class="st">&quot;C&quot;</span>, <span class="at">subgroup =</span> condition,</span>
+<span id="cb4-25"><a href="#cb4-25" tabindex="-1"></a>             <span class="at">n =</span> <span class="fu">nrow</span>(x), <span class="at">y_mean =</span> <span class="fu">mean</span>(x<span class="sc">$</span>y), <span class="at">y_se =</span> <span class="fu">sd</span>(x<span class="sc">$</span>y) <span class="sc">/</span> <span class="fu">sqrt</span>(<span class="fu">nrow</span>(x)))</span>
+<span id="cb4-26"><a href="#cb4-26" tabindex="-1"></a>}</span>
+<span id="cb4-27"><a href="#cb4-27" tabindex="-1"></a>agd_c <span class="ot">&lt;-</span> <span class="fu">rbind</span>(<span class="fu">summary_row</span>(c301, <span class="cn">NA</span>),</span>
+<span id="cb4-28"><a href="#cb4-28" tabindex="-1"></a>               <span class="fu">summary_row</span>(c301[c301<span class="sc">$</span>severe <span class="sc">==</span> <span class="dv">0</span>, ], <span class="st">&quot;severe == 0&quot;</span>),</span>
+<span id="cb4-29"><a href="#cb4-29" tabindex="-1"></a>               <span class="fu">summary_row</span>(c301[c301<span class="sc">$</span>severe <span class="sc">==</span> <span class="dv">1</span>, ], <span class="st">&quot;severe == 1&quot;</span>))</span>
+<span id="cb4-30"><a href="#cb4-30" tabindex="-1"></a>agd_c<span class="sc">$</span>age_mean <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">mean</span>(c301<span class="sc">$</span>age), <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb4-31"><a href="#cb4-31" tabindex="-1"></a>agd_c<span class="sc">$</span>age_sd <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">sd</span>(c301<span class="sc">$</span>age), <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb4-32"><a href="#cb4-32" tabindex="-1"></a>agd_c<span class="sc">$</span>severe_prop <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">mean</span>(c301<span class="sc">$</span>severe), <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb4-33"><a href="#cb4-33" tabindex="-1"></a>agd_c</span>
+<span id="cb4-34"><a href="#cb4-34" tabindex="-1"></a><span class="co">#&gt;   study treatment    subgroup   n   y_mean       y_se  age_mean   age_sd severe_prop</span></span>
+<span id="cb4-35"><a href="#cb4-35" tabindex="-1"></a><span class="co">#&gt; 1 C-301         C        &lt;NA&gt; 300 3.247383 0.07226164 0.5208327 1.004346        0.48</span></span>
+<span id="cb4-36"><a href="#cb4-36" tabindex="-1"></a><span class="co">#&gt; 2 C-301         C severe == 0 156 2.574285 0.08394907        NA       NA          NA</span></span>
+<span id="cb4-37"><a href="#cb4-37" tabindex="-1"></a><span class="co">#&gt; 3 C-301         C severe == 1 144 3.976573 0.08555838        NA       NA          NA</span></span>
+<span id="cb4-38"><a href="#cb4-38" tabindex="-1"></a></span>
+<span id="cb4-39"><a href="#cb4-39" tabindex="-1"></a>ipd_sources <span class="ot">&lt;-</span> <span class="fu">lapply</span>(patients[<span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>)], set_ipd,</span>
+<span id="cb4-40"><a href="#cb4-40" tabindex="-1"></a>                      <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;y&quot;</span>,</span>
+<span id="cb4-41"><a href="#cb4-41" tabindex="-1"></a>                      <span class="at">family =</span> <span class="st">&quot;normal&quot;</span>, <span class="at">covariates =</span> <span class="fu">c</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;severe&quot;</span>),</span>
+<span id="cb4-42"><a href="#cb4-42" tabindex="-1"></a>                      <span class="at">study =</span> <span class="st">&quot;study&quot;</span>)</span>
+<span id="cb4-43"><a href="#cb4-43" tabindex="-1"></a>agd_source <span class="ot">&lt;-</span> <span class="fu">set_agd</span>(agd_c, <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">study =</span> <span class="st">&quot;study&quot;</span>,</span>
+<span id="cb4-44"><a href="#cb4-44" tabindex="-1"></a>                      <span class="at">family =</span> <span class="st">&quot;normal&quot;</span>, <span class="at">outcome_n =</span> <span class="st">&quot;n&quot;</span>,</span>
+<span id="cb4-45"><a href="#cb4-45" tabindex="-1"></a>                      <span class="at">outcome_mean =</span> <span class="st">&quot;y_mean&quot;</span>, <span class="at">outcome_se =</span> <span class="st">&quot;y_se&quot;</span>,</span>
+<span id="cb4-46"><a href="#cb4-46" tabindex="-1"></a>                      <span class="at">cov_means =</span> <span class="fu">c</span>(<span class="st">&quot;age_mean&quot;</span>, <span class="st">&quot;severe_prop&quot;</span>),</span>
+<span id="cb4-47"><a href="#cb4-47" tabindex="-1"></a>                      <span class="at">cov_sds =</span> <span class="fu">c</span>(<span class="st">&quot;age_sd&quot;</span>, <span class="cn">NA</span>),</span>
+<span id="cb4-48"><a href="#cb4-48" tabindex="-1"></a>                      <span class="at">cov_types =</span> <span class="fu">c</span>(<span class="st">&quot;continuous&quot;</span>, <span class="st">&quot;binary&quot;</span>),</span>
+<span id="cb4-49"><a href="#cb4-49" tabindex="-1"></a>                      <span class="at">subgroup =</span> <span class="st">&quot;subgroup&quot;</span>)</span>
+<span id="cb4-50"><a href="#cb4-50" tabindex="-1"></a>net <span class="ot">&lt;-</span> <span class="fu">combine_data</span>(<span class="at">ipd =</span> <span class="fu">unname</span>(ipd_sources), <span class="at">agd =</span> agd_source)</span>
+<span id="cb4-51"><a href="#cb4-51" tabindex="-1"></a>net <span class="ot">&lt;-</span> <span class="fu">add_integration</span>(net, <span class="at">n_int =</span> <span class="dv">64</span>,</span>
+<span id="cb4-52"><a href="#cb4-52" tabindex="-1"></a>                       <span class="at">age =</span> <span class="fu">distr</span>(qnorm, <span class="at">mean =</span> age_mean, <span class="at">sd =</span> age_sd),</span>
+<span id="cb4-53"><a href="#cb4-53" tabindex="-1"></a>                       <span class="at">severe =</span> <span class="fu">distr</span>(qbern, <span class="at">prob =</span> severe_mean))</span></code></pre></div>
+<p>The likelihood fits the table, two rows integrated over C-301’s
+covariate distribution given each condition; the overall row is kept as
+reported only. With a slope group per treatment and both covariates
+relaxed, C has an intercept and two slopes against two rows that differ
+only in severity, so the rows span one of the two directions C’s slopes
+need:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="fu">check_identification</span>(net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">link =</span> <span class="st">&quot;identity&quot;</span>)</span>
+<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, study intercepts)</span></span>
+<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a><span class="co">#&gt; age, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb5-6"><a href="#cb5-6" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb5-7"><a href="#cb5-7" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb5-8"><a href="#cb5-8" tabindex="-1"></a><span class="co">#&gt; severe, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb5-9"><a href="#cb5-9" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb5-10"><a href="#cb5-10" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb5-11"><a href="#cb5-11" tabindex="-1"></a><span class="co">#&gt; age, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb5-12"><a href="#cb5-12" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb5-13"><a href="#cb5-13" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb5-14"><a href="#cb5-14" tabindex="-1"></a><span class="co">#&gt; severe, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb5-15"><a href="#cb5-15" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb5-16"><a href="#cb5-16" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb5-17"><a href="#cb5-17" tabindex="-1"></a><span class="co">#&gt; age, group C: aggregate rows; informed within study by C-301 (agd, 2 rows).</span></span>
+<span id="cb5-18"><a href="#cb5-18" tabindex="-1"></a><span class="co">#&gt;   NOT IDENTIFIED: the rows that inform the group span 1 of 2 directions;</span></span>
+<span id="cb5-19"><a href="#cb5-19" tabindex="-1"></a><span class="co">#&gt;     mlumr() refuses this layout.</span></span>
+<span id="cb5-20"><a href="#cb5-20" tabindex="-1"></a><span class="co">#&gt; severe, group C: aggregate rows; informed within study by C-301 (agd, 2</span></span>
+<span id="cb5-21"><a href="#cb5-21" tabindex="-1"></a><span class="co">#&gt;     rows).</span></span>
+<span id="cb5-22"><a href="#cb5-22" tabindex="-1"></a><span class="co">#&gt;   NOT IDENTIFIED: the rows that inform the group span 1 of 2 directions;</span></span>
+<span id="cb5-23"><a href="#cb5-23" tabindex="-1"></a><span class="co">#&gt;     mlumr() refuses this layout.</span></span>
+<span id="cb5-24"><a href="#cb5-24" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb5-25"><a href="#cb5-25" tabindex="-1"></a><span class="co">#&gt; Aggregate rows of group C (age, severe):</span></span>
+<span id="cb5-26"><a href="#cb5-26" tabindex="-1"></a><span class="co">#&gt;   Rows: 2 (2 distinct) in 1 intercept(s); 2 needed beyond the intercepts</span></span>
+<span id="cb5-27"><a href="#cb5-27" tabindex="-1"></a><span class="co">#&gt;   eff_dim 1.00, cond_inv 0.0000, spread 1.016 IPD SDs: WEAK: too few rows</span></span></code></pre></div>
+<p><code>mlumr()</code> refuses that layout before sampling, naming the
+group, the covariates and the remedies:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a><span class="fu">tryCatch</span>(<span class="fu">mlumr</span>(net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">seed =</span> <span class="dv">2026</span>, <span class="at">refresh =</span> <span class="dv">0</span>),</span>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a>         <span class="at">error =</span> <span class="cf">function</span>(e) <span class="fu">conditionMessage</span>(e))</span>
+<span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;The data do not identify these slopes: group &#39;C&#39;, covariate age (the rows that inform the group span 1 of 2 directions); group &#39;C&#39;, covariate severe (the rows that inform the group span 1 of 2 directions). Share them (model = \&quot;spfa\&quot;), share them within classes (`slope_class`), relax fewer covariates (`relax`), pool the intercepts of a treatment (intercepts = \&quot;treatment\&quot;), or add subgroup rows to the aggregate studies.&quot;</span></span></code></pre></div>
+<p>Relaxing only severity (<code>relax = &quot;severe&quot;</code>) shares the age
+slope between all three treatments, where the patients of A-101 and
+B-201 inform it, and leaves C one intercept and one severity slope,
+which the two rows of the table can separate:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a>id_relax <span class="ot">&lt;-</span> <span class="fu">check_identification</span>(net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">relax =</span> <span class="st">&quot;severe&quot;</span>,</span>
+<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>                                 <span class="at">link =</span> <span class="st">&quot;identity&quot;</span>)</span>
+<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, study intercepts)</span></span>
+<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a><span class="co">#&gt; age, shared by every group: patient-level and aggregate rows; informed within</span></span>
+<span id="cb7-7"><a href="#cb7-7" tabindex="-1"></a><span class="co">#&gt;     study by A-101 (ipd, 200 patients), B-201 (ipd, 200 patients), C-301</span></span>
+<span id="cb7-8"><a href="#cb7-8" tabindex="-1"></a><span class="co">#&gt;     (agd, 2 rows).</span></span>
+<span id="cb7-9"><a href="#cb7-9" tabindex="-1"></a><span class="co">#&gt; severe, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb7-10"><a href="#cb7-10" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb7-11"><a href="#cb7-11" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb7-12"><a href="#cb7-12" tabindex="-1"></a><span class="co">#&gt; severe, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb7-13"><a href="#cb7-13" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb7-14"><a href="#cb7-14" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb7-15"><a href="#cb7-15" tabindex="-1"></a><span class="co">#&gt; severe, group C: aggregate rows; informed within study by C-301 (agd, 2</span></span>
+<span id="cb7-16"><a href="#cb7-16" tabindex="-1"></a><span class="co">#&gt;     rows).</span></span>
+<span id="cb7-17"><a href="#cb7-17" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study and on the means of aggregate</span></span>
+<span id="cb7-18"><a href="#cb7-18" tabindex="-1"></a><span class="co">#&gt;     rows alone.</span></span>
+<span id="cb7-19"><a href="#cb7-19" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb7-20"><a href="#cb7-20" tabindex="-1"></a><span class="co">#&gt; Aggregate rows of group C (severe):</span></span>
+<span id="cb7-21"><a href="#cb7-21" tabindex="-1"></a><span class="co">#&gt;   Rows: 2 (2 distinct) in 1 intercept(s); 1 needed beyond the intercepts</span></span>
+<span id="cb7-22"><a href="#cb7-22" tabindex="-1"></a><span class="co">#&gt;   eff_dim 1.00, cond_inv 1.0000, spread 1.016 IPD SDs: NOT FLAGGED</span></span>
+<span id="cb7-23"><a href="#cb7-23" tabindex="-1"></a>id_relax<span class="sc">$</span>parameters[, <span class="fu">c</span>(<span class="st">&quot;covariate&quot;</span>, <span class="st">&quot;label&quot;</span>, <span class="st">&quot;shared&quot;</span>, <span class="st">&quot;basis&quot;</span>,</span>
+<span id="cb7-24"><a href="#cb7-24" tabindex="-1"></a>                        <span class="st">&quot;studies&quot;</span>, <span class="st">&quot;identified&quot;</span>, <span class="st">&quot;caution&quot;</span>)]</span>
+<span id="cb7-25"><a href="#cb7-25" tabindex="-1"></a><span class="co">#&gt;   covariate label shared                            basis             studies identified caution</span></span>
+<span id="cb7-26"><a href="#cb7-26" tabindex="-1"></a><span class="co">#&gt; 1       age  &lt;NA&gt;   TRUE patient-level and aggregate rows A-101, B-201, C-301       TRUE   FALSE</span></span>
+<span id="cb7-27"><a href="#cb7-27" tabindex="-1"></a><span class="co">#&gt; 2    severe     A  FALSE                    patient-level               A-101       TRUE    TRUE</span></span>
+<span id="cb7-28"><a href="#cb7-28" tabindex="-1"></a><span class="co">#&gt; 3    severe     B  FALSE                    patient-level               B-201       TRUE    TRUE</span></span>
+<span id="cb7-29"><a href="#cb7-29" tabindex="-1"></a><span class="co">#&gt; 4    severe     C  FALSE                   aggregate rows               C-301       TRUE    TRUE</span></span></code></pre></div>
+<p>A slope informed by the rows of one study is identified, and nothing
+more: it is a contrast between the two subgroups of one arm, with the
+precision of two aggregate means, and the caution says so. The fit shows
+how much it carries.</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a>fit_sg <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">relax =</span> <span class="st">&quot;severe&quot;</span>, <span class="at">link =</span> <span class="st">&quot;identity&quot;</span>,</span>
+<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>                <span class="at">prior_beta =</span> <span class="fu">prior_normal</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="at">autoscale =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a>                <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a>                <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb8-5"><a href="#cb8-5" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 0.5 seconds.</span></span>
+<span id="cb8-7"><a href="#cb8-7" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 0.4 seconds.</span></span>
+<span id="cb8-8"><a href="#cb8-8" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 0.4 seconds.</span></span>
+<span id="cb8-9"><a href="#cb8-9" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 0.4 seconds.</span></span>
+<span id="cb8-10"><a href="#cb8-10" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-11"><a href="#cb8-11" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb8-12"><a href="#cb8-12" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 0.5 seconds.</span></span>
+<span id="cb8-13"><a href="#cb8-13" tabindex="-1"></a><span class="co">#&gt; Total execution time: 2.2 seconds.</span></span>
+<span id="cb8-14"><a href="#cb8-14" tabindex="-1"></a>fit_sg</span>
+<span id="cb8-15"><a href="#cb8-15" tabindex="-1"></a><span class="co">#&gt; Subgroup tables (rows left out are reported, not fitted):</span></span>
+<span id="cb8-16"><a href="#cb8-16" tabindex="-1"></a><span class="co">#&gt;   C-301 (C): fits table `severe` (severe == 0, severe == 1); left out: the overall row</span></span>
+<span id="cb8-17"><a href="#cb8-17" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a><span class="co">#&gt; ML-UMR Fit</span></span>
+<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="co">#&gt; ==========</span></span>
+<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="co">#&gt; Model: Relaxed SPFA (slopes by group) </span></span>
+<span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="co">#&gt; Family: normal </span></span>
+<span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="co">#&gt; Link: identity </span></span>
+<span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="co">#&gt; Engine: cmdstanr </span></span>
+<span id="cb8-25"><a href="#cb8-25" tabindex="-1"></a><span class="co">#&gt; Intercepts: one per study arm (study) </span></span>
+<span id="cb8-26"><a href="#cb8-26" tabindex="-1"></a><span class="co">#&gt; Treatments: A (1 study), B (1 study), C (1 study) </span></span>
+<span id="cb8-27"><a href="#cb8-27" tabindex="-1"></a><span class="co">#&gt; Slope groups: A [A]; B [B]; C [C] </span></span>
+<span id="cb8-28"><a href="#cb8-28" tabindex="-1"></a><span class="co">#&gt; Data: 400 patients, 2 aggregate rows, 3 studies, 2 covariates, 64 integration points</span></span>
+<span id="cb8-29"><a href="#cb8-29" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-30"><a href="#cb8-30" tabindex="-1"></a><span class="co">#&gt; Intercepts (identity scale):</span></span>
+<span id="cb8-31"><a href="#cb8-31" tabindex="-1"></a><span class="co">#&gt;  variable     label     mean         sd     2.5%    97.5%     Rhat</span></span>
+<span id="cb8-32"><a href="#cb8-32" tabindex="-1"></a><span class="co">#&gt;     mu[1] A-101 (A) 2.551622 0.07864243 2.397627 2.703642 1.001285</span></span>
+<span id="cb8-33"><a href="#cb8-33" tabindex="-1"></a><span class="co">#&gt;     mu[2] B-201 (B) 2.031595 0.07575731 1.886176 2.178600 1.000259</span></span>
+<span id="cb8-34"><a href="#cb8-34" tabindex="-1"></a><span class="co">#&gt;     mu[3] C-301 (C) 3.083804 0.06100283 2.966849 3.203767 1.000448</span></span>
+<span id="cb8-35"><a href="#cb8-35" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-36"><a href="#cb8-36" tabindex="-1"></a><span class="co">#&gt; Residual SD:</span></span>
+<span id="cb8-37"><a href="#cb8-37" tabindex="-1"></a><span class="co">#&gt;  variable label     mean         sd     2.5%    97.5%     Rhat</span></span>
+<span id="cb8-38"><a href="#cb8-38" tabindex="-1"></a><span class="co">#&gt;     sigma sigma 1.068525 0.03723613 0.999166 1.144977 0.999766</span></span>
+<span id="cb8-39"><a href="#cb8-39" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-40"><a href="#cb8-40" tabindex="-1"></a><span class="co">#&gt; Use summary() for the slopes and the identification table, and check_identification()</span></span>
+<span id="cb8-41"><a href="#cb8-41" tabindex="-1"></a><span class="co">#&gt; for the studies that inform each slope.</span></span>
+<span id="cb8-42"><a href="#cb8-42" tabindex="-1"></a><span class="co">#&gt; y_pop[a,p] holds the mean outcome of intercept a standardized to study population p.</span></span>
+<span id="cb8-43"><a href="#cb8-43" tabindex="-1"></a><span class="co">#&gt; predict() and marginal_effects() standardize the means and contrast the treatments</span></span>
+<span id="cb8-44"><a href="#cb8-44" tabindex="-1"></a><span class="co">#&gt; in a named target population.</span></span>
+<span id="cb8-45"><a href="#cb8-45" tabindex="-1"></a>s <span class="ot">&lt;-</span> fit_sg<span class="sc">$</span>summary</span>
+<span id="cb8-46"><a href="#cb8-46" tabindex="-1"></a>s[<span class="fu">grepl</span>(<span class="st">&quot;^beta</span><span class="sc">\\</span><span class="st">[&quot;</span>, s<span class="sc">$</span>variable), <span class="fu">c</span>(<span class="st">&quot;variable&quot;</span>, <span class="st">&quot;mean&quot;</span>, <span class="st">&quot;sd&quot;</span>, <span class="st">&quot;2.5%&quot;</span>, <span class="st">&quot;97.5%&quot;</span>)]</span>
+<span id="cb8-47"><a href="#cb8-47" tabindex="-1"></a><span class="co">#&gt;     variable      mean         sd      2.5%     97.5%</span></span>
+<span id="cb8-48"><a href="#cb8-48" tabindex="-1"></a><span class="co">#&gt; 20 beta[1,1] 0.4946897 0.05705865 0.3816418 0.6065533</span></span>
+<span id="cb8-49"><a href="#cb8-49" tabindex="-1"></a><span class="co">#&gt; 21 beta[2,1] 0.4946897 0.05705865 0.3816418 0.6065533</span></span>
+<span id="cb8-50"><a href="#cb8-50" tabindex="-1"></a><span class="co">#&gt; 22 beta[3,1] 0.4946897 0.05705865 0.3816418 0.6065533</span></span>
+<span id="cb8-51"><a href="#cb8-51" tabindex="-1"></a><span class="co">#&gt; 23 beta[1,2] 0.9787415 0.16059609 0.6555233 1.3022094</span></span>
+<span id="cb8-52"><a href="#cb8-52" tabindex="-1"></a><span class="co">#&gt; 24 beta[2,2] 0.8458794 0.15124106 0.5474378 1.1475663</span></span>
+<span id="cb8-53"><a href="#cb8-53" tabindex="-1"></a><span class="co">#&gt; 25 beta[3,2] 1.4079710 0.12169454 1.1700677 1.6445724</span></span></code></pre></div>
+<p>The slopes in <code>fit_sg$summary</code> are <code>beta[s,c]</code>,
+of slope group <code>s</code> and covariate <code>c</code>;
+<code>fit_sg$layout</code> maps the groups to treatments. Compare C’s
+severity slope with those of A and B: it rests on the two subgroup means
+of one study, not on patients, and nothing in the data checks it against
+a second study. Because C’s severity slope is its own, the contrasts of
+C now depend on the population they are standardized to, through the
+share of severe patients in the target:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="fu">marginal_effects</span>(fit_sg, <span class="at">population =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;C-301&quot;</span>),</span>
+<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a>                              <span class="at">effect =</span> <span class="st">&quot;md&quot;</span>),</span>
+<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a>             <span class="at">digits =</span> <span class="dv">3</span>,</span>
+<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a>             <span class="at">caption =</span> <span class="st">&quot;Mean differences in two study populations, severity slopes by treatment&quot;</span>)</span></code></pre></div>
+<table>
+<caption>Mean differences in two study populations, severity slopes by
+treatment</caption>
+<colgroup>
+<col width="22%" />
+<col width="4%" />
+<col width="8%" />
+<col width="5%" />
+<col width="8%" />
+<col width="5%" />
+<col width="15%" />
+<col width="7%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">variable</th>
+<th align="left">effect</th>
+<th align="left">treatment_a</th>
+<th align="left">study_a</th>
+<th align="left">treatment_b</th>
+<th align="left">study_b</th>
+<th align="left">contrast</th>
+<th align="left">population</th>
+<th align="right">mean</th>
+<th align="right">sd</th>
+<th align="right">q2.5</th>
+<th align="right">q50</th>
+<th align="right">q97.5</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">md[A-101 (A) vs B-201 (B), A-101]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">A-101</td>
+<td align="right">0.507</td>
+<td align="right">0.109</td>
+<td align="right">0.292</td>
+<td align="right">0.507</td>
+<td align="right">0.719</td>
+</tr>
+<tr class="even">
+<td align="left">md[A-101 (A) vs C-301 (C), A-101]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-0.490</td>
+<td align="right">0.102</td>
+<td align="right">-0.688</td>
+<td align="right">-0.489</td>
+<td align="right">-0.287</td>
+</tr>
+<tr class="odd">
+<td align="left">md[B-201 (B) vs C-301 (C), A-101]</td>
+<td align="left">MD</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-0.997</td>
+<td align="right">0.100</td>
+<td align="right">-1.197</td>
+<td align="right">-0.996</td>
+<td align="right">-0.805</td>
+</tr>
+<tr class="even">
+<td align="left">md[A-101 (A) vs B-201 (B), C-301]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">C-301</td>
+<td align="right">0.526</td>
+<td align="right">0.109</td>
+<td align="right">0.316</td>
+<td align="right">0.525</td>
+<td align="right">0.740</td>
+</tr>
+<tr class="odd">
+<td align="left">md[A-101 (A) vs C-301 (C), C-301]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-0.550</td>
+<td align="right">0.103</td>
+<td align="right">-0.752</td>
+<td align="right">-0.547</td>
+<td align="right">-0.346</td>
+</tr>
+<tr class="even">
+<td align="left">md[B-201 (B) vs C-301 (C), C-301]</td>
+<td align="left">MD</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-1.075</td>
+<td align="right">0.096</td>
+<td align="right">-1.264</td>
+<td align="right">-1.075</td>
+<td align="right">-0.886</td>
+</tr>
+</tbody>
+</table>
+<div class="sourceCode" id="cb10"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a><span class="fu">posterior_ranks</span>(fit_sg, <span class="at">lower_better =</span> <span class="cn">TRUE</span>, <span class="at">population =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;C-301&quot;</span>))</span>
+<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a><span class="co">#&gt;           variable quantity treatment population mean sd q2.5 q50 q97.5</span></span>
+<span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a><span class="co">#&gt; 1   rank[A, A-101]     rank         A      A-101  2.0  0  2.0 2.0   2.0</span></span>
+<span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a><span class="co">#&gt; 2   rank[B, A-101]     rank         B      A-101  1.0  0  1.0 1.0   1.0</span></span>
+<span id="cb10-5"><a href="#cb10-5" tabindex="-1"></a><span class="co">#&gt; 3   rank[C, A-101]     rank         C      A-101  3.0  0  3.0 3.0   3.0</span></span>
+<span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a><span class="co">#&gt; 4   rank[A, C-301]     rank         A      C-301  2.0  0  2.0 2.0   2.0</span></span>
+<span id="cb10-7"><a href="#cb10-7" tabindex="-1"></a><span class="co">#&gt; 5   rank[B, C-301]     rank         B      C-301  1.0  0  1.0 1.0   1.0</span></span>
+<span id="cb10-8"><a href="#cb10-8" tabindex="-1"></a><span class="co">#&gt; 6   rank[C, C-301]     rank         C      C-301  3.0  0  3.0 3.0   3.0</span></span>
+<span id="cb10-9"><a href="#cb10-9" tabindex="-1"></a><span class="co">#&gt; 7  sucra[A, A-101]    sucra         A      A-101  0.5  0  0.5 0.5   0.5</span></span>
+<span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a><span class="co">#&gt; 8  sucra[B, A-101]    sucra         B      A-101  1.0  0  1.0 1.0   1.0</span></span>
+<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a><span class="co">#&gt; 9  sucra[C, A-101]    sucra         C      A-101  0.0  0  0.0 0.0   0.0</span></span>
+<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="co">#&gt; 10 sucra[A, C-301]    sucra         A      C-301  0.5  0  0.5 0.5   0.5</span></span>
+<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="co">#&gt; 11 sucra[B, C-301]    sucra         B      C-301  1.0  0  1.0 1.0   1.0</span></span>
+<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="co">#&gt; 12 sucra[C, C-301]    sucra         C      C-301  0.0  0  0.0 0.0   0.0</span></span>
+<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a><span class="co">#&gt; Rank 1 is the lowest value in each draw; tied treatments share the lowest rank they cover.</span></span></code></pre></div>
+<p>What the table cannot give is a second direction. To free C’s age
+slope as well, C would need rows that vary in age within its study (a
+table by age band, or two studies of C under one shared intercept, whose
+identification then rests on the difference between studies);
+<code>check_identification()</code> is the place to see whether a
+planned layout gets there before fitting.</p>
+<div id="a-table-by-the-levels-of-a-categorical-covariate" class="section level3">
+<h3>A table by the levels of a categorical covariate</h3>
+<p>Tables are often published by the levels of a covariate of three or
+more categories, a disease stage say, which the model holds as indicator
+columns, one per level other than the reference. The indicators are
+declared as one group with <code>categorical()</code> in
+<code>add_integration()</code> (see
+<code>vignette(&quot;data-preparation&quot;)</code>), and the table names the
+group in <code>set_agd(subgroup_categorical = )</code>, with conditions
+on the group’s levels: each level is named by its indicator and the
+reference by the group’s <code>reference_label</code>. None of the
+bundled data sets has such a covariate, so the example is simulated
+again: three treatments, patient data for A (A-101) and B (B-201), and C
+(C-301) reporting its mean outcome overall and by stage I, II and III,
+stage I the reference. In the simulation the outcome rises with the
+stage, more steeply on C, so C’s stage slopes are the ones worth
+freeing.</p>
+<p>The data below get 64 integration points per aggregate study, fewer
+than the default of 256, so that the example builds quickly;
+<code>check_integration()</code> finds them within its budgets.</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2026</span>)</span>
+<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a>lv_design <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a>  <span class="at">study =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>, <span class="st">&quot;C-301&quot;</span>), <span class="at">treatment =</span> <span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>),</span>
+<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a>  <span class="at">n =</span> <span class="fu">c</span>(<span class="dv">200</span>, <span class="dv">200</span>, <span class="dv">360</span>), <span class="at">age_mean =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="fl">0.3</span>, <span class="fl">0.5</span>)</span>
+<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a>)</span>
+<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a>lv_mean <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="dv">2</span>, <span class="at">B =</span> <span class="fl">1.6</span>, <span class="at">C =</span> <span class="fl">2.3</span>)</span>
+<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a>lv_stage <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">A =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="fl">1.0</span>), <span class="at">B =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="fl">1.0</span>), <span class="at">C =</span> <span class="fu">c</span>(<span class="fl">0.9</span>, <span class="fl">1.8</span>))</span>
+<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a>lv_patients <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">seq_len</span>(<span class="fu">nrow</span>(lv_design)), <span class="cf">function</span>(s) {</span>
+<span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a>  d <span class="ot">&lt;-</span> lv_design[s, ]</span>
+<span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a>  stage <span class="ot">&lt;-</span> <span class="fu">sample</span>(<span class="fu">c</span>(<span class="st">&quot;I&quot;</span>, <span class="st">&quot;II&quot;</span>, <span class="st">&quot;III&quot;</span>), d<span class="sc">$</span>n, <span class="at">replace =</span> <span class="cn">TRUE</span>,</span>
+<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a>                  <span class="at">prob =</span> <span class="fu">c</span>(<span class="fl">0.45</span>, <span class="fl">0.35</span>, <span class="fl">0.20</span>))</span>
+<span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a>  age <span class="ot">&lt;-</span> <span class="fu">rnorm</span>(d<span class="sc">$</span>n, d<span class="sc">$</span>age_mean <span class="sc">+</span> <span class="fl">0.3</span> <span class="sc">*</span> (stage <span class="sc">==</span> <span class="st">&quot;III&quot;</span>), <span class="dv">1</span>)</span>
+<span id="cb11-13"><a href="#cb11-13" tabindex="-1"></a>  stage2 <span class="ot">&lt;-</span> <span class="fu">as.numeric</span>(stage <span class="sc">==</span> <span class="st">&quot;II&quot;</span>)</span>
+<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a>  stage3 <span class="ot">&lt;-</span> <span class="fu">as.numeric</span>(stage <span class="sc">==</span> <span class="st">&quot;III&quot;</span>)</span>
+<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a>  b <span class="ot">&lt;-</span> lv_stage[[d<span class="sc">$</span>treatment]]</span>
+<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a>  y <span class="ot">&lt;-</span> lv_mean[[d<span class="sc">$</span>treatment]] <span class="sc">+</span> <span class="fl">0.4</span> <span class="sc">*</span> age <span class="sc">+</span> b[<span class="dv">1</span>] <span class="sc">*</span> stage2 <span class="sc">+</span> b[<span class="dv">2</span>] <span class="sc">*</span> stage3 <span class="sc">+</span></span>
+<span id="cb11-17"><a href="#cb11-17" tabindex="-1"></a>    <span class="fu">rnorm</span>(d<span class="sc">$</span>n, <span class="dv">0</span>, <span class="dv">1</span>)</span>
+<span id="cb11-18"><a href="#cb11-18" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> d<span class="sc">$</span>study, <span class="at">treatment =</span> d<span class="sc">$</span>treatment, <span class="at">y =</span> y, <span class="at">age =</span> age,</span>
+<span id="cb11-19"><a href="#cb11-19" tabindex="-1"></a>             <span class="at">stage2 =</span> stage2, <span class="at">stage3 =</span> stage3)</span>
+<span id="cb11-20"><a href="#cb11-20" tabindex="-1"></a>})</span>
+<span id="cb11-21"><a href="#cb11-21" tabindex="-1"></a><span class="fu">names</span>(lv_patients) <span class="ot">&lt;-</span> lv_design<span class="sc">$</span>study</span>
+<span id="cb11-22"><a href="#cb11-22" tabindex="-1"></a></span>
+<span id="cb11-23"><a href="#cb11-23" tabindex="-1"></a><span class="co"># C-301 publishes its overall row and a table by stage; the covariate</span></span>
+<span id="cb11-24"><a href="#cb11-24" tabindex="-1"></a><span class="co"># summaries are those of the whole arm, given once on the overall row.</span></span>
+<span id="cb11-25"><a href="#cb11-25" tabindex="-1"></a>c301_lv <span class="ot">&lt;-</span> lv_patients[[<span class="st">&quot;C-301&quot;</span>]]</span>
+<span id="cb11-26"><a href="#cb11-26" tabindex="-1"></a>lv_row <span class="ot">&lt;-</span> <span class="cf">function</span>(x, condition) {</span>
+<span id="cb11-27"><a href="#cb11-27" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> <span class="st">&quot;C-301&quot;</span>, <span class="at">treatment =</span> <span class="st">&quot;C&quot;</span>, <span class="at">subgroup =</span> condition,</span>
+<span id="cb11-28"><a href="#cb11-28" tabindex="-1"></a>             <span class="at">n =</span> <span class="fu">nrow</span>(x), <span class="at">y_mean =</span> <span class="fu">mean</span>(x<span class="sc">$</span>y), <span class="at">y_se =</span> <span class="fu">sd</span>(x<span class="sc">$</span>y) <span class="sc">/</span> <span class="fu">sqrt</span>(<span class="fu">nrow</span>(x)))</span>
+<span id="cb11-29"><a href="#cb11-29" tabindex="-1"></a>}</span>
+<span id="cb11-30"><a href="#cb11-30" tabindex="-1"></a>in_stage <span class="ot">&lt;-</span> <span class="cf">function</span>(level) {</span>
+<span id="cb11-31"><a href="#cb11-31" tabindex="-1"></a>  <span class="cf">switch</span>(level,</span>
+<span id="cb11-32"><a href="#cb11-32" tabindex="-1"></a>         <span class="at">stage1 =</span> c301_lv<span class="sc">$</span>stage2 <span class="sc">==</span> <span class="dv">0</span> <span class="sc">&amp;</span> c301_lv<span class="sc">$</span>stage3 <span class="sc">==</span> <span class="dv">0</span>,</span>
+<span id="cb11-33"><a href="#cb11-33" tabindex="-1"></a>         <span class="at">stage2 =</span> c301_lv<span class="sc">$</span>stage2 <span class="sc">==</span> <span class="dv">1</span>,</span>
+<span id="cb11-34"><a href="#cb11-34" tabindex="-1"></a>         <span class="at">stage3 =</span> c301_lv<span class="sc">$</span>stage3 <span class="sc">==</span> <span class="dv">1</span>)</span>
+<span id="cb11-35"><a href="#cb11-35" tabindex="-1"></a>}</span>
+<span id="cb11-36"><a href="#cb11-36" tabindex="-1"></a>agd_lv <span class="ot">&lt;-</span> <span class="fu">rbind</span>(</span>
+<span id="cb11-37"><a href="#cb11-37" tabindex="-1"></a>  <span class="fu">lv_row</span>(c301_lv, <span class="cn">NA</span>),</span>
+<span id="cb11-38"><a href="#cb11-38" tabindex="-1"></a>  <span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(<span class="fu">c</span>(<span class="st">&quot;stage1&quot;</span>, <span class="st">&quot;stage2&quot;</span>, <span class="st">&quot;stage3&quot;</span>), <span class="cf">function</span>(l) {</span>
+<span id="cb11-39"><a href="#cb11-39" tabindex="-1"></a>    <span class="fu">lv_row</span>(c301_lv[<span class="fu">in_stage</span>(l), ], <span class="fu">sprintf</span>(<span class="st">&#39;stage == &quot;%s&quot;&#39;</span>, l))</span>
+<span id="cb11-40"><a href="#cb11-40" tabindex="-1"></a>  }))</span>
+<span id="cb11-41"><a href="#cb11-41" tabindex="-1"></a>)</span>
+<span id="cb11-42"><a href="#cb11-42" tabindex="-1"></a>agd_lv<span class="sc">$</span>age_mean <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">mean</span>(c301_lv<span class="sc">$</span>age), <span class="cn">NA</span>, <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb11-43"><a href="#cb11-43" tabindex="-1"></a>agd_lv<span class="sc">$</span>age_sd <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">sd</span>(c301_lv<span class="sc">$</span>age), <span class="cn">NA</span>, <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb11-44"><a href="#cb11-44" tabindex="-1"></a>agd_lv<span class="sc">$</span>stage2_prop <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">mean</span>(c301_lv<span class="sc">$</span>stage2), <span class="cn">NA</span>, <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb11-45"><a href="#cb11-45" tabindex="-1"></a>agd_lv<span class="sc">$</span>stage3_prop <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">mean</span>(c301_lv<span class="sc">$</span>stage3), <span class="cn">NA</span>, <span class="cn">NA</span>, <span class="cn">NA</span>)</span>
+<span id="cb11-46"><a href="#cb11-46" tabindex="-1"></a>agd_lv</span>
+<span id="cb11-47"><a href="#cb11-47" tabindex="-1"></a><span class="co">#&gt;   study treatment          subgroup   n   y_mean       y_se  age_mean   age_sd stage2_prop</span></span>
+<span id="cb11-48"><a href="#cb11-48" tabindex="-1"></a><span class="co">#&gt; 1 C-301         C              &lt;NA&gt; 360 3.243561 0.06606186 0.5090364 1.023871   0.3527778</span></span>
+<span id="cb11-49"><a href="#cb11-49" tabindex="-1"></a><span class="co">#&gt; 2 C-301         C stage == &quot;stage1&quot; 155 2.520051 0.08162536        NA       NA          NA</span></span>
+<span id="cb11-50"><a href="#cb11-50" tabindex="-1"></a><span class="co">#&gt; 3 C-301         C stage == &quot;stage2&quot; 127 3.318854 0.08317279        NA       NA          NA</span></span>
+<span id="cb11-51"><a href="#cb11-51" tabindex="-1"></a><span class="co">#&gt; 4 C-301         C stage == &quot;stage3&quot;  78 4.558710 0.11361085        NA       NA          NA</span></span>
+<span id="cb11-52"><a href="#cb11-52" tabindex="-1"></a><span class="co">#&gt;   stage3_prop</span></span>
+<span id="cb11-53"><a href="#cb11-53" tabindex="-1"></a><span class="co">#&gt; 1   0.2166667</span></span>
+<span id="cb11-54"><a href="#cb11-54" tabindex="-1"></a><span class="co">#&gt; 2          NA</span></span>
+<span id="cb11-55"><a href="#cb11-55" tabindex="-1"></a><span class="co">#&gt; 3          NA</span></span>
+<span id="cb11-56"><a href="#cb11-56" tabindex="-1"></a><span class="co">#&gt; 4          NA</span></span>
+<span id="cb11-57"><a href="#cb11-57" tabindex="-1"></a></span>
+<span id="cb11-58"><a href="#cb11-58" tabindex="-1"></a>lv_ipd <span class="ot">&lt;-</span> <span class="fu">lapply</span>(lv_patients[<span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>)], set_ipd,</span>
+<span id="cb11-59"><a href="#cb11-59" tabindex="-1"></a>                 <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;y&quot;</span>, <span class="at">family =</span> <span class="st">&quot;normal&quot;</span>,</span>
+<span id="cb11-60"><a href="#cb11-60" tabindex="-1"></a>                 <span class="at">covariates =</span> <span class="fu">c</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;stage2&quot;</span>, <span class="st">&quot;stage3&quot;</span>), <span class="at">study =</span> <span class="st">&quot;study&quot;</span>)</span>
+<span id="cb11-61"><a href="#cb11-61" tabindex="-1"></a>lv_agd <span class="ot">&lt;-</span> <span class="fu">set_agd</span>(agd_lv, <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">study =</span> <span class="st">&quot;study&quot;</span>,</span>
+<span id="cb11-62"><a href="#cb11-62" tabindex="-1"></a>                  <span class="at">family =</span> <span class="st">&quot;normal&quot;</span>, <span class="at">outcome_n =</span> <span class="st">&quot;n&quot;</span>,</span>
+<span id="cb11-63"><a href="#cb11-63" tabindex="-1"></a>                  <span class="at">outcome_mean =</span> <span class="st">&quot;y_mean&quot;</span>, <span class="at">outcome_se =</span> <span class="st">&quot;y_se&quot;</span>,</span>
+<span id="cb11-64"><a href="#cb11-64" tabindex="-1"></a>                  <span class="at">cov_means =</span> <span class="fu">c</span>(<span class="st">&quot;age_mean&quot;</span>, <span class="st">&quot;stage2_prop&quot;</span>, <span class="st">&quot;stage3_prop&quot;</span>),</span>
+<span id="cb11-65"><a href="#cb11-65" tabindex="-1"></a>                  <span class="at">cov_sds =</span> <span class="fu">c</span>(<span class="st">&quot;age_sd&quot;</span>, <span class="cn">NA</span>, <span class="cn">NA</span>),</span>
+<span id="cb11-66"><a href="#cb11-66" tabindex="-1"></a>                  <span class="at">cov_types =</span> <span class="fu">c</span>(<span class="st">&quot;continuous&quot;</span>, <span class="st">&quot;binary&quot;</span>, <span class="st">&quot;binary&quot;</span>),</span>
+<span id="cb11-67"><a href="#cb11-67" tabindex="-1"></a>                  <span class="at">subgroup =</span> <span class="st">&quot;subgroup&quot;</span>, <span class="at">subgroup_categorical =</span> <span class="st">&quot;stage&quot;</span>)</span>
+<span id="cb11-68"><a href="#cb11-68" tabindex="-1"></a>lv_net <span class="ot">&lt;-</span> <span class="fu">combine_data</span>(<span class="at">ipd =</span> <span class="fu">unname</span>(lv_ipd), <span class="at">agd =</span> lv_agd)</span>
+<span id="cb11-69"><a href="#cb11-69" tabindex="-1"></a>lv_net <span class="ot">&lt;-</span> <span class="fu">add_integration</span>(</span>
+<span id="cb11-70"><a href="#cb11-70" tabindex="-1"></a>  lv_net, <span class="at">n_int =</span> <span class="dv">64</span>,</span>
+<span id="cb11-71"><a href="#cb11-71" tabindex="-1"></a>  <span class="at">age =</span> <span class="fu">distr</span>(qnorm, <span class="at">mean =</span> age_mean, <span class="at">sd =</span> age_sd),</span>
+<span id="cb11-72"><a href="#cb11-72" tabindex="-1"></a>  <span class="at">stage =</span> <span class="fu">categorical</span>(<span class="at">stage2 =</span> stage2_mean, <span class="at">stage3 =</span> stage3_mean,</span>
+<span id="cb11-73"><a href="#cb11-73" tabindex="-1"></a>                      <span class="at">reference_label =</span> <span class="st">&quot;stage1&quot;</span>)</span>
+<span id="cb11-74"><a href="#cb11-74" tabindex="-1"></a>)</span></code></pre></div>
+<p>The group is ordered (the default), so each row of the table is a
+band of the group’s latent score: its points all hold that row’s level,
+and its other covariates are drawn given the band, so the older patients
+of stage III in the simulation are older at the points of the stage III
+row as well. The three rows differ in stage, and C, with an intercept
+and two stage slopes, has three rows against them:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a>lv_id <span class="ot">&lt;-</span> <span class="fu">check_identification</span>(lv_net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>,</span>
+<span id="cb12-2"><a href="#cb12-2" tabindex="-1"></a>                              <span class="at">relax =</span> <span class="fu">c</span>(<span class="st">&quot;stage2&quot;</span>, <span class="st">&quot;stage3&quot;</span>),</span>
+<span id="cb12-3"><a href="#cb12-3" tabindex="-1"></a>                              <span class="at">link =</span> <span class="st">&quot;identity&quot;</span>)</span>
+<span id="cb12-4"><a href="#cb12-4" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb12-5"><a href="#cb12-5" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, study intercepts)</span></span>
+<span id="cb12-6"><a href="#cb12-6" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb12-7"><a href="#cb12-7" tabindex="-1"></a><span class="co">#&gt; age, shared by every group: patient-level and aggregate rows; informed within</span></span>
+<span id="cb12-8"><a href="#cb12-8" tabindex="-1"></a><span class="co">#&gt;     study by A-101 (ipd, 200 patients), B-201 (ipd, 200 patients), C-301</span></span>
+<span id="cb12-9"><a href="#cb12-9" tabindex="-1"></a><span class="co">#&gt;     (agd, 3 rows).</span></span>
+<span id="cb12-10"><a href="#cb12-10" tabindex="-1"></a><span class="co">#&gt; stage2, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb12-11"><a href="#cb12-11" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb12-12"><a href="#cb12-12" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb12-13"><a href="#cb12-13" tabindex="-1"></a><span class="co">#&gt; stage3, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb12-14"><a href="#cb12-14" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb12-15"><a href="#cb12-15" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb12-16"><a href="#cb12-16" tabindex="-1"></a><span class="co">#&gt; stage2, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb12-17"><a href="#cb12-17" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb12-18"><a href="#cb12-18" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb12-19"><a href="#cb12-19" tabindex="-1"></a><span class="co">#&gt; stage3, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb12-20"><a href="#cb12-20" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb12-21"><a href="#cb12-21" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb12-22"><a href="#cb12-22" tabindex="-1"></a><span class="co">#&gt; stage2, group C: aggregate rows; informed within study by C-301 (agd, 3</span></span>
+<span id="cb12-23"><a href="#cb12-23" tabindex="-1"></a><span class="co">#&gt;     rows).</span></span>
+<span id="cb12-24"><a href="#cb12-24" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study and on the means of aggregate</span></span>
+<span id="cb12-25"><a href="#cb12-25" tabindex="-1"></a><span class="co">#&gt;     rows alone.</span></span>
+<span id="cb12-26"><a href="#cb12-26" tabindex="-1"></a><span class="co">#&gt; stage3, group C: aggregate rows; informed within study by C-301 (agd, 3</span></span>
+<span id="cb12-27"><a href="#cb12-27" tabindex="-1"></a><span class="co">#&gt;     rows).</span></span>
+<span id="cb12-28"><a href="#cb12-28" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study and on the means of aggregate</span></span>
+<span id="cb12-29"><a href="#cb12-29" tabindex="-1"></a><span class="co">#&gt;     rows alone.</span></span>
+<span id="cb12-30"><a href="#cb12-30" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb12-31"><a href="#cb12-31" tabindex="-1"></a><span class="co">#&gt; Aggregate rows of group C (stage2, stage3):</span></span>
+<span id="cb12-32"><a href="#cb12-32" tabindex="-1"></a><span class="co">#&gt;   Rows: 3 (3 distinct) in 1 intercept(s); 2 needed beyond the intercepts</span></span>
+<span id="cb12-33"><a href="#cb12-33" tabindex="-1"></a><span class="co">#&gt;   eff_dim 1.54, cond_inv 0.5390, spread 1.413 IPD SDs: NOT FLAGGED</span></span>
+<span id="cb12-34"><a href="#cb12-34" tabindex="-1"></a>lv_id<span class="sc">$</span>parameters[, <span class="fu">c</span>(<span class="st">&quot;covariate&quot;</span>, <span class="st">&quot;label&quot;</span>, <span class="st">&quot;shared&quot;</span>, <span class="st">&quot;basis&quot;</span>, <span class="st">&quot;studies&quot;</span>,</span>
+<span id="cb12-35"><a href="#cb12-35" tabindex="-1"></a>                     <span class="st">&quot;identified&quot;</span>, <span class="st">&quot;caution&quot;</span>)]</span>
+<span id="cb12-36"><a href="#cb12-36" tabindex="-1"></a><span class="co">#&gt;   covariate label shared                            basis             studies identified caution</span></span>
+<span id="cb12-37"><a href="#cb12-37" tabindex="-1"></a><span class="co">#&gt; 1       age  &lt;NA&gt;   TRUE patient-level and aggregate rows A-101, B-201, C-301       TRUE   FALSE</span></span>
+<span id="cb12-38"><a href="#cb12-38" tabindex="-1"></a><span class="co">#&gt; 2    stage2     A  FALSE                    patient-level               A-101       TRUE    TRUE</span></span>
+<span id="cb12-39"><a href="#cb12-39" tabindex="-1"></a><span class="co">#&gt; 3    stage3     A  FALSE                    patient-level               A-101       TRUE    TRUE</span></span>
+<span id="cb12-40"><a href="#cb12-40" tabindex="-1"></a><span class="co">#&gt; 4    stage2     B  FALSE                    patient-level               B-201       TRUE    TRUE</span></span>
+<span id="cb12-41"><a href="#cb12-41" tabindex="-1"></a><span class="co">#&gt; 5    stage3     B  FALSE                    patient-level               B-201       TRUE    TRUE</span></span>
+<span id="cb12-42"><a href="#cb12-42" tabindex="-1"></a><span class="co">#&gt; 6    stage2     C  FALSE                   aggregate rows               C-301       TRUE    TRUE</span></span>
+<span id="cb12-43"><a href="#cb12-43" tabindex="-1"></a><span class="co">#&gt; 7    stage3     C  FALSE                   aggregate rows               C-301       TRUE    TRUE</span></span></code></pre></div>
+<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>fit_lv <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(lv_net, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">relax =</span> <span class="fu">c</span>(<span class="st">&quot;stage2&quot;</span>, <span class="st">&quot;stage3&quot;</span>),</span>
+<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a>                <span class="at">link =</span> <span class="st">&quot;identity&quot;</span>,</span>
+<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a>                <span class="at">prior_beta =</span> <span class="fu">prior_normal</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="at">autoscale =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a>                <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb13-5"><a href="#cb13-5" tabindex="-1"></a>                <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb13-6"><a href="#cb13-6" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb13-7"><a href="#cb13-7" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 0.5 seconds.</span></span>
+<span id="cb13-8"><a href="#cb13-8" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 0.5 seconds.</span></span>
+<span id="cb13-9"><a href="#cb13-9" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 0.5 seconds.</span></span>
+<span id="cb13-10"><a href="#cb13-10" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 0.5 seconds.</span></span>
+<span id="cb13-11"><a href="#cb13-11" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb13-12"><a href="#cb13-12" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb13-13"><a href="#cb13-13" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 0.5 seconds.</span></span>
+<span id="cb13-14"><a href="#cb13-14" tabindex="-1"></a><span class="co">#&gt; Total execution time: 2.6 seconds.</span></span>
+<span id="cb13-15"><a href="#cb13-15" tabindex="-1"></a>s <span class="ot">&lt;-</span> fit_lv<span class="sc">$</span>summary</span>
+<span id="cb13-16"><a href="#cb13-16" tabindex="-1"></a>s[<span class="fu">grepl</span>(<span class="st">&quot;^beta</span><span class="sc">\\</span><span class="st">[&quot;</span>, s<span class="sc">$</span>variable), <span class="fu">c</span>(<span class="st">&quot;variable&quot;</span>, <span class="st">&quot;mean&quot;</span>, <span class="st">&quot;sd&quot;</span>, <span class="st">&quot;2.5%&quot;</span>, <span class="st">&quot;97.5%&quot;</span>)]</span>
+<span id="cb13-17"><a href="#cb13-17" tabindex="-1"></a><span class="co">#&gt;     variable      mean         sd       2.5%     97.5%</span></span>
+<span id="cb13-18"><a href="#cb13-18" tabindex="-1"></a><span class="co">#&gt; 26 beta[1,1] 0.5126600 0.05764459  0.3987868 0.6247208</span></span>
+<span id="cb13-19"><a href="#cb13-19" tabindex="-1"></a><span class="co">#&gt; 27 beta[2,1] 0.5126600 0.05764459  0.3987868 0.6247208</span></span>
+<span id="cb13-20"><a href="#cb13-20" tabindex="-1"></a><span class="co">#&gt; 28 beta[3,1] 0.5126600 0.05764459  0.3987868 0.6247208</span></span>
+<span id="cb13-21"><a href="#cb13-21" tabindex="-1"></a><span class="co">#&gt; 29 beta[1,2] 0.1539370 0.16709035 -0.1762281 0.4751233</span></span>
+<span id="cb13-22"><a href="#cb13-22" tabindex="-1"></a><span class="co">#&gt; 30 beta[2,2] 0.5121308 0.16750859  0.1748278 0.8257358</span></span>
+<span id="cb13-23"><a href="#cb13-23" tabindex="-1"></a><span class="co">#&gt; 31 beta[3,2] 0.6970467 0.11638086  0.4681971 0.9249109</span></span>
+<span id="cb13-24"><a href="#cb13-24" tabindex="-1"></a><span class="co">#&gt; 32 beta[1,3] 0.9051256 0.21707717  0.4884337 1.3390935</span></span>
+<span id="cb13-25"><a href="#cb13-25" tabindex="-1"></a><span class="co">#&gt; 33 beta[2,3] 0.9440529 0.21725259  0.5096656 1.3731022</span></span>
+<span id="cb13-26"><a href="#cb13-26" tabindex="-1"></a><span class="co">#&gt; 34 beta[3,3] 1.8495528 0.13807876  1.5713816 2.1245481</span></span>
+<span id="cb13-27"><a href="#cb13-27" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="fu">marginal_effects</span>(fit_lv, <span class="at">population =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;C-301&quot;</span>),</span>
+<span id="cb13-28"><a href="#cb13-28" tabindex="-1"></a>                              <span class="at">effect =</span> <span class="st">&quot;md&quot;</span>),</span>
+<span id="cb13-29"><a href="#cb13-29" tabindex="-1"></a>             <span class="at">digits =</span> <span class="dv">3</span>,</span>
+<span id="cb13-30"><a href="#cb13-30" tabindex="-1"></a>             <span class="at">caption =</span> <span class="st">&quot;Mean differences in two study populations, stage slopes by treatment&quot;</span>)</span></code></pre></div>
+<table>
+<caption>Mean differences in two study populations, stage slopes by
+treatment</caption>
+<colgroup>
+<col width="22%" />
+<col width="4%" />
+<col width="8%" />
+<col width="5%" />
+<col width="8%" />
+<col width="5%" />
+<col width="15%" />
+<col width="7%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">variable</th>
+<th align="left">effect</th>
+<th align="left">treatment_a</th>
+<th align="left">study_a</th>
+<th align="left">treatment_b</th>
+<th align="left">study_b</th>
+<th align="left">contrast</th>
+<th align="left">population</th>
+<th align="right">mean</th>
+<th align="right">sd</th>
+<th align="right">q2.5</th>
+<th align="right">q50</th>
+<th align="right">q97.5</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">md[A-101 (A) vs B-201 (B), A-101]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">A-101</td>
+<td align="right">0.491</td>
+<td align="right">0.106</td>
+<td align="right">0.282</td>
+<td align="right">0.491</td>
+<td align="right">0.695</td>
+</tr>
+<tr class="even">
+<td align="left">md[A-101 (A) vs C-301 (C), A-101]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-0.515</td>
+<td align="right">0.093</td>
+<td align="right">-0.698</td>
+<td align="right">-0.515</td>
+<td align="right">-0.333</td>
+</tr>
+<tr class="odd">
+<td align="left">md[B-201 (B) vs C-301 (C), A-101]</td>
+<td align="left">MD</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-1.006</td>
+<td align="right">0.091</td>
+<td align="right">-1.186</td>
+<td align="right">-1.007</td>
+<td align="right">-0.831</td>
+</tr>
+<tr class="even">
+<td align="left">md[A-101 (A) vs B-201 (B), C-301]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">C-301</td>
+<td align="right">0.477</td>
+<td align="right">0.107</td>
+<td align="right">0.266</td>
+<td align="right">0.477</td>
+<td align="right">0.683</td>
+</tr>
+<tr class="odd">
+<td align="left">md[A-101 (A) vs C-301 (C), C-301]</td>
+<td align="left">MD</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-0.591</td>
+<td align="right">0.094</td>
+<td align="right">-0.779</td>
+<td align="right">-0.591</td>
+<td align="right">-0.403</td>
+</tr>
+<tr class="even">
+<td align="left">md[B-201 (B) vs C-301 (C), C-301]</td>
+<td align="left">MD</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-1.068</td>
+<td align="right">0.090</td>
+<td align="right">-1.244</td>
+<td align="right">-1.068</td>
+<td align="right">-0.892</td>
+</tr>
+</tbody>
+</table>
+<p>As with the table by severity, C’s stage slopes rest on the subgroup
+means of one study. A table may also hold sets of levels, such as
+<code>&#39;stage %in% c(&quot;stage2&quot;, &quot;stage3&quot;)&#39;</code> beside
+<code>&#39;stage == &quot;stage1&quot;&#39;</code>; for an ordered group each row’s levels
+must be a contiguous range of the order. A nominal group
+(<code>ordered = FALSE</code>) takes any set of levels in a row, and
+since its level is drawn independently of the other covariates, the
+other covariates of each row are those of the whole arm.</p>
+</div>
+<div id="three-verdicts-and-slopes-short-as-a-set" class="section level3">
+<h3>Three verdicts, and slopes short as a set</h3>
+<p>A slope is reported as identified, not identified or not established.
+<em>Not identified</em> is an exact statement: some combination of the
+slopes and the intercepts leaves every row unchanged, checked in exact
+arithmetic on the stored values, and <code>mlumr()</code> refuses the
+layout. <em>Not established</em> means that neither that nor the
+opposite was shown, and <code>mlumr()</code> fits with a warning. Under
+a nonlinear link the second verdict is common, because a row’s expected
+outcome also depends on the spread of the covariates within the row, not
+only on their means.</p>
+<p>A group can also be short of information as a whole when no single
+slope can be named. The same three arms with a binary outcome show it. C
+now reports its responders overall, by severity and by age; take the
+table by age alone. Its two rows report two numbers, and C has an
+intercept and two slopes:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2026</span>)</span>
+<span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a>bin_patients <span class="ot">&lt;-</span> <span class="fu">lapply</span>(patients, <span class="cf">function</span>(d) {</span>
+<span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a>  d<span class="sc">$</span>response <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(<span class="fu">nrow</span>(d), <span class="dv">1</span>, <span class="fu">plogis</span>(d<span class="sc">$</span>y <span class="sc">-</span> <span class="fl">2.5</span>))</span>
+<span id="cb14-4"><a href="#cb14-4" tabindex="-1"></a>  d</span>
+<span id="cb14-5"><a href="#cb14-5" tabindex="-1"></a>})</span>
+<span id="cb14-6"><a href="#cb14-6" tabindex="-1"></a>c301_bin <span class="ot">&lt;-</span> bin_patients[[<span class="st">&quot;C-301&quot;</span>]]</span>
+<span id="cb14-7"><a href="#cb14-7" tabindex="-1"></a>bin_row <span class="ot">&lt;-</span> <span class="cf">function</span>(x, condition) {</span>
+<span id="cb14-8"><a href="#cb14-8" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> <span class="st">&quot;C-301&quot;</span>, <span class="at">treatment =</span> <span class="st">&quot;C&quot;</span>, <span class="at">subgroup =</span> condition,</span>
+<span id="cb14-9"><a href="#cb14-9" tabindex="-1"></a>             <span class="at">n =</span> <span class="fu">nrow</span>(x), <span class="at">r =</span> <span class="fu">sum</span>(x<span class="sc">$</span>response))</span>
+<span id="cb14-10"><a href="#cb14-10" tabindex="-1"></a>}</span>
+<span id="cb14-11"><a href="#cb14-11" tabindex="-1"></a>agd_bin <span class="ot">&lt;-</span> <span class="fu">rbind</span>(<span class="fu">bin_row</span>(c301_bin, <span class="cn">NA</span>),</span>
+<span id="cb14-12"><a href="#cb14-12" tabindex="-1"></a>                 <span class="fu">bin_row</span>(c301_bin[c301_bin<span class="sc">$</span>severe <span class="sc">==</span> <span class="dv">0</span>, ], <span class="st">&quot;severe == 0&quot;</span>),</span>
+<span id="cb14-13"><a href="#cb14-13" tabindex="-1"></a>                 <span class="fu">bin_row</span>(c301_bin[c301_bin<span class="sc">$</span>severe <span class="sc">==</span> <span class="dv">1</span>, ], <span class="st">&quot;severe == 1&quot;</span>),</span>
+<span id="cb14-14"><a href="#cb14-14" tabindex="-1"></a>                 <span class="fu">bin_row</span>(c301_bin[c301_bin<span class="sc">$</span>age <span class="sc">&lt;</span> <span class="fl">0.5</span>, ], <span class="st">&quot;age &lt; 0.5&quot;</span>),</span>
+<span id="cb14-15"><a href="#cb14-15" tabindex="-1"></a>                 <span class="fu">bin_row</span>(c301_bin[c301_bin<span class="sc">$</span>age <span class="sc">&gt;=</span> <span class="fl">0.5</span>, ], <span class="st">&quot;age &gt;= 0.5&quot;</span>))</span>
+<span id="cb14-16"><a href="#cb14-16" tabindex="-1"></a>first_row <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">c</span>(x, <span class="fu">rep</span>(<span class="cn">NA</span>, <span class="fu">nrow</span>(agd_bin) <span class="sc">-</span> <span class="dv">1</span>))</span>
+<span id="cb14-17"><a href="#cb14-17" tabindex="-1"></a>agd_bin<span class="sc">$</span>age_mean <span class="ot">&lt;-</span> <span class="fu">first_row</span>(<span class="fu">mean</span>(c301_bin<span class="sc">$</span>age))</span>
+<span id="cb14-18"><a href="#cb14-18" tabindex="-1"></a>agd_bin<span class="sc">$</span>age_sd <span class="ot">&lt;-</span> <span class="fu">first_row</span>(<span class="fu">sd</span>(c301_bin<span class="sc">$</span>age))</span>
+<span id="cb14-19"><a href="#cb14-19" tabindex="-1"></a>agd_bin<span class="sc">$</span>severe_prop <span class="ot">&lt;-</span> <span class="fu">first_row</span>(<span class="fu">mean</span>(c301_bin<span class="sc">$</span>severe))</span>
+<span id="cb14-20"><a href="#cb14-20" tabindex="-1"></a>agd_bin</span>
+<span id="cb14-21"><a href="#cb14-21" tabindex="-1"></a><span class="co">#&gt;   study treatment    subgroup   n   r  age_mean   age_sd severe_prop</span></span>
+<span id="cb14-22"><a href="#cb14-22" tabindex="-1"></a><span class="co">#&gt; 1 C-301         C        &lt;NA&gt; 300 184 0.5208327 1.004346        0.48</span></span>
+<span id="cb14-23"><a href="#cb14-23" tabindex="-1"></a><span class="co">#&gt; 2 C-301         C severe == 0 156  75        NA       NA          NA</span></span>
+<span id="cb14-24"><a href="#cb14-24" tabindex="-1"></a><span class="co">#&gt; 3 C-301         C severe == 1 144 109        NA       NA          NA</span></span>
+<span id="cb14-25"><a href="#cb14-25" tabindex="-1"></a><span class="co">#&gt; 4 C-301         C   age &lt; 0.5 146  81        NA       NA          NA</span></span>
+<span id="cb14-26"><a href="#cb14-26" tabindex="-1"></a><span class="co">#&gt; 5 C-301         C  age &gt;= 0.5 154 103        NA       NA          NA</span></span>
+<span id="cb14-27"><a href="#cb14-27" tabindex="-1"></a></span>
+<span id="cb14-28"><a href="#cb14-28" tabindex="-1"></a>bin_net <span class="ot">&lt;-</span> <span class="cf">function</span>(rows, ...) {</span>
+<span id="cb14-29"><a href="#cb14-29" tabindex="-1"></a>  dat <span class="ot">&lt;-</span> <span class="fu">combine_data</span>(</span>
+<span id="cb14-30"><a href="#cb14-30" tabindex="-1"></a>    <span class="at">ipd =</span> <span class="fu">unname</span>(<span class="fu">lapply</span>(bin_patients[<span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>)], set_ipd,</span>
+<span id="cb14-31"><a href="#cb14-31" tabindex="-1"></a>                        <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;response&quot;</span>,</span>
+<span id="cb14-32"><a href="#cb14-32" tabindex="-1"></a>                        <span class="at">covariates =</span> <span class="fu">c</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;severe&quot;</span>), <span class="at">study =</span> <span class="st">&quot;study&quot;</span>)),</span>
+<span id="cb14-33"><a href="#cb14-33" tabindex="-1"></a>    <span class="at">agd =</span> <span class="fu">set_agd</span>(rows, <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">study =</span> <span class="st">&quot;study&quot;</span>,</span>
+<span id="cb14-34"><a href="#cb14-34" tabindex="-1"></a>                  <span class="at">outcome_n =</span> <span class="st">&quot;n&quot;</span>, <span class="at">outcome_r =</span> <span class="st">&quot;r&quot;</span>,</span>
+<span id="cb14-35"><a href="#cb14-35" tabindex="-1"></a>                  <span class="at">cov_means =</span> <span class="fu">c</span>(<span class="st">&quot;age_mean&quot;</span>, <span class="st">&quot;severe_prop&quot;</span>),</span>
+<span id="cb14-36"><a href="#cb14-36" tabindex="-1"></a>                  <span class="at">cov_sds =</span> <span class="fu">c</span>(<span class="st">&quot;age_sd&quot;</span>, <span class="cn">NA</span>),</span>
+<span id="cb14-37"><a href="#cb14-37" tabindex="-1"></a>                  <span class="at">cov_types =</span> <span class="fu">c</span>(<span class="st">&quot;continuous&quot;</span>, <span class="st">&quot;binary&quot;</span>),</span>
+<span id="cb14-38"><a href="#cb14-38" tabindex="-1"></a>                  <span class="at">subgroup =</span> <span class="st">&quot;subgroup&quot;</span>, ...))</span>
+<span id="cb14-39"><a href="#cb14-39" tabindex="-1"></a>  <span class="fu">add_integration</span>(dat, <span class="at">n_int =</span> <span class="dv">64</span>,</span>
+<span id="cb14-40"><a href="#cb14-40" tabindex="-1"></a>                  <span class="at">age =</span> <span class="fu">distr</span>(qnorm, <span class="at">mean =</span> age_mean, <span class="at">sd =</span> age_sd),</span>
+<span id="cb14-41"><a href="#cb14-41" tabindex="-1"></a>                  <span class="at">severe =</span> <span class="fu">distr</span>(qbern, <span class="at">prob =</span> severe_mean))</span>
+<span id="cb14-42"><a href="#cb14-42" tabindex="-1"></a>}</span>
+<span id="cb14-43"><a href="#cb14-43" tabindex="-1"></a>one_table <span class="ot">&lt;-</span> <span class="fu">bin_net</span>(agd_bin[<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">4</span>, <span class="dv">5</span>), ])</span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>id_set <span class="ot">&lt;-</span> <span class="fu">check_identification</span>(one_table, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>)</span>
+<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb15-3"><a href="#cb15-3" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, study intercepts)</span></span>
+<span id="cb15-4"><a href="#cb15-4" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb15-5"><a href="#cb15-5" tabindex="-1"></a><span class="co">#&gt; age, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb15-6"><a href="#cb15-6" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb15-7"><a href="#cb15-7" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb15-8"><a href="#cb15-8" tabindex="-1"></a><span class="co">#&gt; severe, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb15-9"><a href="#cb15-9" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb15-10"><a href="#cb15-10" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb15-11"><a href="#cb15-11" tabindex="-1"></a><span class="co">#&gt; age, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb15-12"><a href="#cb15-12" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb15-13"><a href="#cb15-13" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb15-14"><a href="#cb15-14" tabindex="-1"></a><span class="co">#&gt; severe, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb15-15"><a href="#cb15-15" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb15-16"><a href="#cb15-16" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb15-17"><a href="#cb15-17" tabindex="-1"></a><span class="co">#&gt; age, group C: aggregate rows; informed within study by C-301 (agd, 2 rows).</span></span>
+<span id="cb15-18"><a href="#cb15-18" tabindex="-1"></a><span class="co">#&gt;   NOT ESTABLISHED: The declared means cannot separate the `age` slope for</span></span>
+<span id="cb15-19"><a href="#cb15-19" tabindex="-1"></a><span class="co">#&gt;     group C from its intercept and the other slopes. The means the likelihood</span></span>
+<span id="cb15-20"><a href="#cb15-20" tabindex="-1"></a><span class="co">#&gt;     integrates over the rows&#39; differing integration points may separate it,</span></span>
+<span id="cb15-21"><a href="#cb15-21" tabindex="-1"></a><span class="co">#&gt;     weakly, so check how the slope and the transported treatment effect</span></span>
+<span id="cb15-22"><a href="#cb15-22" tabindex="-1"></a><span class="co">#&gt;     change under other priors or a shared slope. It belongs to a set of</span></span>
+<span id="cb15-23"><a href="#cb15-23" tabindex="-1"></a><span class="co">#&gt;     slopes not identified together (below), which mlumr() refuses.</span></span>
+<span id="cb15-24"><a href="#cb15-24" tabindex="-1"></a><span class="co">#&gt; severe, group C: aggregate rows; informed within study by C-301 (agd, 2</span></span>
+<span id="cb15-25"><a href="#cb15-25" tabindex="-1"></a><span class="co">#&gt;     rows).</span></span>
+<span id="cb15-26"><a href="#cb15-26" tabindex="-1"></a><span class="co">#&gt;   NOT ESTABLISHED: The declared means cannot separate the `severe` slope for</span></span>
+<span id="cb15-27"><a href="#cb15-27" tabindex="-1"></a><span class="co">#&gt;     group C from its intercept and the other slopes. The means the likelihood</span></span>
+<span id="cb15-28"><a href="#cb15-28" tabindex="-1"></a><span class="co">#&gt;     integrates over the rows&#39; differing integration points may separate it,</span></span>
+<span id="cb15-29"><a href="#cb15-29" tabindex="-1"></a><span class="co">#&gt;     weakly, so check how the slope and the transported treatment effect</span></span>
+<span id="cb15-30"><a href="#cb15-30" tabindex="-1"></a><span class="co">#&gt;     change under other priors or a shared slope. It belongs to a set of</span></span>
+<span id="cb15-31"><a href="#cb15-31" tabindex="-1"></a><span class="co">#&gt;     slopes not identified together (below), which mlumr() refuses.</span></span>
+<span id="cb15-32"><a href="#cb15-32" tabindex="-1"></a><span class="co">#&gt; NOT IDENTIFIED AS A SET: group C (`age` and `severe`): its rows report 2</span></span>
+<span id="cb15-33"><a href="#cb15-33" tabindex="-1"></a><span class="co">#&gt;     numbers for 3 unknowns (2 slopes, and 1 direction of the intercepts, cut</span></span>
+<span id="cb15-34"><a href="#cb15-34" tabindex="-1"></a><span class="co">#&gt;     points or dispersion only they reach), so the information is short by at</span></span>
+<span id="cb15-35"><a href="#cb15-35" tabindex="-1"></a><span class="co">#&gt;     least 1 direction at every value of the parameters, and these slopes</span></span>
+<span id="cb15-36"><a href="#cb15-36" tabindex="-1"></a><span class="co">#&gt;     cannot be determined together. mlumr() refuses this layout unless</span></span>
+<span id="cb15-37"><a href="#cb15-37" tabindex="-1"></a><span class="co">#&gt;     allow_unidentified includes &quot;set&quot;. Share the slopes, relax fewer</span></span>
+<span id="cb15-38"><a href="#cb15-38" tabindex="-1"></a><span class="co">#&gt;     covariates, or add rows of other covariate distributions or more reported</span></span>
+<span id="cb15-39"><a href="#cb15-39" tabindex="-1"></a><span class="co">#&gt;     boundaries.</span></span>
+<span id="cb15-40"><a href="#cb15-40" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb15-41"><a href="#cb15-41" tabindex="-1"></a><span class="co">#&gt; Aggregate rows of group C (age, severe):</span></span>
+<span id="cb15-42"><a href="#cb15-42" tabindex="-1"></a><span class="co">#&gt;   Rows: 2 (2 distinct) in 1 intercept(s); 2 needed beyond the intercepts</span></span>
+<span id="cb15-43"><a href="#cb15-43" tabindex="-1"></a><span class="co">#&gt;   eff_dim 1.00, cond_inv 0.0000, spread 0.8332 IPD SDs: WEAK: too few rows</span></span>
+<span id="cb15-44"><a href="#cb15-44" tabindex="-1"></a>id_set<span class="sc">$</span>deficient_sets[, <span class="fu">c</span>(<span class="st">&quot;label&quot;</span>, <span class="st">&quot;covariates&quot;</span>, <span class="st">&quot;observables&quot;</span>,</span>
+<span id="cb15-45"><a href="#cb15-45" tabindex="-1"></a>                          <span class="st">&quot;nuisance_rank&quot;</span>, <span class="st">&quot;slopes&quot;</span>, <span class="st">&quot;deficiency&quot;</span>)]</span>
+<span id="cb15-46"><a href="#cb15-46" tabindex="-1"></a><span class="co">#&gt;   label  covariates observables nuisance_rank slopes deficiency</span></span>
+<span id="cb15-47"><a href="#cb15-47" tabindex="-1"></a><span class="co">#&gt; 1     C age, severe           2             1      2          1</span></span></code></pre></div>
+<p>Two numbers cannot determine three unknowns, whatever their values,
+so <code>mlumr()</code> refuses the layout, although neither slope alone
+is shown to be aliased. The count is of covariates that vary within the
+rows: in the table by severity each row holds one level, and there the
+report stays with the two slopes, each not established.</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" tabindex="-1"></a><span class="fu">tryCatch</span>(<span class="fu">mlumr</span>(one_table, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">seed =</span> <span class="dv">2026</span>, <span class="at">refresh =</span> <span class="dv">0</span>),</span>
+<span id="cb16-2"><a href="#cb16-2" tabindex="-1"></a>         <span class="at">error =</span> <span class="cf">function</span>(e) <span class="fu">conditionMessage</span>(e))</span>
+<span id="cb16-3"><a href="#cb16-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;These slopes are not identified as a set: group C (`age` and `severe`): its rows report 2 numbers for 3 unknowns (2 slopes, and 1 direction of the intercepts, cut points or dispersion only they reach), so the information is short by at least 1 direction at every value of the parameters, and these slopes cannot be determined together. Share them (model = \&quot;spfa\&quot;, or a `slope_class`), relax fewer covariates (`relax`), add rows of other covariate distributions or more reported boundaries, or fit the layout as a sensitivity analysis with allow_unidentified = \&quot;set\&quot;.&quot;</span></span></code></pre></div>
+<p>The remedies are those above: relax fewer covariates, give C the
+slopes of another treatment through <code>slope_class</code>, or find
+more rows. A fit can still be wanted as a sensitivity analysis, to see
+what the prior alone gives in the direction the data leave open.
+<code>allow_unidentified = &quot;set&quot;</code> allows it; the fit warns, and
+the finding stays on it and in its <code>summary()</code>:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a>fit_set <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(one_table, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>, <span class="at">allow_unidentified =</span> <span class="st">&quot;set&quot;</span>,</span>
+<span id="cb17-2"><a href="#cb17-2" tabindex="-1"></a>                 <span class="at">prior_beta =</span> <span class="fu">prior_normal</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="at">autoscale =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb17-3"><a href="#cb17-3" tabindex="-1"></a>                 <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb17-4"><a href="#cb17-4" tabindex="-1"></a>                 <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb17-5"><a href="#cb17-5" tabindex="-1"></a><span class="co">#&gt; Warning: Fitted although these slopes are not identified as a set, because allow_unidentified</span></span>
+<span id="cb17-6"><a href="#cb17-6" tabindex="-1"></a><span class="co">#&gt; includes &quot;set&quot;: group C (`age` and `severe`): its rows report 2 numbers for 3 unknowns (2 slopes,</span></span>
+<span id="cb17-7"><a href="#cb17-7" tabindex="-1"></a><span class="co">#&gt; and 1 direction of the intercepts, cut points or dispersion only they reach), so the information is</span></span>
+<span id="cb17-8"><a href="#cb17-8" tabindex="-1"></a><span class="co">#&gt; short by at least 1 direction at every value of the parameters, and these slopes cannot be</span></span>
+<span id="cb17-9"><a href="#cb17-9" tabindex="-1"></a><span class="co">#&gt; determined together. Along the directions the rows do not inform, the posterior is the prior&#39;s.</span></span>
+<span id="cb17-10"><a href="#cb17-10" tabindex="-1"></a><span class="co">#&gt; Warning: The declared means cannot separate the `age` slope for group C from its intercept and the</span></span>
+<span id="cb17-11"><a href="#cb17-11" tabindex="-1"></a><span class="co">#&gt; other slopes. The means the likelihood integrates over the rows&#39; differing integration points may</span></span>
+<span id="cb17-12"><a href="#cb17-12" tabindex="-1"></a><span class="co">#&gt; separate it, weakly, so check how the slope and the transported treatment effect change under other</span></span>
+<span id="cb17-13"><a href="#cb17-13" tabindex="-1"></a><span class="co">#&gt; priors or a shared slope. The declared means cannot separate the `severe` slope for group C from</span></span>
+<span id="cb17-14"><a href="#cb17-14" tabindex="-1"></a><span class="co">#&gt; its intercept and the other slopes. The means the likelihood integrates over the rows&#39; differing</span></span>
+<span id="cb17-15"><a href="#cb17-15" tabindex="-1"></a><span class="co">#&gt; integration points may separate it, weakly, so check how the slope and the transported treatment</span></span>
+<span id="cb17-16"><a href="#cb17-16" tabindex="-1"></a><span class="co">#&gt; effect change under other priors or a shared slope.</span></span>
+<span id="cb17-17"><a href="#cb17-17" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb17-18"><a href="#cb17-18" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb17-19"><a href="#cb17-19" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1.6 seconds.</span></span>
+<span id="cb17-20"><a href="#cb17-20" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 1.7 seconds.</span></span>
+<span id="cb17-21"><a href="#cb17-21" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1.7 seconds.</span></span>
+<span id="cb17-22"><a href="#cb17-22" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1.5 seconds.</span></span>
+<span id="cb17-23"><a href="#cb17-23" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb17-24"><a href="#cb17-24" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb17-25"><a href="#cb17-25" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 1.6 seconds.</span></span>
+<span id="cb17-26"><a href="#cb17-26" tabindex="-1"></a><span class="co">#&gt; Total execution time: 6.8 seconds.</span></span></code></pre></div>
+<p>The refits of the prior sensitivity warn in the same words, which are
+left out here:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" tabindex="-1"></a><span class="fu">prior_sensitivity</span>(fit_set, <span class="at">prior_beta_scales =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="dv">2</span>),</span>
+<span id="cb18-2"><a href="#cb18-2" tabindex="-1"></a>                  <span class="at">estimand =</span> <span class="fu">list</span>(<span class="at">population =</span> <span class="st">&quot;A-101&quot;</span>, <span class="at">effect =</span> <span class="st">&quot;lor&quot;</span>))</span>
+<span id="cb18-3"><a href="#cb18-3" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb18-4"><a href="#cb18-4" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-5"><a href="#cb18-5" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1.1 seconds.</span></span>
+<span id="cb18-6"><a href="#cb18-6" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 1.0 seconds.</span></span>
+<span id="cb18-7"><a href="#cb18-7" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1.0 seconds.</span></span>
+<span id="cb18-8"><a href="#cb18-8" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1.1 seconds.</span></span>
+<span id="cb18-9"><a href="#cb18-9" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-10"><a href="#cb18-10" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb18-11"><a href="#cb18-11" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 1.1 seconds.</span></span>
+<span id="cb18-12"><a href="#cb18-12" tabindex="-1"></a><span class="co">#&gt; Total execution time: 4.6 seconds.</span></span>
+<span id="cb18-13"><a href="#cb18-13" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb18-14"><a href="#cb18-14" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-15"><a href="#cb18-15" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 2.8 seconds.</span></span>
+<span id="cb18-16"><a href="#cb18-16" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 2.8 seconds.</span></span>
+<span id="cb18-17"><a href="#cb18-17" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 3.3 seconds.</span></span>
+<span id="cb18-18"><a href="#cb18-18" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 3.4 seconds.</span></span>
+<span id="cb18-19"><a href="#cb18-19" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-20"><a href="#cb18-20" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb18-21"><a href="#cb18-21" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 3.1 seconds.</span></span>
+<span id="cb18-22"><a href="#cb18-22" tabindex="-1"></a><span class="co">#&gt; Total execution time: 12.7 seconds.</span></span>
+<span id="cb18-23"><a href="#cb18-23" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-24"><a href="#cb18-24" tabindex="-1"></a><span class="co">#&gt; Prior sensitivity: posterior of marginal treatment effects</span></span>
+<span id="cb18-25"><a href="#cb18-25" tabindex="-1"></a><span class="co">#&gt; =========================================================</span></span>
+<span id="cb18-26"><a href="#cb18-26" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-27"><a href="#cb18-27" tabindex="-1"></a><span class="co">#&gt;  prior scale                           variable effect treatment_a study_a treatment_b study_b</span></span>
+<span id="cb18-28"><a href="#cb18-28" tabindex="-1"></a><span class="co">#&gt;   beta   0.5 lor[A-101 (A) vs B-201 (B), A-101]    LOR           A   A-101           B   B-201</span></span>
+<span id="cb18-29"><a href="#cb18-29" tabindex="-1"></a><span class="co">#&gt;   beta   0.5 lor[A-101 (A) vs C-301 (C), A-101]    LOR           A   A-101           C   C-301</span></span>
+<span id="cb18-30"><a href="#cb18-30" tabindex="-1"></a><span class="co">#&gt;   beta   0.5 lor[B-201 (B) vs C-301 (C), A-101]    LOR           B   B-201           C   C-301</span></span>
+<span id="cb18-31"><a href="#cb18-31" tabindex="-1"></a><span class="co">#&gt;   beta   2.0 lor[A-101 (A) vs B-201 (B), A-101]    LOR           A   A-101           B   B-201</span></span>
+<span id="cb18-32"><a href="#cb18-32" tabindex="-1"></a><span class="co">#&gt;   beta   2.0 lor[A-101 (A) vs C-301 (C), A-101]    LOR           A   A-101           C   C-301</span></span>
+<span id="cb18-33"><a href="#cb18-33" tabindex="-1"></a><span class="co">#&gt;   beta   2.0 lor[B-201 (B) vs C-301 (C), A-101]    LOR           B   B-201           C   C-301</span></span>
+<span id="cb18-34"><a href="#cb18-34" tabindex="-1"></a><span class="co">#&gt;                contrast population       mean        sd        q2.5        q50      q97.5</span></span>
+<span id="cb18-35"><a href="#cb18-35" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs B-201 (B)      A-101  0.3208862 0.2014341 -0.08610768  0.3206026  0.7140215</span></span>
+<span id="cb18-36"><a href="#cb18-36" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs C-301 (C)      A-101 -0.6074091 0.2461711 -1.09881445 -0.6072592 -0.1220283</span></span>
+<span id="cb18-37"><a href="#cb18-37" tabindex="-1"></a><span class="co">#&gt;  B-201 (B) vs C-301 (C)      A-101 -0.9282953 0.2562872 -1.43266026 -0.9235232 -0.4358081</span></span>
+<span id="cb18-38"><a href="#cb18-38" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs B-201 (B)      A-101  0.3346368 0.2031452 -0.07407350  0.3384696  0.7254290</span></span>
+<span id="cb18-39"><a href="#cb18-39" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs C-301 (C)      A-101 -0.6641302 0.4672537 -1.36895619 -0.7550435  0.1724782</span></span>
+<span id="cb18-40"><a href="#cb18-40" tabindex="-1"></a><span class="co">#&gt;  B-201 (B) vs C-301 (C)      A-101 -0.9987670 0.4747243 -1.73153320 -1.0992022 -0.1819058</span></span>
+<span id="cb18-41"><a href="#cb18-41" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb18-42"><a href="#cb18-42" tabindex="-1"></a><span class="co">#&gt; Each block varies the prior named in `prior` to the scale shown,</span></span>
+<span id="cb18-43"><a href="#cb18-43" tabindex="-1"></a><span class="co">#&gt; with every other prior at the fit&#39;s own. Summaries that move little</span></span>
+<span id="cb18-44"><a href="#cb18-44" tabindex="-1"></a><span class="co">#&gt; within a prior&#39;s blocks show that these effects depend little on its</span></span>
+<span id="cb18-45"><a href="#cb18-45" tabindex="-1"></a><span class="co">#&gt; scale; its family and location, and the model structure, are not</span></span>
+<span id="cb18-46"><a href="#cb18-46" tabindex="-1"></a><span class="co">#&gt; varied here.</span></span></code></pre></div>
+<p>A contrast of C that moves with the scale of the slope prior is a
+statement of the prior. An exactly aliased slope is refused whatever
+<code>allow_unidentified</code> says.</p>
+</div>
+<div id="slopes-with-a-mirror-image" class="section level3">
+<h3>Slopes with a mirror image</h3>
+<p>The rows can also fix the size of a slope and not its sign. The
+smallest case has one covariate, so this step leaves severity out; an
+analysis would adjust for both, as the fits of this article do. Suppose
+C has two studies that share an intercept, and that age is normal with
+the same mean in both and a different spread. Under the logit link the
+spreads carry information on the slope, but reversing its sign and
+moving the intercept gives every row the same expected outcome. In a
+population with another mean age the two answers differ. The check
+certifies such an image from the declared distributions:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a>agd_mirror <span class="ot">&lt;-</span> <span class="fu">set_agd</span>(</span>
+<span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">study =</span> <span class="fu">c</span>(<span class="st">&quot;C-301&quot;</span>, <span class="st">&quot;C-302&quot;</span>), <span class="at">treatment =</span> <span class="st">&quot;C&quot;</span>, <span class="at">n =</span> <span class="dv">300</span>,</span>
+<span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a>             <span class="at">r =</span> <span class="fu">c</span>(<span class="dv">175</span>, <span class="dv">160</span>), <span class="at">age_mean =</span> <span class="fl">0.5</span>, <span class="at">age_sd =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="fl">1.5</span>)),</span>
+<span id="cb19-4"><a href="#cb19-4" tabindex="-1"></a>  <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">study =</span> <span class="st">&quot;study&quot;</span>, <span class="at">outcome_n =</span> <span class="st">&quot;n&quot;</span>, <span class="at">outcome_r =</span> <span class="st">&quot;r&quot;</span>,</span>
+<span id="cb19-5"><a href="#cb19-5" tabindex="-1"></a>  <span class="at">cov_means =</span> <span class="st">&quot;age_mean&quot;</span>, <span class="at">cov_sds =</span> <span class="st">&quot;age_sd&quot;</span>, <span class="at">cov_types =</span> <span class="st">&quot;continuous&quot;</span>)</span>
+<span id="cb19-6"><a href="#cb19-6" tabindex="-1"></a>net_mirror <span class="ot">&lt;-</span> <span class="fu">add_integration</span>(</span>
+<span id="cb19-7"><a href="#cb19-7" tabindex="-1"></a>  <span class="fu">combine_data</span>(</span>
+<span id="cb19-8"><a href="#cb19-8" tabindex="-1"></a>    <span class="at">ipd =</span> <span class="fu">unname</span>(<span class="fu">lapply</span>(bin_patients[<span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;B-201&quot;</span>)], set_ipd,</span>
+<span id="cb19-9"><a href="#cb19-9" tabindex="-1"></a>                        <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;response&quot;</span>,</span>
+<span id="cb19-10"><a href="#cb19-10" tabindex="-1"></a>                        <span class="at">covariates =</span> <span class="st">&quot;age&quot;</span>, <span class="at">study =</span> <span class="st">&quot;study&quot;</span>)),</span>
+<span id="cb19-11"><a href="#cb19-11" tabindex="-1"></a>    <span class="at">agd =</span> agd_mirror),</span>
+<span id="cb19-12"><a href="#cb19-12" tabindex="-1"></a>  <span class="at">n_int =</span> <span class="dv">64</span>, <span class="at">age =</span> <span class="fu">distr</span>(qnorm, <span class="at">mean =</span> age_mean, <span class="at">sd =</span> age_sd))</span>
+<span id="cb19-13"><a href="#cb19-13" tabindex="-1"></a>id_mirror <span class="ot">&lt;-</span> <span class="fu">check_identification</span>(net_mirror, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>,</span>
+<span id="cb19-14"><a href="#cb19-14" tabindex="-1"></a>                                  <span class="at">intercepts =</span> <span class="st">&quot;treatment&quot;</span>)</span>
+<span id="cb19-15"><a href="#cb19-15" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb19-16"><a href="#cb19-16" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, treatment intercepts)</span></span>
+<span id="cb19-17"><a href="#cb19-17" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb19-18"><a href="#cb19-18" tabindex="-1"></a><span class="co">#&gt; age, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb19-19"><a href="#cb19-19" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb19-20"><a href="#cb19-20" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb19-21"><a href="#cb19-21" tabindex="-1"></a><span class="co">#&gt; age, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb19-22"><a href="#cb19-22" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb19-23"><a href="#cb19-23" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb19-24"><a href="#cb19-24" tabindex="-1"></a><span class="co">#&gt; age, group C: aggregate row distributions; possibly informed by the differing</span></span>
+<span id="cb19-25"><a href="#cb19-25" tabindex="-1"></a><span class="co">#&gt;     covariate distributions of C-301 (agd, 1 row), C-302 (agd, 1 row).</span></span>
+<span id="cb19-26"><a href="#cb19-26" tabindex="-1"></a><span class="co">#&gt;   NOT ESTABLISHED: The declared means cannot separate the `age` slope for</span></span>
+<span id="cb19-27"><a href="#cb19-27" tabindex="-1"></a><span class="co">#&gt;     group C from its intercept. The means the likelihood integrates over the</span></span>
+<span id="cb19-28"><a href="#cb19-28" tabindex="-1"></a><span class="co">#&gt;     rows&#39; differing integration points may separate it, weakly, so check how</span></span>
+<span id="cb19-29"><a href="#cb19-29" tabindex="-1"></a><span class="co">#&gt;     the slope and the transported treatment effect change under other priors</span></span>
+<span id="cb19-30"><a href="#cb19-30" tabindex="-1"></a><span class="co">#&gt;     or a shared slope. It has an exact mirror image (below), which mlumr()</span></span>
+<span id="cb19-31"><a href="#cb19-31" tabindex="-1"></a><span class="co">#&gt;     refuses.</span></span>
+<span id="cb19-32"><a href="#cb19-32" tabindex="-1"></a><span class="co">#&gt; MIRROR IMAGE: group C (`age`): the covariate distribution of its rows is</span></span>
+<span id="cb19-33"><a href="#cb19-33" tabindex="-1"></a><span class="co">#&gt;     symmetric about one center per intercept, so this slope and its negative,</span></span>
+<span id="cb19-34"><a href="#cb19-34" tabindex="-1"></a><span class="co">#&gt;     with the intercepts moved, give the same likelihood (in the declared law</span></span>
+<span id="cb19-35"><a href="#cb19-35" tabindex="-1"></a><span class="co">#&gt;     and on the integration points), and the two can transport differently to</span></span>
+<span id="cb19-36"><a href="#cb19-36" tabindex="-1"></a><span class="co">#&gt;     a population of another covariate mean, such as A-101. mlumr() refuses</span></span>
+<span id="cb19-37"><a href="#cb19-37" tabindex="-1"></a><span class="co">#&gt;     this layout unless allow_unidentified includes &quot;mirror&quot;. Share the</span></span>
+<span id="cb19-38"><a href="#cb19-38" tabindex="-1"></a><span class="co">#&gt;     slopes, add rows of another covariate mean to an intercept of the group,</span></span>
+<span id="cb19-39"><a href="#cb19-39" tabindex="-1"></a><span class="co">#&gt;     or add patients.</span></span>
+<span id="cb19-40"><a href="#cb19-40" tabindex="-1"></a>id_mirror<span class="sc">$</span>symmetries[, <span class="fu">c</span>(<span class="st">&quot;label&quot;</span>, <span class="st">&quot;covariates&quot;</span>, <span class="st">&quot;scope&quot;</span>, <span class="st">&quot;transport&quot;</span>, <span class="st">&quot;witness&quot;</span>)]</span>
+<span id="cb19-41"><a href="#cb19-41" tabindex="-1"></a><span class="co">#&gt;   label covariates                 scope  transport witness</span></span>
+<span id="cb19-42"><a href="#cb19-42" tabindex="-1"></a><span class="co">#&gt; 1     C        age declared law and grid can change   A-101</span></span></code></pre></div>
+<p><code>mlumr()</code> refuses a layout whose image can change a
+transported answer, unless <code>allow_unidentified</code> includes
+<code>&quot;mirror&quot;</code>. The posterior of a fit allowed that way can have
+two modes, and the share of the chains in each is not its probability,
+so report the answers of both. The certificate needs symmetric
+distributions (normal, logistic, uniform, or a binary covariate of
+probability one half) with one center for each intercept, and it is
+sufficient only: slopes it does not certify may still have an image.</p>
+</div>
+<div id="two-tables-of-one-arm" class="section level3">
+<h3>Two tables of one arm</h3>
+<p>C-301 also reports its responders by age. The two tables split the
+same patients, so fitting the rows of both as independent would count
+every patient twice; by default one table is fitted and the other kept
+as reported only. <code>subgroup_method = &quot;joint&quot;</code> in
+<code>set_agd()</code> declares that both tables count one cohort, and
+the likelihood is then that of the reported margins together, over the
+four cells the publication does not report. The arm gives three margins,
+its events overall, among the severe and among the older, against an
+intercept and two slopes:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>two_tables <span class="ot">&lt;-</span> <span class="fu">bin_net</span>(agd_bin, <span class="at">subgroup_method =</span> <span class="st">&quot;joint&quot;</span>)</span>
+<span id="cb20-2"><a href="#cb20-2" tabindex="-1"></a>id_joint <span class="ot">&lt;-</span> <span class="fu">check_identification</span>(two_tables, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>)</span>
+<span id="cb20-3"><a href="#cb20-3" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb20-4"><a href="#cb20-4" tabindex="-1"></a><span class="co">#&gt; Slope sources (relaxed model, study intercepts)</span></span>
+<span id="cb20-5"><a href="#cb20-5" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb20-6"><a href="#cb20-6" tabindex="-1"></a><span class="co">#&gt; age, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb20-7"><a href="#cb20-7" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb20-8"><a href="#cb20-8" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb20-9"><a href="#cb20-9" tabindex="-1"></a><span class="co">#&gt; severe, group A: patient-level; informed within study by A-101 (ipd, 200</span></span>
+<span id="cb20-10"><a href="#cb20-10" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb20-11"><a href="#cb20-11" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb20-12"><a href="#cb20-12" tabindex="-1"></a><span class="co">#&gt; age, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb20-13"><a href="#cb20-13" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb20-14"><a href="#cb20-14" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb20-15"><a href="#cb20-15" tabindex="-1"></a><span class="co">#&gt; severe, group B: patient-level; informed within study by B-201 (ipd, 200</span></span>
+<span id="cb20-16"><a href="#cb20-16" tabindex="-1"></a><span class="co">#&gt;     patients).</span></span>
+<span id="cb20-17"><a href="#cb20-17" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study.</span></span>
+<span id="cb20-18"><a href="#cb20-18" tabindex="-1"></a><span class="co">#&gt; age, group C: aggregate rows; informed within study by C-301 (agd, 1 row, 3</span></span>
+<span id="cb20-19"><a href="#cb20-19" tabindex="-1"></a><span class="co">#&gt;     margins).</span></span>
+<span id="cb20-20"><a href="#cb20-20" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study and on the means of aggregate</span></span>
+<span id="cb20-21"><a href="#cb20-21" tabindex="-1"></a><span class="co">#&gt;     rows alone.</span></span>
+<span id="cb20-22"><a href="#cb20-22" tabindex="-1"></a><span class="co">#&gt; severe, group C: aggregate rows; informed within study by C-301 (agd, 1 row,</span></span>
+<span id="cb20-23"><a href="#cb20-23" tabindex="-1"></a><span class="co">#&gt;     3 margins).</span></span>
+<span id="cb20-24"><a href="#cb20-24" tabindex="-1"></a><span class="co">#&gt;   </span><span class="al">CAUTION</span><span class="co">: this slope rests on a single study and on the means of aggregate</span></span>
+<span id="cb20-25"><a href="#cb20-25" tabindex="-1"></a><span class="co">#&gt;     rows alone.</span></span>
+<span id="cb20-26"><a href="#cb20-26" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb20-27"><a href="#cb20-27" tabindex="-1"></a><span class="co">#&gt; Aggregate rows of group C (age, severe):</span></span>
+<span id="cb20-28"><a href="#cb20-28" tabindex="-1"></a><span class="co">#&gt;   Rows: 1, 3 margins (3 distinct) in 1 intercept(s); 2 needed beyond the intercepts</span></span>
+<span id="cb20-29"><a href="#cb20-29" tabindex="-1"></a><span class="co">#&gt;   eff_dim 1.52, cond_inv 0.5319, spread 0.5568 IPD SDs: DESCRIPTIVE ONLY</span></span>
+<span id="cb20-30"><a href="#cb20-30" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb20-31"><a href="#cb20-31" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb20-32"><a href="#cb20-32" tabindex="-1"></a><span class="co">#&gt; Joint arms (read by their margins; their cells are not rows):</span></span>
+<span id="cb20-33"><a href="#cb20-33" tabindex="-1"></a><span class="co">#&gt;   C-301 (C): 3 margins of 4 cells; cell design rank 3 of 3; local Jacobian</span></span>
+<span id="cb20-34"><a href="#cb20-34" tabindex="-1"></a><span class="co">#&gt;   of the expected event margins rank 3, singular values 12.7 to 116.</span></span>
+<span id="cb20-35"><a href="#cb20-35" tabindex="-1"></a>id_joint<span class="sc">$</span>parameters[, <span class="fu">c</span>(<span class="st">&quot;covariate&quot;</span>, <span class="st">&quot;label&quot;</span>, <span class="st">&quot;basis&quot;</span>, <span class="st">&quot;studies&quot;</span>,</span>
+<span id="cb20-36"><a href="#cb20-36" tabindex="-1"></a>                        <span class="st">&quot;identified&quot;</span>, <span class="st">&quot;caution&quot;</span>)]</span>
+<span id="cb20-37"><a href="#cb20-37" tabindex="-1"></a><span class="co">#&gt;   covariate label          basis studies identified caution</span></span>
+<span id="cb20-38"><a href="#cb20-38" tabindex="-1"></a><span class="co">#&gt; 1       age     A  patient-level   A-101       TRUE    TRUE</span></span>
+<span id="cb20-39"><a href="#cb20-39" tabindex="-1"></a><span class="co">#&gt; 2    severe     A  patient-level   A-101       TRUE    TRUE</span></span>
+<span id="cb20-40"><a href="#cb20-40" tabindex="-1"></a><span class="co">#&gt; 3       age     B  patient-level   B-201       TRUE    TRUE</span></span>
+<span id="cb20-41"><a href="#cb20-41" tabindex="-1"></a><span class="co">#&gt; 4    severe     B  patient-level   B-201       TRUE    TRUE</span></span>
+<span id="cb20-42"><a href="#cb20-42" tabindex="-1"></a><span class="co">#&gt; 5       age     C aggregate rows   C-301       TRUE    TRUE</span></span>
+<span id="cb20-43"><a href="#cb20-43" tabindex="-1"></a><span class="co">#&gt; 6    severe     C aggregate rows   C-301       TRUE    TRUE</span></span></code></pre></div>
+<p><code>check_integration()</code> judges the points of the four cells,
+the probabilities of the cells against the declared margins, and the
+reported share of each cell against the declared distribution, on the
+scale of its sampling error. A cell is named by its levels of severity
+and of age, 1 for severe and for the older. The shares are shown at the
+estimated correlation of the two covariates:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a>joint_check <span class="ot">&lt;-</span> <span class="fu">check_integration</span>(two_tables)</span>
+<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a><span class="co">#&gt; Integration check: n_int = 64 vs 128, 1 aggregate rows</span></span>
+<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a><span class="co">#&gt; Errors in units of the accuracy budget (within budget at 1 or below): a binary prevalence</span></span>
+<span id="cb21-4"><a href="#cb21-4" tabindex="-1"></a><span class="co">#&gt; or cumulative probability of a count within 1 / (2 n_int), a mean within 0.01 SD,</span></span>
+<span id="cb21-5"><a href="#cb21-5" tabindex="-1"></a><span class="co">#&gt; an SD within 0.02 SD, a correlation within 0.02.</span></span>
+<span id="cb21-6"><a href="#cb21-6" tabindex="-1"></a><span class="co">#&gt;   resolution: stable</span></span>
+<span id="cb21-7"><a href="#cb21-7" tabindex="-1"></a><span class="co">#&gt;   target_moments: close</span></span>
+<span id="cb21-8"><a href="#cb21-8" tabindex="-1"></a><span class="co">#&gt;   declaration: close</span></span>
+<span id="cb21-9"><a href="#cb21-9" tabindex="-1"></a><span class="co">#&gt;   target_correlation: close</span></span>
+<span id="cb21-10"><a href="#cb21-10" tabindex="-1"></a><span class="co">#&gt;   resolution_correlation: stable</span></span>
+<span id="cb21-11"><a href="#cb21-11" tabindex="-1"></a><span class="co">#&gt;   cell_moments: close</span></span>
+<span id="cb21-12"><a href="#cb21-12" tabindex="-1"></a><span class="co">#&gt;   cell_resolution: stable</span></span>
+<span id="cb21-13"><a href="#cb21-13" tabindex="-1"></a><span class="co">#&gt;   cell_probabilities: close</span></span>
+<span id="cb21-14"><a href="#cb21-14" tabindex="-1"></a><span class="co">#&gt;   cell_shares: close </span></span>
+<span id="cb21-15"><a href="#cb21-15" tabindex="-1"></a><span class="co">#&gt; Binary and categorical margins are left out of the resolution: their two grids differ</span></span>
+<span id="cb21-16"><a href="#cb21-16" tabindex="-1"></a><span class="co">#&gt; only by rounding, within 3 / (4 n_int) by construction.</span></span>
+<span id="cb21-17"><a href="#cb21-17" tabindex="-1"></a><span class="co">#&gt; Rows: 0 review, 1 close, 0 unavailable.</span></span>
+<span id="cb21-18"><a href="#cb21-18" tabindex="-1"></a><span class="co">#&gt; Largest errors, by row:</span></span>
+<span id="cb21-19"><a href="#cb21-19" tabindex="-1"></a><span class="co">#&gt;   C-301        C          row 1 of agd[[1]] close, largest error 0.560 </span></span>
+<span id="cb21-20"><a href="#cb21-20" tabindex="-1"></a><span class="co">#&gt; Joint arms: 1, C-301 (C); the cells of two tables each, judged at the three nodes of an estimated correlation.</span></span>
+<span id="cb21-21"><a href="#cb21-21" tabindex="-1"></a><span class="co">#&gt;   cell points against their laws: largest error 0.535 (close)</span></span>
+<span id="cb21-22"><a href="#cb21-22" tabindex="-1"></a><span class="co">#&gt;   cell points between the two grids: 0.260 (stable)</span></span>
+<span id="cb21-23"><a href="#cb21-23" tabindex="-1"></a><span class="co">#&gt;   cell probabilities against the declared margins: 0 (close)</span></span>
+<span id="cb21-24"><a href="#cb21-24" tabindex="-1"></a><span class="co">#&gt;   reported shares against the cell probabilities, in units of three</span></span>
+<span id="cb21-25"><a href="#cb21-25" tabindex="-1"></a><span class="co">#&gt;   standard errors of a share at the cohort&#39;s size: 0.037 (close)</span></span>
+<span id="cb21-26"><a href="#cb21-26" tabindex="-1"></a>joint_check<span class="sc">$</span>cells[joint_check<span class="sc">$</span>cells<span class="sc">$</span>node <span class="sc">==</span> <span class="dv">2</span> <span class="sc">&amp;</span> joint_check<span class="sc">$</span>cells<span class="sc">$</span>covariate <span class="sc">==</span> <span class="st">&quot;age&quot;</span>,</span>
+<span id="cb21-27"><a href="#cb21-27" tabindex="-1"></a>                  <span class="fu">c</span>(<span class="st">&quot;study&quot;</span>, <span class="st">&quot;cell&quot;</span>, <span class="st">&quot;rho&quot;</span>, <span class="st">&quot;probability&quot;</span>, <span class="st">&quot;reported_share&quot;</span>,</span>
+<span id="cb21-28"><a href="#cb21-28" tabindex="-1"></a>                    <span class="st">&quot;share_z&quot;</span>)]</span>
+<span id="cb21-29"><a href="#cb21-29" tabindex="-1"></a><span class="co">#&gt;    study cell       rho probability reported_share   share_z</span></span>
+<span id="cb21-30"><a href="#cb21-30" tabindex="-1"></a><span class="co">#&gt; 9  C-301   11 -0.011147    0.242200       0.244623  0.097963</span></span>
+<span id="cb21-31"><a href="#cb21-31" tabindex="-1"></a><span class="co">#&gt; 11 C-301   10 -0.011147    0.266074       0.268710  0.103309</span></span>
+<span id="cb21-32"><a href="#cb21-32" tabindex="-1"></a><span class="co">#&gt; 13 C-301   01 -0.011147    0.237800       0.235377 -0.098580</span></span>
+<span id="cb21-33"><a href="#cb21-33" tabindex="-1"></a><span class="co">#&gt; 15 C-301   00 -0.011147    0.253926       0.251290 -0.104887</span></span></code></pre></div>
+<p><code>naive()</code> reads such an arm through its overall row, since
+the tables split the same patients again and add nothing to the crude
+outcome. <code>stc()</code> standardizes the patient-level arms to the
+reported cohort, the population <code>mlumr()</code> uses. The
+correlation of age and severity within the cells is estimated from the
+patients, and both <code>stc()</code> and <code>mlumr()</code> carry its
+uncertainty: they work at three values of the correlation and pool the
+results with weights 1/6, 2/3 and 1/6.</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a><span class="fu">naive</span>(two_tables)</span>
+<span id="cb22-2"><a href="#cb22-2" tabindex="-1"></a><span class="co">#&gt; Naive Unadjusted Comparison of Arms</span></span>
+<span id="cb22-3"><a href="#cb22-3" tabindex="-1"></a><span class="co">#&gt; ===================================</span></span>
+<span id="cb22-4"><a href="#cb22-4" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb22-5"><a href="#cb22-5" tabindex="-1"></a><span class="co">#&gt; Subgroup tables (rows left out are reported, not fitted):</span></span>
+<span id="cb22-6"><a href="#cb22-6" tabindex="-1"></a><span class="co">#&gt;   C-301 (C): joint law of tables `severe` (severe == 0, severe == 1) and `age` (age &lt; 0.5, age &gt;= 0.5), one cohort; the overall row is redundant; latent correlation of `age` and `severe` -0.01115, estimated (standard error 0.065; mlumr() fits three nodes of its distribution and pools them)</span></span>
+<span id="cb22-7"><a href="#cb22-7" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb22-8"><a href="#cb22-8" tabindex="-1"></a><span class="co">#&gt; Family: Binary.</span></span>
+<span id="cb22-9"><a href="#cb22-9" tabindex="-1"></a><span class="co">#&gt; Each contrast compares the crude outcomes of two arms, or of the pooled arms of two</span></span>
+<span id="cb22-10"><a href="#cb22-10" tabindex="-1"></a><span class="co">#&gt; treatments, each in its own study population and without covariate adjustment:</span></span>
+<span id="cb22-11"><a href="#cb22-11" tabindex="-1"></a><span class="co">#&gt; there is no common target population.</span></span>
+<span id="cb22-12"><a href="#cb22-12" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb22-13"><a href="#cb22-13" tabindex="-1"></a><span class="co">#&gt;                contrast effect estimate     se   lower   upper</span></span>
+<span id="cb22-14"><a href="#cb22-14" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs B-201 (B)    LOR   0.1445 0.2033 -0.2539  0.5429</span></span>
+<span id="cb22-15"><a href="#cb22-15" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs C-301 (C)    LOR  -0.7432 0.1856 -1.1070 -0.3794</span></span>
+<span id="cb22-16"><a href="#cb22-16" tabindex="-1"></a><span class="co">#&gt;  B-201 (B) vs C-301 (C)    LOR  -0.8877 0.1870 -1.2542 -0.5211</span></span>
+<span id="cb22-17"><a href="#cb22-17" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs B-201 (B)     RD   0.0350 0.0492 -0.0614  0.1314</span></span>
+<span id="cb22-18"><a href="#cb22-18" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs C-301 (C)     RD  -0.1833 0.0449 -0.2713 -0.0953</span></span>
+<span id="cb22-19"><a href="#cb22-19" tabindex="-1"></a><span class="co">#&gt;  B-201 (B) vs C-301 (C)     RD  -0.2183 0.0446 -0.3057 -0.1310</span></span>
+<span id="cb22-20"><a href="#cb22-20" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs B-201 (B)     RR   1.0886 0.1195  0.8613  1.3760</span></span>
+<span id="cb22-21"><a href="#cb22-21" tabindex="-1"></a><span class="co">#&gt;  A-101 (A) vs C-301 (C)     RR   0.7011 0.0934  0.5838  0.8420</span></span>
+<span id="cb22-22"><a href="#cb22-22" tabindex="-1"></a><span class="co">#&gt;  B-201 (B) vs C-301 (C)     RR   0.6440 0.0988  0.5307  0.7816</span></span>
+<span id="cb22-23"><a href="#cb22-23" tabindex="-1"></a><span class="co">#&gt; RR rows give the ratio and its interval; their SE is that of the log ratio.</span></span>
+<span id="cb22-24"><a href="#cb22-24" tabindex="-1"></a>stc_joint <span class="ot">&lt;-</span> <span class="fu">stc</span>(two_tables, <span class="at">population =</span> <span class="st">&quot;C-301&quot;</span>)</span>
+<span id="cb22-25"><a href="#cb22-25" tabindex="-1"></a>stc_rows <span class="ot">&lt;-</span> <span class="fu">as.data.frame</span>(stc_joint)</span>
+<span id="cb22-26"><a href="#cb22-26" tabindex="-1"></a>stc_rows[stc_rows<span class="sc">$</span>adjustment <span class="sc">==</span> <span class="st">&quot;adjusted&quot;</span> <span class="sc">&amp;</span> stc_rows<span class="sc">$</span>effect <span class="sc">==</span> <span class="st">&quot;LOR&quot;</span>,</span>
+<span id="cb22-27"><a href="#cb22-27" tabindex="-1"></a>         <span class="fu">c</span>(<span class="st">&quot;contrast&quot;</span>, <span class="st">&quot;estimate&quot;</span>, <span class="st">&quot;se&quot;</span>, <span class="st">&quot;lower&quot;</span>, <span class="st">&quot;upper&quot;</span>)]</span>
+<span id="cb22-28"><a href="#cb22-28" tabindex="-1"></a><span class="co">#&gt;                 contrast   estimate        se       lower       upper</span></span>
+<span id="cb22-29"><a href="#cb22-29" tabindex="-1"></a><span class="co">#&gt; 1 A-101 (A) vs B-201 (B)  0.5034981 0.2089264  0.09400985  0.91298630</span></span>
+<span id="cb22-30"><a href="#cb22-30" tabindex="-1"></a><span class="co">#&gt; 2 A-101 (A) vs C-301 (C) -0.3136904 0.1916060 -0.68923124  0.06185042</span></span>
+<span id="cb22-31"><a href="#cb22-31" tabindex="-1"></a><span class="co">#&gt; 3 B-201 (B) vs C-301 (C) -0.8171885 0.1872066 -1.18410672 -0.45027026</span></span>
+<span id="cb22-32"><a href="#cb22-32" tabindex="-1"></a><span class="fu">attr</span>(stc_joint, <span class="st">&quot;joint_pool&quot;</span>)<span class="sc">$</span>nodes</span>
+<span id="cb22-33"><a href="#cb22-33" tabindex="-1"></a><span class="co">#&gt;   node           z         rho    weight</span></span>
+<span id="cb22-34"><a href="#cb22-34" tabindex="-1"></a><span class="co">#&gt; 1    1 -0.12383075 -0.12320167 0.1666667</span></span>
+<span id="cb22-35"><a href="#cb22-35" tabindex="-1"></a><span class="co">#&gt; 2    2 -0.01114751 -0.01114705 0.6666667</span></span>
+<span id="cb22-36"><a href="#cb22-36" tabindex="-1"></a><span class="co">#&gt; 3    3  0.10153574  0.10118824 0.1666667</span></span></code></pre></div>
+<div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a>fit_joint <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(two_tables, <span class="at">model =</span> <span class="st">&quot;relaxed&quot;</span>,</span>
+<span id="cb23-2"><a href="#cb23-2" tabindex="-1"></a>                   <span class="at">prior_beta =</span> <span class="fu">prior_normal</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="at">autoscale =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb23-3"><a href="#cb23-3" tabindex="-1"></a>                   <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb23-4"><a href="#cb23-4" tabindex="-1"></a>                   <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb23-5"><a href="#cb23-5" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb23-6"><a href="#cb23-6" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-7"><a href="#cb23-7" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1.6 seconds.</span></span>
+<span id="cb23-8"><a href="#cb23-8" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 1.4 seconds.</span></span>
+<span id="cb23-9"><a href="#cb23-9" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1.5 seconds.</span></span>
+<span id="cb23-10"><a href="#cb23-10" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1.4 seconds.</span></span>
+<span id="cb23-11"><a href="#cb23-11" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-12"><a href="#cb23-12" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb23-13"><a href="#cb23-13" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 1.5 seconds.</span></span>
+<span id="cb23-14"><a href="#cb23-14" tabindex="-1"></a><span class="co">#&gt; Total execution time: 6.4 seconds.</span></span>
+<span id="cb23-15"><a href="#cb23-15" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb23-16"><a href="#cb23-16" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-17"><a href="#cb23-17" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1.4 seconds.</span></span>
+<span id="cb23-18"><a href="#cb23-18" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 1.4 seconds.</span></span>
+<span id="cb23-19"><a href="#cb23-19" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1.4 seconds.</span></span>
+<span id="cb23-20"><a href="#cb23-20" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1.4 seconds.</span></span>
+<span id="cb23-21"><a href="#cb23-21" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-22"><a href="#cb23-22" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb23-23"><a href="#cb23-23" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 1.4 seconds.</span></span>
+<span id="cb23-24"><a href="#cb23-24" tabindex="-1"></a><span class="co">#&gt; Total execution time: 6.0 seconds.</span></span>
+<span id="cb23-25"><a href="#cb23-25" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 sequential chains...</span></span>
+<span id="cb23-26"><a href="#cb23-26" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-27"><a href="#cb23-27" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1.4 seconds.</span></span>
+<span id="cb23-28"><a href="#cb23-28" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 1.4 seconds.</span></span>
+<span id="cb23-29"><a href="#cb23-29" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1.5 seconds.</span></span>
+<span id="cb23-30"><a href="#cb23-30" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1.4 seconds.</span></span>
+<span id="cb23-31"><a href="#cb23-31" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb23-32"><a href="#cb23-32" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb23-33"><a href="#cb23-33" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 1.4 seconds.</span></span>
+<span id="cb23-34"><a href="#cb23-34" tabindex="-1"></a><span class="co">#&gt; Total execution time: 6.3 seconds.</span></span>
+<span id="cb23-35"><a href="#cb23-35" tabindex="-1"></a>s <span class="ot">&lt;-</span> fit_joint<span class="sc">$</span>summary</span>
+<span id="cb23-36"><a href="#cb23-36" tabindex="-1"></a>s[<span class="fu">grepl</span>(<span class="st">&quot;^beta</span><span class="sc">\\</span><span class="st">[&quot;</span>, s<span class="sc">$</span>variable), <span class="fu">c</span>(<span class="st">&quot;variable&quot;</span>, <span class="st">&quot;mean&quot;</span>, <span class="st">&quot;sd&quot;</span>, <span class="st">&quot;2.5%&quot;</span>, <span class="st">&quot;97.5%&quot;</span>)]</span>
+<span id="cb23-37"><a href="#cb23-37" tabindex="-1"></a><span class="co">#&gt;     variable      mean        sd        2.5%     97.5%</span></span>
+<span id="cb23-38"><a href="#cb23-38" tabindex="-1"></a><span class="co">#&gt; 23 beta[1,1] 0.6982052 0.1682265  0.37515279 1.0286688</span></span>
+<span id="cb23-39"><a href="#cb23-39" tabindex="-1"></a><span class="co">#&gt; 24 beta[2,1] 0.2822265 0.1637943 -0.04225394 0.6032089</span></span>
+<span id="cb23-40"><a href="#cb23-40" tabindex="-1"></a><span class="co">#&gt; 25 beta[3,1] 0.3487197 0.1773516  0.01483897 0.7109313</span></span>
+<span id="cb23-41"><a href="#cb23-41" tabindex="-1"></a><span class="co">#&gt; 26 beta[1,2] 0.8836210 0.3202854  0.26479809 1.4978939</span></span>
+<span id="cb23-42"><a href="#cb23-42" tabindex="-1"></a><span class="co">#&gt; 27 beta[2,2] 0.8917853 0.3081927  0.29532132 1.5105026</span></span>
+<span id="cb23-43"><a href="#cb23-43" tabindex="-1"></a><span class="co">#&gt; 28 beta[3,2] 1.2593696 0.2751394  0.73597255 1.8058574</span></span>
+<span id="cb23-44"><a href="#cb23-44" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="fu">marginal_effects</span>(fit_joint, <span class="at">population =</span> <span class="fu">c</span>(<span class="st">&quot;A-101&quot;</span>, <span class="st">&quot;C-301&quot;</span>),</span>
+<span id="cb23-45"><a href="#cb23-45" tabindex="-1"></a>                              <span class="at">effect =</span> <span class="st">&quot;lor&quot;</span>),</span>
+<span id="cb23-46"><a href="#cb23-46" tabindex="-1"></a>             <span class="at">digits =</span> <span class="dv">3</span>,</span>
+<span id="cb23-47"><a href="#cb23-47" tabindex="-1"></a>             <span class="at">caption =</span> <span class="st">&quot;Log odds ratios in two study populations, both tables of C-301 fitted&quot;</span>)</span></code></pre></div>
+<table>
+<caption>Log odds ratios in two study populations, both tables of C-301
+fitted</caption>
+<colgroup>
+<col width="23%" />
+<col width="4%" />
+<col width="8%" />
+<col width="5%" />
+<col width="8%" />
+<col width="5%" />
+<col width="15%" />
+<col width="7%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+<col width="4%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">variable</th>
+<th align="left">effect</th>
+<th align="left">treatment_a</th>
+<th align="left">study_a</th>
+<th align="left">treatment_b</th>
+<th align="left">study_b</th>
+<th align="left">contrast</th>
+<th align="left">population</th>
+<th align="right">mean</th>
+<th align="right">sd</th>
+<th align="right">q2.5</th>
+<th align="right">q50</th>
+<th align="right">q97.5</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">lor[A-101 (A) vs B-201 (B), A-101]</td>
+<td align="left">LOR</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">A-101</td>
+<td align="right">0.331</td>
+<td align="right">0.204</td>
+<td align="right">-0.073</td>
+<td align="right">0.333</td>
+<td align="right">0.726</td>
+</tr>
+<tr class="even">
+<td align="left">lor[A-101 (A) vs C-301 (C), A-101]</td>
+<td align="left">LOR</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-0.425</td>
+<td align="right">0.195</td>
+<td align="right">-0.808</td>
+<td align="right">-0.423</td>
+<td align="right">-0.042</td>
+</tr>
+<tr class="odd">
+<td align="left">lor[B-201 (B) vs C-301 (C), A-101]</td>
+<td align="left">LOR</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">A-101</td>
+<td align="right">-0.756</td>
+<td align="right">0.209</td>
+<td align="right">-1.183</td>
+<td align="right">-0.751</td>
+<td align="right">-0.353</td>
+</tr>
+<tr class="even">
+<td align="left">lor[A-101 (A) vs B-201 (B), C-301]</td>
+<td align="left">LOR</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">A-101 (A) vs B-201 (B)</td>
+<td align="left">C-301</td>
+<td align="right">0.496</td>
+<td align="right">0.209</td>
+<td align="right">0.091</td>
+<td align="right">0.495</td>
+<td align="right">0.902</td>
+</tr>
+<tr class="odd">
+<td align="left">lor[A-101 (A) vs C-301 (C), C-301]</td>
+<td align="left">LOR</td>
+<td align="left">A</td>
+<td align="left">A-101</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">A-101 (A) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-0.324</td>
+<td align="right">0.188</td>
+<td align="right">-0.692</td>
+<td align="right">-0.324</td>
+<td align="right">0.043</td>
+</tr>
+<tr class="even">
+<td align="left">lor[B-201 (B) vs C-301 (C), C-301]</td>
+<td align="left">LOR</td>
+<td align="left">B</td>
+<td align="left">B-201</td>
+<td align="left">C</td>
+<td align="left">C-301</td>
+<td align="left">B-201 (B) vs C-301 (C)</td>
+<td align="left">C-301</td>
+<td align="right">-0.820</td>
+<td align="right">0.184</td>
+<td align="right">-1.195</td>
+<td align="right">-0.819</td>
+<td align="right">-0.466</td>
+</tr>
+</tbody>
+</table>
+<p>Three margins for three unknowns is the least that can do, and each
+slope of C is still a contrast of two subgroups of one arm.</p>
+</div>
+</div>
 <div id="time-to-event-outcomes" class="section level2">
 <h2>Time-to-event outcomes</h2>
-<p>The counting argument does not apply to reconstructed survival data.
-A comparator curve supplied through <code>set_agd_surv()</code>
-contributes event and censoring likelihood terms across time, not one
-scalar summary. Depending on the survival family and covariate
-distribution, one marginal curve may identify some combinations of
-comparator coefficients while leaving other directions weak.
-<code>check_identification()</code> therefore refuses survival rather
-than returning a misleading row-count result.</p>
+<p>A comparator curve supplied through <code>set_agd_surv()</code>
+contributes event and censoring likelihood terms across time, but its
+arm has one covariate distribution, so for the location of the linear
+predictor it counts once, whatever its number of events. At zero slopes
+the derivative of the arm’s mixture curve in the slopes is the arm’s
+mean covariate profile times its derivative in the intercept, for every
+survival distribution, so the counting argument holds there with arms in
+place of rows: a relaxed group needs as many arms beyond its intercepts,
+with means that are not on a lower-dimensional set, as it has slopes.
+<code>check_identification()</code> applies that rule to survival data
+and fits. Away from zero slopes a curve also reflects the spread of the
+linear predictor over its arm’s covariate distribution, which can inform
+a slope weakly; that information rests on the parametric baseline, a
+free shape absorbs part of it, and it does not give the sign of a slope
+on a symmetric covariate. Such a slope is reported as not established
+rather than as identified.</p>
 <p>For a relaxed survival fit, inspect the comparator coefficient
 posterior and run <code>prior_sensitivity()</code> with
 <code>prior_beta_comparator_scales</code>. Also compare plausible
@@ -1118,7 +2385,7 @@ singular.</p>
 <p>Six designs per family is a coarse basis for a rank correlation, and
 ties are extensive, so read the table as a direction rather than a
 calibration. The paired contrasts below carry the weight, because they
-compare designs on the SAME draw and so are not limited by having only
+compare designs on the same draw and so are not limited by having only
 six of them.</p>
 <table>
 <thead>
@@ -1393,7 +2660,7 @@ rows can be strictly worse than a design with fewer.</p>
 <p>The generator draws each cohort at the individual level and each
 aggregate row reports the realized moments of its own members, so a
 row’s members are exactly the people its summary describes. What the row
-does not carry is the SHAPE of that membership: a design that bands on
+does not carry is the shape of that membership: a design that bands on
 age reports a mean and a standard deviation for a within-band age
 distribution that is truncated, while the fit integrates a normal with
 those two moments, and only <code>crosstab_4</code> leaves the age
