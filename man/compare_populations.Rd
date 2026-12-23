@@ -172,8 +172,8 @@ side of its own study (a linear predictor above 0 for every row of the
 first study and below 0 for every row of the second), the samples are
 completely separated: no combination of covariate values occurs in both,
 every overlap weight tends to 0 and the ratio above is numerically
-meaningless. The percentage is then reported as 0 with a warning that
-names the pair, also when a study's size is unknown: the samples have no
+meaningless. The percentage is then reported as 0 with a warning (one for
+all such pairs, naming the first five), also when a study's size is unknown: the samples have no
 overlap whatever their sizes. Samples that are not separated can never
 meet this rule, however little they overlap. Quasi-complete separation, where only some
 rows have no counterpart in the other study (for example a binary
@@ -265,7 +265,9 @@ The result's attribute \code{category_levels} holds, for each study and each
 declared group whose indicators are compared, the share of each level (the
 reference under the group's \code{reference_label}), from the patients of a
 patient-level study and from the points at their masses of an aggregate
-one, which equal the declared probabilities. With a nominal group, the
+one. The shares of a drawn row are those its points realize: under the
+ranked construction each cumulative share is within \verb{1 / (2 n_int)} of
+the declared probability. With a nominal group, the
 attribute \code{nominal_independence} holds the table of
 \code{\link[=nominal_independence]{nominal_independence()}} stored by \code{\link[=add_integration]{add_integration()}}, and the print
 method shows the pairs with a clear association.

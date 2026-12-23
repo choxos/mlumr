@@ -334,7 +334,8 @@ after the rows of the targets, as an \code{"unadjusted"} row with
 \code{population = NA} and a \code{variable} of the \code{\link[=naive]{naive()}} form, its \code{note}
 naming the populations it compares. A pair of aggregate arms of one study
 has no such row: its \code{"observed"} row in that study's population is that
-number.
+number. For survival data these rows contrast fitted curves instead (see
+the survival part of this section).
 
 With \code{pool = "treatment"} the weights are used as given. A pooled row
 under a target exists only when every arm of positive weight has an
@@ -414,20 +415,22 @@ a baseline shape of its own; with two treatments this is the
 two-treatment per arm fit. A flexible baseline has knots over each
 arm's own times, the arms taking the coefficient count they can share,
 or \code{knots} as a list named by the arm labels (\code{"S1 (A)"}). The hazard
-ratio between two arms of different shapes changes with time; it is
-read at the first time of the default prediction grid of \code{\link[=mlumr]{mlumr()}},
-one fiftieth of the largest observed time, which is what
-\code{\link[=marginal_effects]{marginal_effects()}} reads between arms of different shape groups.
-The exponential distribution has no shape, so its hazard ratio is the
-t -> 0 limit, the ratio of the standardized hazards, with \code{at_time} 0,
-as \code{\link[=marginal_effects]{marginal_effects()}} reads it.
+ratio between two arms of different shapes changes with time and has
+no default time: it is left out, with a message, unless \code{at_time}
+gives the times to read it at, as in \code{\link[=marginal_effects]{marginal_effects()}}. The
+exponential distribution has no shape, so its hazard ratio is reported
+without \code{at_time}: the t -> 0 limit, the ratio of the standardized
+hazards, with \code{at_time} 0, as \code{\link[=marginal_effects]{marginal_effects()}} reads it.
 \item \code{aux_by = "none"}: each pair of arms of two treatments with one
 baseline shape, the comparison differing by a shift of the linear
 predictor and the covariate effects those of the patient-level arms,
 as in the two-treatment shared-shape fit. A patient-level arm and an
 aggregate arm are that fit; two patient-level arms, or two aggregate
-arms, are one likelihood with the shift. The hazard ratio is constant
-in time, and is its value at the start of follow-up, as
+arms, are one likelihood with the shift. Under proportional hazards
+the hazard ratio of two patients with the same covariates is constant
+in time. The marginal one, of the standardized curves, in general is
+not where covariates act, because the arms' survivors come to differ;
+the value reported is its limit at the start of follow-up, as
 \code{\link[=marginal_effects]{marginal_effects()}} reads a fit with one shape. A flexible baseline
 has the knots \code{\link[=mlumr]{mlumr()}} places over every arm's times, or \code{knots} as
 one \code{\link[=make_knots]{make_knots()}} result.
@@ -438,7 +441,10 @@ over the target's rows: a patient-level population's patients, equally
 weighted, or an aggregate population's integration points, each arm of
 the population weighted by its pseudo-individuals, as \code{\link[=mlumr]{mlumr()}} weighs
 the arms of one population. Rows are formed in a target, observed, not
-available or crude as for the other families. The arms have no
+available or unadjusted as for the other families. An \code{"observed"} or
+\code{"unadjusted"} row also contrasts fitted curves, those of the
+distribution to each aggregate arm, so its numbers are not the Cox and
+Kaplan-Meier ones of \code{\link[=naive]{naive()}}. The arms have no
 intercepts of their own across studies, so a fit's \code{intercepts = "hierarchical"} or \code{"treatment"} has no counterpart here: the benchmark
 is that of an intercept per study arm. The standard errors and
 \code{vcov} come from a bootstrap of every arm's rows, each resampled on its

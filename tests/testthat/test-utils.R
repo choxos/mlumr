@@ -78,3 +78,45 @@ test_that("cor_adjust_pearson returns valid correlation matrix", {
   expect_equal(diag(result), c(1, 1))
   expect_true(isSymmetric(result))
 })
+
+test_that("a margin is classed by its function and values, not its name", {
+  type <- function(f, data = list()) {
+    unname(get_distribution_type(x = f, data = data))
+  }
+  # Another function under a known name is not that function.
+  local({
+    qnorm <- function(p) stats::qpois(p, 3)
+    d <- distr(qnorm)
+    expect_identical(d$qfun_name, "qnorm (user-defined)")
+    expect_identical(unname(get_distribution_type(x = d)), "discrete")
+    qbern <- function(p) stats::qnorm(p)
+    expect_identical(type(distr(qbern)), "continuous")
+  })
+  # A known function under another name is.
+  f <- stats::qnorm
+  expect_identical(distr(f, mean = 0, sd = 1)$qfun_name, "qnorm")
+  # A function of no known class is named without its package.
+  expect_identical(distr(stats::qlogis, location = 0)$qfun_name, "qlogis")
+  # A function written in the call over several lines has one name.
+  d <- distr(function(p) {
+    stats::qnorm((1 + p) / 2)
+  })
+  expect_length(d$qfun_name, 1L)
+  expect_output(print(d))
+  expect_identical(unname(get_distribution_type(x = d)), "continuous")
+
+  expect_identical(type(distr(function(p) ifelse(p <= 0.5, 0, 0.5))),
+                   "discrete")
+  expect_identical(type(distr(function(p) stats::qpois(p, 3) / 2)), "discrete")
+  expect_identical(type(distr(function(p) ifelse(p <= 0.5, -1, 1))), "discrete")
+  expect_identical(type(distr(function(p) as.integer(p > 0.7))), "binary")
+  # A level above the 99th percentile.
+  expect_identical(type(distr(function(p) (p > 0.7) + (p > 0.999))), "discrete")
+  expect_identical(type(distr(function(p) pmax(stats::qnorm(p), 0))),
+                   "continuous")
+  # Parameters that vary over the rows are not recycled along the levels.
+  expect_identical(type(distr(function(p, m) as.integer(p > 1 - m), m = m),
+                        data.frame(m = c(0.2, 0.6, 1))), "binary")
+  expect_identical(type(distr(function(p, m) stats::qnorm(p, m), m = m),
+                        data.frame(m = c(1, 2))), "continuous")
+})

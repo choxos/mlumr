@@ -785,3 +785,14 @@ test_that("a non-converged flexsurv fit is a failed fit", {
   fake$cov <- diag(2)
   expect_true(.validate_flexsurv_fit(fake, "index"))
 })
+
+test_that("medians under delayed entry say what they are conditional on", {
+  dat <- sim_survival_data(seed = 2026)
+  expect_no_warning(naive(dat))
+  before <- naive(dat)
+  dat$ipd$data$.delay_time <- 1
+  dat$ipd$data$.time <- dat$ipd$data$.time + 1
+  expect_warning(res <- naive(dat),
+                 "index arm (nobody at risk from 0 to 1)", fixed = TRUE)
+  expect_equal(res$median_index, before$median_index + 1)
+})

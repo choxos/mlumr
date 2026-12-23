@@ -62,7 +62,8 @@
 #' time is left- or interval-censored the piecewise-constant baseline of the
 #' two-treatment [naive()]. The RMST of each arm is that of its own
 #' nonparametric estimate (Kaplan-Meier, or Turnbull for interval-censored
-#' times) to the horizon, with its standard error; the arms are independent.
+#' times) to the horizon, with its standard error. The arms are independent;
+#' an arm's hazard and its RMST are not.
 #' @noRd
 .naive_network_survival <- function(data, conf_level, pool, weights,
                                     rmst_horizon) {
@@ -88,6 +89,16 @@
   }
   hr <- .naive_surv_hazard_ratios(rows[keep], labels)
   rmst <- lapply(rows[keep], .naive_surv_rmst, horizon = h$horizon)
+  unseen <- vapply(rmst, `[[`, character(1), "unobserved")
+  if (!all(is.na(unseen))) {
+    warning("The RMST integrates survival from time zero, and an arm with ",
+            "nobody at risk for part of that time has no nonparametric ",
+            "estimate of it. The RMST rows are NA for ",
+            paste(sprintf("%s (%s)", labels, unseen)[!is.na(unseen)],
+                  collapse = ", "),
+            ". stc() extrapolates a fitted survival model over such a time.",
+            call. = FALSE)
+  }
 
   # The components: the arms' log hazards (the first zero, as the reference),
   # then their RMSTs.
@@ -97,6 +108,11 @@
   sigma[seq_len(k), seq_len(k)] <- hr$vcov
   rmst_se <- vapply(rmst, `[[`, numeric(1), "se")
   diag(sigma)[k + seq_len(k)] <- ifelse(is.finite(rmst_se), rmst_se^2, 0)
+  if (!is.null(hr$influence)) {
+    cross <- .naive_surv_covariance(hr, rmst)
+    sigma[seq_len(k), k + seq_len(k)] <- cross
+    sigma[k + seq_len(k), seq_len(k)] <- t(cross)
+  }
   pos <- integer(nrow(units))
   pos[keep] <- seq_len(k)
   term <- function(a, eff) {
@@ -121,6 +137,13 @@
   }
   tab <- .bench_table(setup, data.frame(label = NA_character_, pop = NA),
                       cell, sigma, conf_level)
+  if (is.null(hr$influence)) {
+    # The hazard ratios and the RMSTs read the same patients, so a zero
+    # would be wrong; the piecewise-constant fit gives no covariance.
+    is_hr <- tab$table$effect == "HR"
+    tab$vcov[is_hr, !is_hr] <- NA_real_
+    tab$vcov[!is_hr, is_hr] <- NA_real_
+  }
   tab$table$horizon <- ifelse(tab$table$effect == "HR", NA_real_, h$horizon)
   summaries <- vector("list", nrow(units))
   summaries[keep] <- Map(function(r, m) {
@@ -134,6 +157,76 @@
                 method = hr$method, knots = hr$knots, rmst_horizon = h$horizon)
 }
 
+#' The covariance of the arms' log hazards with their RMSTs
+#'
+#' Both are functions of the same patients, so to first order their
+#' covariance is `C = sum_i u_i v_i'`, with `u_i` the change of the Cox
+#' coefficients per unit weight of patient `i` and `v_i` that of the RMSTs,
+#' which is zero but for the patient's own arm. The table reports the
+#' model-based covariance `V` of the coefficients rather than
+#' `R = sum_i u_i u_i'`, so the coefficients' influence is rescaled to it:
+#' `T u_i`, with `T` the matrix for which `T R` is symmetric and positive
+#' definite and `T R T' = V`. `v_i` is rescaled to the reported standard
+#' error alike. The joint matrix of the table is then that of the rescaled
+#' influences, a covariance matrix. `T` tends to the identity where the
+#' hazards are proportional, and does not depend on the reference arm.
+#' @param hr,rmst The results of [.naive_surv_hazard_ratios()] and
+#'   [.naive_surv_rmst()] of each arm.
+#' @return A matrix with a row per arm's log hazard and a column per arm's
+#'   RMST.
+#' @noRd
+.naive_surv_covariance <- function(hr, rmst) {
+  root <- function(m, power) {
+    e <- eigen((m + t(m)) / 2, symmetric = TRUE)
+    values <- pmax(e$values, max(e$values) * 1e-12)
+    e$vectors %*% (values^power * t(e$vectors))
+  }
+  robust <- crossprod(hr$influence)
+  half <- root(robust, 0.5)
+  inverse <- root(robust, -0.5)
+  rescale <- half %*%
+    root(inverse %*% hr$vcov[-1L, -1L, drop = FALSE] %*% inverse, 0.5) %*%
+    inverse
+  out <- matrix(0, length(rmst), length(rmst))
+  for (a in seq_along(rmst)) {
+    v <- rmst[[a]]$influence
+    # An arm without an estimate, or with no event before the horizon.
+    if (is.null(v) || all(v == 0)) next
+    v <- v * rmst[[a]]$se / sqrt(sum(v^2))
+    own <- hr$influence[hr$arm == a, , drop = FALSE]
+    out[-1L, a] <- rescale %*% crossprod(own, v)
+  }
+  out
+}
+
+#' The change of an arm's Kaplan-Meier RMST per unit weight of each patient
+#'
+#' With `d_j` deaths among `n_j` at risk at time `t_j`, and `A_j` the area
+#' under the curve from `t_j` to the horizon, the derivative of the RMST is
+#' `-sum_j A_j / (n_j - d_j) (dN_ij - Y_ij d_j / n_j)`: patient `i`'s own
+#' death at `t_j` less the one expected while at risk. A time at which
+#' everybody at risk dies leaves no area. Without delayed entry the squares
+#' sum to Greenwood's variance.
+#' @param y The [survival::Surv()] times, ties resolved by
+#'   [survival::aeqSurv()] as in `fit`.
+#' @param fit Their [survival::survfit()].
+#' @noRd
+.km_rmst_influence <- function(y, fit, horizon) {
+  y <- unclass(y)
+  exit <- y[, ncol(y) - 1L]
+  entry <- if (ncol(y) == 3L) y[, 1L] else rep(-Inf, nrow(y))
+  at <- fit$n.event > 0 & fit$time <= horizon
+  if (!any(at)) return(numeric(nrow(y)))
+  t <- fit$time[at]
+  n <- fit$n.risk[at]
+  d <- fit$n.event[at]
+  area <- rev(cumsum(rev(diff(c(t, horizon)) * fit$surv[at])))
+  weight <- ifelse(n > d, area / (n - d), 0)
+  dies <- outer(exit, t, "==") & y[, ncol(y)] == 1
+  at_risk <- outer(exit, t, ">=") & outer(entry, t, "<")
+  -drop(dies %*% weight - at_risk %*% (weight * d / n))
+}
+
 #' The hazard ratios of the naive comparison of several arms
 #'
 #' One proportional-hazards model with the arm as a factor, the first arm
@@ -143,20 +236,24 @@
 #' piecewise-constant baseline of [.naive_survival_pexp()].
 #' @param rows The rows of each arm, named by arm.
 #' @return A list of `coef` (the log hazard of each arm against the first,
-#'   zero for the first), `vcov`, `method` and, for the piecewise baseline,
-#'   `knots`.
+#'   zero for the first), `vcov`, `method`, for the piecewise baseline
+#'   `knots`, and for the Cox model `influence` (the change of each
+#'   coefficient per unit weight of each patient) and `arm`, the patients'
+#'   arms.
 #' @noRd
 .naive_surv_hazard_ratios <- function(rows, labels) {
   cols <- c(".time", ".start_time", ".delay_time", ".status")
   pooled <- do.call(rbind, lapply(rows, `[`, cols))
-  arm <- factor(rep(labels, vapply(rows, nrow, integer(1))), levels = labels)
   k <- length(labels)
+  # One 0/1 column per arm but the first: a factor in a formula would be
+  # coded by the session's `contrasts` option.
+  arm <- rep(seq_len(k), vapply(rows, nrow, integer(1)))
+  X <- outer(arm, seq_len(k)[-1L], "==") * 1
   pad <- function(coef, V) {
     list(coef = c(0, unname(coef)), vcov = rbind(0, cbind(0, unname(V))))
   }
   if (any(pooled[[".status"]] %in% c(2L, 3L))) {
     knots <- .naive_pexp_knots(pooled, 7L)
-    X <- stats::model.matrix(~arm)[, -1L, drop = FALSE]
     fit <- .surv_ml_fit(pooled, X,
                         .surv_model_spline(.build_mspline_basis(knots, 0L)))
     .validate_surv_ml_fit(fit, "pooled")
@@ -176,11 +273,11 @@
                                     knots = knots[c("internal", "boundary")])))
   }
   frame <- data.frame(entry = pooled[[".delay_time"]], time = pooled[[".time"]],
-                      event = as.integer(pooled[[".status"]] == 1L), arm = arm)
+                      event = as.integer(pooled[[".status"]] == 1L))
   formula <- if (any(frame$entry > 0)) {
-    survival::Surv(entry, time, event) ~ arm
+    survival::Surv(entry, time, event) ~ X
   } else {
-    survival::Surv(time, event) ~ arm
+    survival::Surv(time, event) ~ X
   }
   # As in the two-treatment comparison, coxph()'s warnings are what say the
   # partial likelihood has no interior maximum.
@@ -213,7 +310,10 @@
          "This usually means some arms are separated in time, so the ",
          "partial likelihood has no interior maximum.", call. = FALSE)
   }
-  c(pad(coef, V), list(method = "cox", knots = NULL))
+  c(pad(coef, V), list(
+    method = "cox", knots = NULL, arm = arm,
+    influence = as.matrix(stats::residuals(cox, type = "dfbeta"))
+  ))
 }
 
 #' The RMST of one arm's nonparametric survival estimate, and its standard
@@ -223,26 +323,77 @@
 #' interval-censored times the Turnbull estimate, as [survival::survfit()]
 #' gives them; the restricted mean carries the curve at its last value past
 #' the arm's last time. The Turnbull estimate does not take delayed entry, so
-#' an arm with both has no estimate (`NA`).
+#' an arm with both has no estimate (`NA`). Neither has an arm with nobody at
+#' risk for part of the time before the horizon.
+#' @return A list of `rmst`, `se`, `unobserved` ([.unobserved_time()]) and,
+#'   for exact times, `influence` ([.km_rmst_influence()]).
 #' @noRd
 .naive_surv_rmst <- function(r, horizon) {
   status <- r[[".status"]]
   interval <- any(status %in% c(2L, 3L))
   delayed <- any(r[[".delay_time"]] > 0, na.rm = TRUE)
-  if (interval && delayed) return(list(rmst = NA_real_, se = NA_real_))
+  none <- list(rmst = NA_real_, se = NA_real_, unobserved = NA_character_)
+  if (interval && delayed) return(none)
+  if (delayed) {
+    none$unobserved <- .unobserved_time(r[[".delay_time"]], r[[".time"]],
+                                        status == 1L, horizon)
+    if (!is.na(none$unobserved)) return(none)
+  }
   fit <- if (interval) {
     lower <- ifelse(status == 2L, NA,
                     ifelse(status == 3L, r[[".start_time"]], r[[".time"]]))
     upper <- ifelse(status == 0L, NA, r[[".time"]])
     survival::survfit(survival::Surv(lower, upper, type = "interval2") ~ 1)
-  } else if (delayed) {
-    survival::survfit(survival::Surv(r[[".delay_time"]], r[[".time"]],
-                                     status == 1L) ~ 1)
   } else {
-    survival::survfit(survival::Surv(r[[".time"]], status == 1L) ~ 1)
+    y <- survival::aeqSurv(if (delayed) {
+      survival::Surv(r[[".delay_time"]], r[[".time"]], status == 1L)
+    } else {
+      survival::Surv(r[[".time"]], status == 1L)
+    })
+    survival::survfit(y ~ 1)
   }
-  tab <- summary(fit, rmean = horizon)$table
-  list(rmst = unname(tab[["rmean"]]), se = unname(tab[["se(rmean)"]]))
+  # Before its first time the curve is at one, which summary() refuses.
+  tab <- if (horizon < min(fit$time)) {
+    c(rmean = horizon, `se(rmean)` = 0)
+  } else {
+    summary(fit, rmean = horizon)$table
+  }
+  list(rmst = unname(tab[["rmean"]]), se = unname(tab[["se(rmean)"]]),
+       unobserved = NA_character_,
+       influence = if (!interval) .km_rmst_influence(y, fit, horizon))
+}
+
+#' The first time before `horizon` at which an arm has nobody at risk while
+#' some of its patients have still to enter
+#'
+#' A delayed-entry Kaplan-Meier estimate is conditional on survival to the
+#' first entry, takes survival as constant over a gap in the risk set, and
+#' stays at zero once everybody at risk has died, whoever enters later.
+#' @param event Logical: the exit is an event.
+#' @return A phrase saying when, or `NA` where somebody is always at risk.
+#' @noRd
+.unobserved_time <- function(entry, time, event, horizon = Inf) {
+  phrase <- function(from, to) {
+    sprintf("nobody at risk from %.4g to %.4g", from, to)
+  }
+  observed <- .risk_intervals(entry, time, max(time))
+  start <- observed[[1L]][["lo"]]
+  if (start > 0) return(phrase(0, start))
+  end <- observed[[1L]][["hi"]]
+  out <- NA_character_
+  if (length(observed) > 1L && end < horizon) {
+    out <- phrase(end, observed[[2L]][["lo"]])
+  }
+  # Somebody enters at the very time the last one at risk dies: no gap, but
+  # the estimate is zero from there on.
+  later <- entry[entry > 0 & entry < end]
+  for (u in sort(unique(later[later < horizon]))) {
+    at_risk <- entry < u & time >= u
+    if (all(time[at_risk] == u & event[at_risk])) {
+      return(sprintf("everybody at risk dies at %.4g, when others enter", u))
+    }
+  }
+  out
 }
 
 #' Covariate rows of a target population and their weights, for survival
@@ -706,6 +857,10 @@
   }
   crude <- function(ia, ib, eff) {
     note <- .bench_crude_note(units, is_ipd, ia, ib)
+    if (!is.null(note)) {
+      note <- paste0(note, ", by the arms' fitted curves; naive() gives the ",
+                     "Cox and Kaplan-Meier contrasts")
+    }
     slot <- NA_integer_
     if (!eff %in% names(quantity)) {
       slots_seen$n_crude <- slots_seen$n_crude + 1L

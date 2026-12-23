@@ -1336,3 +1336,75 @@ test_that("a quantile function whose lower.tail defaults to FALSE", {
   expect_identical(smd_of(distr(upper, mean = x_mean, sd = x_sd)),
                    smd_of(distr(stats::qnorm, mean = x_mean, sd = x_sd)))
 })
+
+test_that("separated pairs of studies give one warning per call", {
+  x <- seq(-1, 1, length.out = 20)
+  studies <- function(at) {
+    combine_data(ipd = lapply(seq_along(at), function(k) {
+      .pop_ipd(LETTERS[k], x + at[k], study = paste0("S", k))
+    }))
+  }
+  warned <- function(dat) {
+    out <- character(0)
+    withCallingHandlers(res <- compare_populations(dat), warning = function(w) {
+      out <<- c(out, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(res = res, warnings = out)
+  }
+  far <- warned(studies(c(0, 10, 20, 30, 30)))
+  expect_identical(sum(far$res$ess_percent == 0), 9L)
+  expect_length(far$warnings, 1L)
+  expect_match(far$warnings, "9 of the 10 pairs of studies", fixed = TRUE)
+  expect_match(far$warnings, paste("'S1' and 'S2', 'S1' and 'S3', 'S1' and",
+                                   "'S4', 'S1' and 'S5', 'S2' and 'S3', and 4",
+                                   "more."), fixed = TRUE)
+  one <- warned(studies(c(0, 10)))
+  expect_length(one$warnings, 1L)
+  expect_match(one$warnings, "^Studies 'S1' and 'S2' are completely separated")
+  expect_length(warned(studies(c(0, 0.1, 0.2)))$warnings, 0L)
+})
+
+test_that("two populations under one study label have tiles of their own", {
+  x <- seq(-1, 1, length.out = 20)
+  agd <- set_agd(data.frame(trt = "B", study = "S", n = 40, r = 20, x_mean = 1,
+                            x_sd = 1),
+                 "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+                 cov_sds = "x_sd", study = "study")
+  dat <- suppressWarnings(combine_data(.pop_ipd("A", x, study = "S"), agd))
+  res <- compare_populations(.pop_integrate(dat), method = "euclidean")
+  tiles <- ggplot2::ggplot_build(plot(res))$data[[1L]]
+  expect_identical(nrow(unique(tiles[c("x", "y")])), 4L)
+  expect_identical(levels(plot(res)$data$study1), c("S (IPD)", "S (AgD)"))
+})
+
+test_that("a rare declared prevalence keeps its moments", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  # Below the probability at which a support without a known law is cut.
+  p <- 1e-13
+  expect_equal(mom(distr(qbern, prob = p)), c(p, sqrt(p)), tolerance = 1e-12)
+  expect_equal(mom(distr(stats::qpois, lambda = p)), c(p, sqrt(p)),
+               tolerance = 1e-12)
+  expect_equal(mom(distr(stats::qbinom, size = 3, prob = p)),
+               c(3 * p, sqrt(3 * p)), tolerance = 1e-12)
+  # Each law's own moments, the parameters read from the row and by position.
+  row <- list(a = 0.3, s = 4)
+  expect_equal(mom(distr(stats::qbinom, s, a), row), c(1.2, sqrt(0.84)))
+  expect_equal(mom(distr(stats::qgeom, a, lower.tail = FALSE), row),
+               c(0.7 / 0.3, sqrt(0.7) / 0.3))
+  expect_equal(mom(distr(stats::qnbinom, size = s, prob = a), row),
+               c(4 * 0.7 / 0.3, sqrt(4 * 0.7) / 0.3))
+  expect_equal(mom(distr(stats::qnbinom, size = s, mu = a), row),
+               c(0.3, sqrt(0.3 + 0.09 / 4)))
+  dat <- add_integration(
+    combine_data(.pop_ipd("A", rep(0:1, c(30, 10))),
+                 set_agd(data.frame(trt = "B", n = 50, r = 20, x_mean = p),
+                         "trt", outcome_n = "n", outcome_r = "r",
+                         cov_means = "x_mean", cov_types = "binary")),
+    n_int = 32, verbose = FALSE, x = distr(qbern, prob = x_mean)
+  )
+  smd <- compare_populations(dat, method = "smd")
+  sd_a <- stats::sd(rep(0:1, c(30, 10)))
+  expect_equal(smd$smd, (0.25 - p) / sqrt((39 * sd_a^2 + 49 * p) / 88),
+               tolerance = 1e-10)
+})

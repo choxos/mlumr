@@ -679,3 +679,50 @@ test_that("check_integration checks data built by the legacy maps as before", {
                        abs(ck$correlations$cor_doubled - ck$correlations$cor_target))),
              1e-4 + 1e-12)
 })
+
+test_that("a user's quantile function is mapped by the margin it draws", {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 50), x = stats::rnorm(100),
+                    w = stats::rnorm(100))
+  points <- function(x, m, s, r, scale, n_int = 4096L) {
+    agd <- data.frame(trt = "B", n = 100, r = 40, x_mean = m, x_sd = s,
+                      w_mean = 0, w_sd = 1)
+    dat <- combine_data(
+      set_ipd(ipd, "trt", "y", c("x", "w")),
+      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = c("x_mean", "w_mean"),
+              cov_sds = c("x_sd", "w_sd"))
+    )
+    cor <- matrix(c(1, r, r, 1), 2, dimnames = rep(list(c("x", "w")), 2))
+    w <- distr(stats::qnorm, mean = 0, sd = 1)
+    suppressWarnings(add_integration(
+      dat, n_int = n_int, cor = cor, cor_adjust = scale,
+      cor_margins = list(x = x, w = w), x = x, w = w, verbose = FALSE
+    ))
+  }
+  latent <- function(d) unname(d$int_copula_cor[1L, 2L])
+  half <- distr(function(p) ifelse(p <= 0.5, 0, 0.5))
+  for (scale in c("pearson", "spearman")) {
+    expect_equal(
+      latent(points(half, 0.25, 0.25, 0.5, scale)),
+      latent(points(distr(qbern, prob = 0.5), 0.5, 0.5, 0.5, scale)),
+      tolerance = 1e-8, info = scale
+    )
+  }
+  ck <- check_integration(points(half, 0.25, 0.25, 0.5, "pearson", 64L),
+                          x = half, w = distr(stats::qnorm, mean = 0, sd = 1),
+                          verbose = FALSE)
+  m <- ck$marginals[ck$marginals$covariate == "x", ]
+  expect_equal(c(m$mean_declared, m$sd_declared), c(0.25, 0.25),
+               tolerance = 1e-8)
+  expect_lte(m$grid_error, 1)
+
+  # A lognormal quantile function that is called `qnorm` is refused where
+  # one called `qlnorm` is, and not read as a Gaussian margin.
+  qnorm <- function(p) stats::qlnorm(p)
+  expect_error(
+    points(distr(qnorm), exp(0.5), sqrt((exp(1) - 1) * exp(1)), 0.5,
+           "pearson"),
+    "non-Gaussian continuous margins"
+  )
+})

@@ -212,7 +212,12 @@
     n_level <- length(support)
     if (n_level == 1L) return(list(support = support, prob = 1, bound = 0))
     bound <- .level_truncation_bounds(support, prob, scale, d, row,
-                                      t_top = stats::pnorm(-top),
+                                      # Nothing lies above the largest value.
+                                      t_top = if (sup_x <= support[[n_level]]) {
+                                        0
+                                      } else {
+                                        stats::pnorm(-top)
+                                      },
                                       t_bottom = stats::pnorm(bottom),
                                       inf_x = inf_x, sup_x = sup_x)
     pass <- which(bound <= tol & seq_len(n_level) >= 2L)

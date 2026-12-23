@@ -136,13 +136,21 @@
 #' `aux_by = "none"`: the Cox model, or where a time is left- or
 #' interval-censored the piecewise-constant baseline of the two-treatment
 #' comparison, which `method` and `knots` attributes name. The arms'
-#' coefficients covary, and `vcov` carries their covariance. A partial
+#' coefficients covary, and `vcov` carries their covariance. It also holds
+#' the covariance of the hazard ratios with the RMST rows, which read the
+#' same patients: from the change of the Cox coefficients and of the
+#' Kaplan-Meier RMST per unit weight of each patient, scaled to the
+#' reported standard errors. Under the piecewise-constant baseline that
+#' covariance is not estimated and those entries are `NA`. A partial
 #' likelihood monotone in a coefficient, or a fit that did not converge, is
 #' refused, as with two treatments. The RMST of each arm is that of its own
 #' nonparametric estimate, Kaplan-Meier with delayed entry where the arm
 #' has it, or Turnbull for left- or interval-censored times, as
 #' [survival::survfit()] gives it with its standard error; past an arm's
-#' last time the estimate stays at its last value. The Turnbull estimate
+#' last time the estimate stays at its last value. An arm with nobody at
+#' risk for part of the time before the horizon, as when every patient
+#' enters late, has no such estimate of survival from time zero: its RMST
+#' rows are `NA`, with a warning that says when. The Turnbull estimate
 #' does not take delayed entry, so an arm with both has no RMST and its RMST
 #' rows are `NA`. Every arm compared needs an event. The rows compare the
 #' arms' own populations, as for the other families: a fit's hazard ratio
@@ -261,7 +269,10 @@
 #' @section Survival outcomes:
 #' For right-censored data, with or without delayed entry, the result is the
 #' log hazard ratio of a Cox model with the treatment as its only covariate,
-#' and `$method` is `"cox"`. The partial likelihood needs exact event times,
+#' and `$method` is `"cox"`. The median survival times are Kaplan-Meier ones;
+#' where an arm has nobody at risk at first, because every patient enters
+#' late, its median is that of patients who survive to the first entry, and
+#' a warning says so. The partial likelihood needs exact event times,
 #' so where a time is left- or interval-censored the same proportional-hazards
 #' model is fitted by maximum likelihood with a piecewise-constant baseline
 #' hazard in place of the unspecified one, and `$method` is `"pexp"`. Its
@@ -1048,6 +1059,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                  levels = c("comparator", "index")),
     stringsAsFactors = FALSE
   )
+  # An explicit column: a factor in the formula would be coded by the
+  # session's `contrasts` option.
+  pooled$index <- as.numeric(pooled$arm == "index")
   has_delay <- any(pooled$entry > 0)
   surv_obj <- if (has_delay) {
     survival::Surv(pooled$entry, pooled$time, pooled$event)
@@ -1073,7 +1087,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   # That warning is what is read; the arrangement of event times is not.
   cox_warnings <- character(0)
   cox <- withCallingHandlers(
-    survival::coxph(surv_obj ~ arm, data = pooled),
+    survival::coxph(surv_obj ~ index, data = pooled),
     warning = function(w) {
       cox_warnings <<- c(cox_warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
@@ -1088,7 +1102,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   for (w in cox_warnings[!monotone & !unconverged]) warning(w, call. = FALSE)
 
   estimate <- unname(stats::coef(cox)[1])
-  se <- sqrt(diag(stats::vcov(cox))[1])
+  se <- unname(sqrt(diag(stats::vcov(cox))[1]))
   if (any(monotone)) {
     stop("The naive Cox comparison has no interior maximum: the partial ",
          "likelihood is monotone in the treatment coefficient, which happens ",
@@ -1113,6 +1127,20 @@ naive <- function(data, link = NULL, conf_level = 0.95,
          "so the partial likelihood has no interior maximum.", call. = FALSE)
   }
 
+  if (has_delay) {
+    unseen <- vapply(split(pooled, pooled$arm), function(d) {
+      .unobserved_time(d$entry, d$time, d$event == 1L)
+    }, character(1))
+    if (!all(is.na(unseen))) {
+      warning("The Kaplan-Meier median of an arm with delayed entry is that ",
+              "of patients who survive to a time at which the arm is ",
+              "observed, not a median from time zero, for the ",
+              paste(sprintf("%s arm (%s)", names(unseen),
+                            unseen)[!is.na(unseen)], collapse = " and the "),
+              ". The hazard ratio does not depend on that time.",
+              call. = FALSE)
+    }
+  }
   km <- survival::survfit(surv_obj ~ arm, data = pooled)
   km_tab <- summary(km)$table
   med <- if (is.matrix(km_tab)) km_tab[, "median"] else km_tab["median"]

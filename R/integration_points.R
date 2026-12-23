@@ -187,7 +187,8 @@
 #'
 #' `distr()` keeps its arguments unevaluated with the environment it was
 #' called from. The stored specification keeps no environment: an argument
-#' that reads no column of the aggregate data is replaced by its value; an
+#' that reads no column of the aggregate data, by name or through a call such
+#' as `get()`, is replaced by its value; an
 #' argument that reads a column keeps its expression, and every other name
 #' it reads that has a binding where `distr()` was called is kept by value,
 #' in place of the environment (a binding that holds `NULL` included), unless
@@ -213,8 +214,11 @@
     expr <- d$args[[a]]
     if (!is.language(expr)) next
     if (!any(all.vars(expr) %in% columns)) {
-      d$args[a] <- list(eval(expr, envir = env))
-      next
+      value <- .eval_without_columns(expr, env, columns)
+      if (!is.null(value)) {
+        d$args[a] <- value
+        next
+      }
     }
     for (nm in setdiff(all.names(expr), c(columns, names(values)))) {
       # A name with no binding is left to fail on evaluation, as before; a
@@ -231,6 +235,28 @@
   }
   d$envir <- structure(values, class = "mlumr_distr_values")
   d
+}
+
+
+#' Evaluate an expression that names no column, or find that it reads one
+#'
+#' `get("x_mean")` reads the row's column where the names in the expression
+#' do not show it. It is evaluated with every column bound to a signal, so
+#' reading one ends the evaluation.
+#' @return A list holding the value, or `NULL` where a column was read.
+#' @noRd
+.eval_without_columns <- function(expr, env, columns) {
+  if (!is.call(expr)) return(list(eval(expr, envir = env)))
+  mask <- new.env(parent = env)
+  # A name of the expression that is a column here is that of a function.
+  for (column in setdiff(columns, all.names(expr))) {
+    makeActiveBinding(column, function() {
+      stop(structure(class = c("mlumr_column_read", "condition"),
+                     list(message = "a column was read", call = NULL)))
+    }, mask)
+  }
+  tryCatch(list(eval(expr, envir = mask)),
+           mlumr_column_read = function(cond) NULL)
 }
 
 

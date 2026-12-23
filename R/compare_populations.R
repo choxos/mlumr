@@ -125,8 +125,8 @@
 #' first study and below 0 for every row of the second), the samples are
 #' completely separated: no combination of covariate values occurs in both,
 #' every overlap weight tends to 0 and the ratio above is numerically
-#' meaningless. The percentage is then reported as 0 with a warning that
-#' names the pair, also when a study's size is unknown: the samples have no
+#' meaningless. The percentage is then reported as 0 with a warning (one for
+#' all such pairs, naming the first five), also when a study's size is unknown: the samples have no
 #' overlap whatever their sizes. Samples that are not separated can never
 #' meet this rule, however little they overlap. Quasi-complete separation, where only some
 #' rows have no counterpart in the other study (for example a binary
@@ -218,7 +218,9 @@
 #' declared group whose indicators are compared, the share of each level (the
 #' reference under the group's `reference_label`), from the patients of a
 #' patient-level study and from the points at their masses of an aggregate
-#' one, which equal the declared probabilities. With a nominal group, the
+#' one. The shares of a drawn row are those its points realize: under the
+#' ranked construction each cumulative share is within `1 / (2 n_int)` of
+#' the declared probability. With a nominal group, the
 #' attribute `nominal_independence` holds the table of
 #' [nominal_independence()] stored by [add_integration()], and the print
 #' method shows the pairs with a clear association.
@@ -359,6 +361,7 @@ compare_populations <- function(data,
     })
     out$ess_percent <- fits[1L, ]
     out$c_statistic <- fits[2L, ]
+    .warn_separated(out[fits[3L, ] == 1, ], ncol(pairs))
   } else {
     pooled_cov <- .pooled_cov(studies)
     pooling <- attr(pooled_cov, "pooling")
@@ -586,28 +589,33 @@ compare_populations <- function(data,
 
 #' Mean and SD of one declared distribution in one aggregate row
 #'
-#' A continuous margin by `.continuous_moments()`. An integer-valued one
-#' (binary or count) from `P(X > k)` at every level `k` of its support, each
-#' found by bisection on the quantile function: the mean is the lower end
-#' plus their sum, so a Bernoulli margin has its prevalence `p` and variance
-#' `p (1 - p)` exactly. A margin declared with `lower.tail = FALSE` is read
-#' on the lower tail, which has the same distribution. The support is cut at
-#' the quantiles `1e-12` and `1 - 1e-12`. Stops, naming the covariate and
+#' In closed form for the discrete laws that have one
+#' (`.closed_moments()`). A continuous margin by `.continuous_moments()`.
+#' Another margin on separate values from `P(X > k)` at every level `k` of
+#' its support (`.distr_level_tail()`): the mean is the lower end plus the
+#' sum of each step times the probability above it. A margin declared with
+#' `lower.tail = FALSE` is read on the lower tail, which has the same
+#' distribution. Stops, naming the covariate and
 #' the study, when the variance is shown to be infinite or cannot be
 #' established.
 #' @noRd
 .distr_moments <- function(d, row, covariate, study) {
   q <- function(u) eval_distr(d, u, row)
   out <- tryCatch({
-    if (get_distribution_type(d, data = row) == "continuous") {
+    closed <- .closed_moments(d, row)
+    if (!is.null(closed)) {
+      closed
+    } else if (get_distribution_type(d, data = row) == "continuous") {
       .continuous_moments(d, row, q)
     } else {
       lv <- .distr_level_tail(d, row)
       if (!length(lv$k)) {
         c(lv$lo, 0)
       } else {
-        s <- lv$upper
-        c(lv$lo + sum(s), sum((2 * (lv$k - lv$lo) + 1) * s) - sum(s)^2)
+        # The increments of `x` and of its square over the levels.
+        above <- c(lv$k, lv$hi) - lv$lo
+        gain <- sum(diff(above) * lv$upper)
+        c(lv$lo + gain, sum(diff(above^2) * lv$upper) - gain^2)
       }
     }
   }, error = function(e) "unresolved")
@@ -631,20 +639,64 @@ compare_populations <- function(data,
   c(out[[1L]], sqrt(out[[2L]]))
 }
 
-#' The levels of an integer-valued declared margin
+#' Mean and variance of a discrete margin with a closed form
+#'
+#' Read off the parameters, so that a support cut at a quantile never
+#' decides them: a prevalence of 1e-13 is a variable, not a constant.
+#' @return `c(mean, variance)`, or `NULL` for another quantile function or
+#'   for parameters that are not single valid numbers.
+#' @noRd
+.closed_moments <- function(d, row) {
+  is_fun <- function(f) identical(d$qfun, f)
+  if (!any(vapply(list(qbern, .qcategorical_level, stats::qbinom,
+                       stats::qpois, stats::qgeom, stats::qnbinom),
+                  is_fun, logical(1)))) {
+    return(NULL)
+  }
+  a <- lapply(d$args, eval_distr_arg, data = row, enclos = d$envir)
+  out <- if (is_fun(qbern)) {
+    c(a$prob, a$prob * (1 - a$prob))
+  } else if (is_fun(.qcategorical_level)) {
+    p <- .categorical_masses(a$prob, a$reference %||%
+                               "first")[[a$level + 1L]]
+    c(p, p * (1 - p))
+  } else if (is_fun(stats::qbinom)) {
+    a$size * a$prob * c(1, 1 - a$prob)
+  } else if (is_fun(stats::qpois)) {
+    c(a$lambda, a$lambda)
+  } else if (is_fun(stats::qgeom)) {
+    (1 - a$prob) / a$prob * c(1, 1 / a$prob)
+  } else {
+    mu <- a$mu %||% (a$size * (1 - a$prob) / a$prob)
+    c(mu, mu + mu^2 / a$size)
+  }
+  if (length(out) == 2L && all(is.finite(out)) && all(out >= 0)) out
+}
+
+#' The levels of a declared margin that takes separate values
 #'
 #' `P(X > k)` at every level `k` from the lower end of the support to the
 #' level below its upper end, each found by bisection on the quantile
 #' function read on its lower tail; the support is cut at the quantiles
-#' `1e-12` and `1 - 1e-12`.
-#' @return A list: `lo` (the lower end), `k` (the levels, empty for a
-#'   margin with one value) and `upper` (`P(X > k)`).
+#' `1e-12` and `1 - 1e-12`. Levels that are not all whole numbers are those
+#' of `.distr_levels()`.
+#' @return A list: `lo` and `hi` (the ends of the support), `k` (the levels
+#'   below `hi`, empty for a margin with one value) and `upper`
+#'   (`P(X > k)`).
 #' @noRd
 .distr_level_tail <- function(d, row) {
   q <- .tail_reader(d, row, TRUE) %||% function(u) eval_distr(d, u, row)
   lo <- q(1e-12)
   hi <- q(1 - 1e-12)
-  if (hi <= lo) return(list(lo = lo, k = numeric(0), upper = numeric(0)))
+  if (hi <= lo) {
+    return(list(lo = lo, hi = lo, k = numeric(0), upper = numeric(0)))
+  }
+  if (!.whole_numbers(q(.probe_points()))) {
+    lv <- .distr_levels(d, row)
+    n <- length(lv$support)
+    return(list(lo = lv$support[[1L]], hi = lv$support[[n]],
+                k = lv$support[-n], upper = rev(cumsum(rev(lv$prob)))[-1L]))
+  }
   k <- seq(lo, hi - 1)
   a <- rep(0, length(k))
   b <- rep(1, length(k))
@@ -654,7 +706,7 @@ compare_populations <- function(data,
     a[below] <- mid[below]
     b[!below] <- mid[!below]
   }
-  list(lo = lo, k = k, upper = 1 - (a + b) / 2)
+  list(lo = lo, hi = hi, k = k, upper = 1 - (a + b) / 2)
 }
 
 #' Quantile function of a declared margin read on a given tail
@@ -830,7 +882,7 @@ compare_populations <- function(data,
 #' known patient shares.
 #' @noRd
 .propensity_overlap <- function(a, b) {
-  if (anyNA(a$q) || anyNA(b$q)) return(c(NA_real_, NA_real_))
+  if (anyNA(a$q) || anyNA(b$q)) return(c(NA_real_, NA_real_, 0))
   y <- rep(c(1, 0), c(nrow(a$x), nrow(b$x)))
   q <- c(a$q, b$q)
   # quasibinomial gives the binomial estimates without the warning about
@@ -844,20 +896,40 @@ compare_populations <- function(data,
   c_statistic <- .c_statistic(eta, y, q)
   # Every row on its own study's side: the fitted line separates the samples.
   if (all((eta > 0) == (y == 1))) {
-    msg <- paste0(
-      "Studies '%s' and '%s' are completely separated by their covariates: ",
-      "no combination of covariate values occurs in both. Their overlap ESS ",
-      "percentage is reported as 0."
-    )
-    warning(sprintf(msg, a$study, b$study), call. = FALSE)
-    return(c(0, c_statistic))
+    return(c(0, c_statistic, 1))
   }
-  if (is.na(a$n) || is.na(b$n)) return(c(NA_real_, c_statistic))
+  if (is.na(a$n) || is.na(b$n)) return(c(NA_real_, c_statistic, 0))
   ps <- stats::plogis(eta)
   o <- ifelse(y == 1, 1 - ps, ps)
   # Each row stands for its share of its study's patients.
   cm <- c(a$n * a$q, b$n * b$q)
-  c(100 * sum(cm * o)^2 / ((a$n + b$n) * sum(cm * o^2)), c_statistic)
+  c(100 * sum(cm * o)^2 / ((a$n + b$n) * sum(cm * o^2)), c_statistic, 0)
+}
+
+#' One warning for the completely separated pairs of a comparison
+#' @param pairs The rows of the result for those pairs.
+#' @param compared The number of pairs compared.
+#' @noRd
+.warn_separated <- function(pairs, compared) {
+  n <- nrow(pairs)
+  if (n == 0L) return(invisible(NULL))
+  named <- sprintf("'%s' and '%s'", pairs$study1, pairs$study2)
+  if (n == 1L) {
+    msg <- sprintf(paste0(
+      "Studies %s are completely separated by their covariates: no ",
+      "combination of covariate values occurs in both. Their overlap ESS ",
+      "percentage is reported as 0."
+    ), named)
+  } else {
+    msg <- sprintf(paste0(
+      "%d of the %d pairs of studies compared are completely separated by ",
+      "their covariates: no combination of covariate values occurs in both ",
+      "studies of a pair. Their overlap ESS percentage is reported as 0. ",
+      "The pairs: %s%s."
+    ), n, compared, paste(utils::head(named, 5L), collapse = ", "),
+    if (n > 5L) sprintf(", and %d more", n - 5L) else "")
+  }
+  warning(msg, call. = FALSE)
 }
 
 #' Case-weighted c-statistic of a fitted linear predictor
@@ -1061,10 +1133,11 @@ plot.mlumr_population_comparison <- function(x, ...) {
   prop <- method == "propensity"
   value <- x[[switch(method, propensity = "ess_percent", energy = "energy",
                      "distance")]]
-  labels <- unique(c(x$study1, x$study2))
+  side <- .population_labels(x)
+  labels <- unique(unlist(side))
   df <- data.frame(
-    study1 = factor(c(x$study1, x$study2, labels), levels = labels),
-    study2 = factor(c(x$study2, x$study1, labels), levels = rev(labels)),
+    study1 = factor(c(side[[1L]], side[[2L]], labels), levels = labels),
+    study2 = factor(c(side[[2L]], side[[1L]], labels), levels = rev(labels)),
     value = c(value, value, rep(if (prop) 100 else 0, length(labels)))
   )
   places <- if (method == "energy") 2 else 1
@@ -1086,13 +1159,28 @@ plot.mlumr_population_comparison <- function(x, ...) {
     ggplot2::theme(panel.grid = ggplot2::element_blank())
 }
 
+#' Labels of the two populations of each pair: the study, and the type of its
+#' data where a patient-level and an aggregate study share one label
+#' @return A list of two character vectors.
+#' @noRd
+.population_labels <- function(x) {
+  study <- c(x$study1, x$study2)
+  type <- c(x$type1, x$type2)
+  shared <- study %in% intersect(study[type == "ipd"], study[type == "agd"])
+  label <- ifelse(shared, sprintf("%s (%s)", study,
+                                  ifelse(type == "ipd", "IPD", "AgD")), study)
+  first <- seq_along(x$study1)
+  list(label[first], label[-first])
+}
+
 #' Love plot of the absolute SMDs: one row per covariate, one point per pair
 #' @noRd
 .love_plot <- function(x) {
+  side <- .population_labels(x)
   df <- data.frame(
     covariate = factor(x$covariate, levels = rev(attr(x, "covariates"))),
     smd = abs(x$smd),
-    pair = paste(x$study1, "vs", x$study2)
+    pair = paste(side[[1L]], "vs", side[[2L]])
   )
   ggplot2::ggplot(df, ggplot2::aes(x = .data$smd, y = .data$covariate,
                                    color = .data$pair)) +

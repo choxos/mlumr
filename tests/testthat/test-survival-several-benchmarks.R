@@ -447,3 +447,171 @@ test_that("an exponential hazard ratio per arm is the t -> 0 limit", {
     expect_identical(row$at_time, 0, info = a)
   }
 })
+
+test_that("an RMST needs patients at risk from time zero", {
+  dat <- .sim_survival_several("three")
+  finite <- function(res) is.finite(res$estimate) & is.finite(res$se)
+  # Everybody in one arm enters at 1: what happened before is not observed.
+  late <- dat
+  p <- late$agd$pseudo_ipd
+  b <- p$.trt == "B"
+  p$.delay_time[b] <- 1
+  p$.time[b] <- 1 + p$.time[b]
+  late$agd$pseudo_ipd <- p
+  expect_warning(res <- naive(late), "S2 (B) (nobody at risk from 0 to 1)",
+                 fixed = TRUE)
+  of_b <- grepl("S2 (B)", res$contrast, fixed = TRUE)
+  expect_identical(finite(res), res$effect == "HR" | !of_b)
+  # Two arms observed from the start, in one of which the only early patient
+  # leaves before the others enter, by censoring or by dying.
+  for (status in 0:1) {
+    gap <- late
+    first <- which(b)[1L]
+    gap$agd$pseudo_ipd$.delay_time[first] <- 0
+    gap$agd$pseudo_ipd$.time[first] <- 0.5
+    gap$agd$pseudo_ipd$.status[first] <- status
+    expect_warning(res <- naive(gap), "nobody at risk from 0.5 to 1",
+                   fixed = TRUE)
+    expect_identical(finite(res), res$effect == "HR" | !of_b)
+    # Up to the time that patient leaves, the estimate is that of the data.
+    expect_true(all(finite(naive(gap, rmst_horizon = 0.5))))
+  }
+  # Others enter as the last ones at risk leave: the estimate is zero from
+  # there on if all of them die, and stays positive if one is censored.
+  at <- function(event) {
+    mlumr:::.unobserved_time(c(0, 0, 1), c(1, 1, 2), c(event, TRUE))
+  }
+  expect_match(at(c(TRUE, TRUE)), "everybody at risk dies at 1")
+  expect_identical(at(c(TRUE, FALSE)), NA_character_)
+  expect_identical(at(c(FALSE, FALSE)), NA_character_)
+  # Delayed entry with somebody at risk throughout is estimated.
+  some <- late
+  some$agd$pseudo_ipd$.delay_time[which(b)[1:10]] <- 0
+  expect_true(all(finite(naive(some))))
+})
+
+test_that("the comparisons do not depend on the session's contrast option", {
+  two <- .sim_survival_several("two")
+  dat <- .sim_survival_several("three")
+  interval <- dat
+  p <- interval$agd$pseudo_ipd
+  p$.start_time <- pmax(p$.time - 0.1, 0)
+  p$.status[p$.status == 1L] <- 3L
+  interval$agd$pseudo_ipd <- p
+  counts <- .bench_two("negbinomial")$network
+  compare <- function() {
+    list(
+      two = naive(two)[c("estimate", "se")],
+      cox = as.data.frame(naive(dat))[c("estimate", "se")],
+      pexp = as.data.frame(naive(interval))[c("estimate", "se")],
+      counts = as.data.frame(naive(counts))[c("estimate", "se")],
+      stc = as.data.frame(stc(counts, population = "S2"))[c("estimate", "se")]
+    )
+  }
+  default <- suppressWarnings(compare())
+  withr::local_options(contrasts = c("contr.sum", "contr.poly"))
+  other <- suppressWarnings(compare())
+  # Two parameterizations of one Cox model agree to its convergence.
+  expect_equal(other, default, tolerance = 1e-8)
+})
+
+test_that("a hazard ratio and an RMST of the same patients covary", {
+  # Two arms with one event time, 1, and the rest censored at 2. The RMST to
+  # 2 is `2 - d / n`, and where the arms have equal shares of dead both the
+  # log hazard ratio and the RMST difference are, to first order, multiples
+  # of the difference of the shares: their correlation is -1.
+  arm <- function(trt, study, n, d) {
+    data.frame(trt = trt, study = study, time = rep(1:2, c(d, n - d)),
+               status = rep(1:0, c(d, n - d)), x_mean = 0, x_sd = 1)
+  }
+  curves <- function(...) {
+    combine_data(list(), lapply(list(...), function(d) {
+      set_agd_surv(d, "trt", time = "time", status = "status",
+                   study = "study", cov_means = "x_mean", cov_sds = "x_sd",
+                   cov_types = "continuous")
+    }))
+  }
+  n <- 400
+  fit <- naive(curves(arm("A", "S1", n, 160), arm("B", "S2", n, 160)),
+               rmst_horizon = 2)
+  V <- attr(fit, "vcov")
+  expect_equal(unname(cov2cor(V)[1, 2]), -1, tolerance = 1e-6)
+
+  # Three arms, against a bootstrap of the patients of each arm.
+  dat <- .sim_survival_several("three")
+  res <- naive(dat)
+  V <- attr(res, "vcov")
+  expect_gt(min(eigen(V, symmetric = TRUE)$values), -1e-10 * max(V))
+  h <- attr(res, "rmst_horizon")
+  stack <- .surv_stack(dat)
+  withr::local_seed(2026)
+  draws <- replicate(400, {
+    s <- do.call(rbind, lapply(split(stack, stack$arm), function(d) {
+      d[sample.int(nrow(d), replace = TRUE), ]
+    }))
+    b <- c(0, stats::coef(survival::coxph(
+      survival::Surv(.time, event) ~ arm, data = s
+    )))
+    r <- summary(survival::survfit(survival::Surv(.time, event) ~ arm,
+                                   data = s), rmean = h)$table[, "rmean"]
+    c(b[1] - b[2], b[1] - b[3], b[2] - b[3],
+      r[1] - r[2], r[1] - r[3], r[2] - r[3])
+  })
+  expect_equal(unname(cov2cor(V)[1:3, 4:6]),
+               unname(cor(t(draws))[1:3, 4:6]), tolerance = 0.1)
+
+  # Without a patient-level influence the covariance is not known.
+  dat$agd$pseudo_ipd$.start_time <- dat$agd$pseudo_ipd$.time / 2
+  dat$agd$pseudo_ipd$.status[1:3] <- 3L
+  res <- naive(dat)
+  V <- attr(res, "vcov")
+  hr <- res$effect == "HR"
+  expect_true(all(is.na(V[hr, !hr])))
+  expect_true(all(is.finite(V[hr, hr])) && all(is.finite(V[!hr, !hr])))
+  expect_true(all(is.finite(res$se)))
+})
+
+test_that("an unadjusted survival row says that it contrasts fitted curves", {
+  # Equal deaths at 1 and different censoring times: equal Kaplan-Meier RMSTs
+  # to 2, and exponential rates of 20 / 60 and 20 / 80.
+  arm <- function(trt, study, last) {
+    data.frame(trt = trt, study = study, time = rep(c(1, last), each = 20),
+               status = rep(1:0, each = 20), x_mean = 0, x_sd = 1)
+  }
+  pat <- data.frame(trt = "C", study = "S0", time = rep(1:2, each = 20),
+                    status = rep(1:0, each = 20), x = rep(-1:2, 10))
+  dat <- combine_data(
+    list(set_ipd(pat, "trt", covariates = "x", family = "survival",
+                 time = "time", status = "status", study = "study")),
+    lapply(list(arm("A", "S1", 2), arm("B", "S2", 3)), function(d) {
+      set_agd_surv(d, "trt", time = "time", status = "status",
+                   study = "study", cov_means = "x_mean", cov_sds = "x_sd",
+                   cov_types = "continuous")
+    })
+  )
+  dat <- suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  ))
+  crude <- naive(dat, rmst_horizon = 2)
+  expect_equal(.bench_row(crude, "rmstd", "S1 (A) vs S2 (B)")$estimate, 0)
+  st <- stc(dat, population = "S0", distribution = "exponential", n_boot = 0,
+            rmst_horizon = 2)
+  row <- .bench_row(st, "rmstd", "S1 (A) vs S2 (B)")
+  expect_equal(row$estimate, 3 * (1 - exp(-2 / 3)) - 4 * (1 - exp(-1 / 2)),
+               tolerance = 1e-6)
+  expect_match(row$note, "by the arms' fitted curves", fixed = TRUE)
+})
+
+test_that("an RMST horizon before an arm's first time is that arm's RMST", {
+  rows <- .sim_survival_several("two")$agd$pseudo_ipd
+  first <- min(rows$.time)
+  h <- first / 2
+  arm <- .naive_surv_rmst(rows, h)
+  expect_identical(c(arm$rmst, arm$se), c(h, 0))
+  expect_identical(arm$influence, numeric(nrow(rows)))
+  # The limit from above, with the first death just before the horizon.
+  near <- .naive_surv_rmst(rows, first * (1 + 1e-9))
+  expect_equal(near$rmst, first, tolerance = 1e-8)
+  expect_lt(near$se, 1e-8)
+})

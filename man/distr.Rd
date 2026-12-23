@@ -41,6 +41,12 @@ does) and \code{\link[=compare_populations]{compare_populations()}} read those v
 depend on objects outside the data. A function passed as a quantile
 function or named in an argument is stored as it is, with whatever its
 own environment holds.
+
+A quantile function of this package or of stats is recognized as the
+function it is, whatever name it is written by. The margin of any other
+function is classed by its values: binary on 0 and 1, discrete on other
+separate values (whole or not), and otherwise continuous, which includes
+a margin with both an atom and a continuous part.
 }
 \examples{
 # Normal distribution

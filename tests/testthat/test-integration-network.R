@@ -174,3 +174,31 @@ test_that("networks with integration points are fitted, not yet checked", {
   ck <- suppressWarnings(check_integration(dat, verbose = FALSE))
   expect_identical(ck$rows$study, c("S3", "S3", "S3", "S4"))
 })
+
+test_that("an argument that reads a column through a call is read by row", {
+  dat <- combine_data(
+    set_ipd(data.frame(trt = "A", y = rep(0:1, 10), x = seq(-1, 1, length = 20)),
+            "trt", "y", "x"),
+    set_agd(data.frame(trt = "B", r = c(10, 20), n = 40, x_mean = c(0, 10),
+                       x_sd = 1),
+            "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+            cov_sds = "x_sd")
+  )
+  row_means <- function(d) {
+    points <- suppressWarnings(add_integration(dat, n_int = 16L, x = d,
+                                               verbose = FALSE))
+    rowMeans(points$integration_points[, , "x"])
+  }
+  # With and without a value of the same name where distr() is called.
+  expect_equal(row_means(distr(stats::qnorm, mean = get("x_mean"), sd = 1)),
+               c(0, 10))
+  x_mean <- 5
+  expect_equal(row_means(distr(stats::qnorm, mean = get("x_mean"), sd = 1)),
+               c(0, 10))
+  # A call that reads no column is a constant, also where the function has
+  # the name of one.
+  center <- 3
+  x_sd <- function(v) v + 1
+  expect_equal(row_means(distr(stats::qnorm, mean = get("center"),
+                               sd = x_sd(0))), c(3, 3))
+})

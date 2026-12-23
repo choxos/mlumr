@@ -39,6 +39,12 @@
 #' function or named in an argument is stored as it is, with whatever its
 #' own environment holds.
 #'
+#' A quantile function of this package or of stats is recognized as the
+#' function it is, whatever name it is written by. The margin of any other
+#' function is classed by its values: binary on 0 and 1, discrete on other
+#' separate values (whole or not), and otherwise continuous, which includes
+#' a margin with both an atom and a continuous part.
+#'
 #' @return A list with class `"mlumr_distr"` containing the distribution specification
 #' @export
 #'
@@ -50,10 +56,7 @@
 #' distr(qbern, prob = 0.3)
 distr <- function(qfun, ...) {
   qfun_resolved <- match.fun(qfun)
-  qfun_name <- tryCatch(deparse(substitute(qfun)), error = function(e) "user_function")
-  # The bare name, so `distr(stats::qpois, ...)` still classifies as a count
-  # margin in get_distribution_type().
-  qfun_name <- sub("^.*:::?", "", qfun_name)
+  qfun_name <- .qfun_name(qfun_resolved, substitute(qfun))
 
   # Capture arguments as unevaluated expressions
   args <- as.list(match.call(expand.dots = FALSE))[["..."]]
@@ -76,6 +79,50 @@ distr <- function(qfun, ...) {
 
   class(d) <- "mlumr_distr"
   d
+}
+
+# Quantile functions whose class is known, by name. A concentrated
+# logit-normal evaluates to 1 on the probe grid of get_distribution_type(),
+# so it has to be listed rather than probed; the level code of a categorical
+# group (`.qcategorical()`) is an integer score on 0, ..., K - 1, and probing
+# it could read a rare top level as binary.
+.known_qfuns <- list(
+  continuous = c("qbeta", "qcauchy", "qchisq", "qexp", "qf", "qgamma",
+                 "qgent", "qlogt", "qlnorm", "qlogitnorm", "qnorm", "qt",
+                 "qunif", "qweibull"),
+  discrete = c("qcategorical", "qgeom", "qnbinom", "qpois"),
+  binary = "qbern",
+  size = "qbinom"
+)
+
+#' The name a quantile function is classified and printed by
+#'
+#' Several readers decide by the name, that `"qnorm"` is a Gaussian margin
+#' for one. So a known name stands for the function of that name in this
+#' package or in stats, however it was written in the call, and for no other:
+#' a function that only shares it is marked. Any other function is named by
+#' the first line of its expression.
+#' @param f The function; `expr` the expression it was given as.
+#' @return One string.
+#' @noRd
+.qfun_name <- function(f, expr) {
+  for (name in unlist(.known_qfuns, use.names = FALSE)) {
+    for (home in list(topenv(), asNamespace("stats"))) {
+      if (identical(f, get0(name, envir = home, mode = "function",
+                            inherits = FALSE))) {
+        return(name)
+      }
+    }
+  }
+  if (is.call(expr) && is.name(expr[[1L]]) &&
+        as.character(expr[[1L]]) %in% c("::", ":::")) {
+    expr <- expr[[3L]]
+  }
+  label <- deparse(expr, nlines = 1L)[[1L]]
+  if (label %in% unlist(.known_qfuns)) {
+    label <- paste(label, "(user-defined)")
+  }
+  label
 }
 
 #' Evaluate a mlumr_distr object with data context
@@ -355,24 +402,13 @@ get_distribution_type <- function(..., data = list()) {
   out <- vector("character", length = length(ds))
   names(out) <- dnames
 
-  # A concentrated logit-normal evaluates to 1 on the probe grid below, so it
-  # has to be listed rather than probed.
-  known_continuous <- c("qbeta", "qcauchy", "qchisq", "qexp", "qf", "qgamma",
-                        "qgent", "qlogt",
-                        "qlnorm", "qlogitnorm", "qnorm", "qt", "qunif",
-                        "qweibull")
-  # The level code of a categorical group (`.qcategorical()`) is an integer
-  # score on 0, ..., K - 1: probing it could read a rare top level as binary.
-  known_discrete <- c("qcategorical", "qgeom", "qnbinom", "qpois")
-  known_binary <- "qbern"
-
   for (i in seq_along(ds)) {
     di <- ds[[i]]
-    if (di$qfun_name %in% known_continuous) {
+    if (di$qfun_name %in% .known_qfuns$continuous) {
       out[i] <- "continuous"
-    } else if (di$qfun_name %in% known_discrete) {
+    } else if (di$qfun_name %in% .known_qfuns$discrete) {
       out[i] <- "discrete"
-    } else if (di$qfun_name %in% known_binary) {
+    } else if (di$qfun_name %in% .known_qfuns$binary) {
       out[i] <- "binary"
     } else if (di$qfun_name == "qbinom" && !is.null(di$args[["size"]])) {
       # Evaluated in the specification's own scope, like every other argument.
@@ -381,16 +417,7 @@ get_distribution_type <- function(..., data = list()) {
       size_val <- eval_distr_arg(di$args[["size"]], data, di$envir)
       out[i] <- if (all(size_val == 1)) "binary" else "discrete"
     } else {
-      # Test distribution on a grid
-      ps <- 1:99 / 100
-      support <- eval_distr(di, ps, data)
-      is_int <- all(abs(support - round(support)) < .Machine$double.eps^0.5,
-                    na.rm = TRUE)
-      if (is_int) {
-        out[i] <- if (all(abs(support) < 1.5, na.rm = TRUE)) "binary" else "discrete"
-      } else {
-        out[i] <- "continuous"
-      }
+      out[i] <- .probed_type(di, data)
     }
   }
 
@@ -423,6 +450,60 @@ eval_distr_arg <- function(expr, data, enclos = NULL) {
   data <- as.list(data)
   values <- unclass(values)
   c(data, values[setdiff(names(values), names(data))])
+}
+
+#' The probabilities at which an unknown quantile function is probed
+#' @noRd
+.probe_points <- function() {
+  sort(c(stats::pnorm(seq(-7, 7, length.out = 99L)), 1:99 / 100))
+}
+
+#' @noRd
+.whole_numbers <- function(x) {
+  all(abs(x - round(x)) < .Machine$double.eps^0.5)
+}
+
+#' The class of a margin whose quantile function is not a known one
+#'
+#' Read from its values, at each row of `data` alone, since a vector of
+#' parameters would be recycled along the probabilities. The probabilities
+#' reach 1e-12 of either end, so a rare level is seen. Whole numbers are
+#' levels: `"binary"` for 0 and 1, else `"discrete"`. Other values are
+#' levels when the quantile function is a step function that
+#' [.distr_levels()] resolves, as for a covariate on 0 and 0.5. A margin with
+#' an atom and a continuous part is `"continuous"`. A row in which the margin
+#' has one value decides only when every row has one.
+#' @noRd
+.probed_type <- function(d, data) {
+  rows <- if (is.data.frame(data) && nrow(data) > 1L) {
+    split(data, seq_len(nrow(data)))
+  } else {
+    list(data)
+  }
+  read <- vapply(rows, function(row) {
+    x <- eval_distr(d, .probe_points(), row)
+    x <- x[is.finite(x)]
+    if (!length(x)) return(c("continuous", "constant"))
+    type <- if (.whole_numbers(x)) {
+      if (all(round(x) %in% 0:1)) "binary" else "discrete"
+    } else if (all(x == x[[1L]])) {
+      "continuous"
+    } else {
+      steps <- tryCatch(length(.distr_levels(d, row)$support) > 1L,
+                        error = function(e) FALSE)
+      if (steps) "discrete" else "continuous"
+    }
+    c(type, if (all(x == x[[1L]])) "constant" else "varies")
+  }, character(2))
+  type <- read[1L, ]
+  if (any(read[2L, ] == "varies")) type <- type[read[2L, ] == "varies"]
+  if (any(type == "continuous")) {
+    "continuous"
+  } else if (any(type == "discrete")) {
+    "discrete"
+  } else {
+    "binary"
+  }
 }
 
 #' Convert Spearman correlations to Gaussian copula correlations
