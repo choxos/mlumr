@@ -143,7 +143,76 @@ test_that("the scalar effect under shape regression is read at a time", {
   aft <- .reg_draws(.surv_several_fit(dat, aux_by = "none",
                                       distribution = "weibull-aft",
                                       aux_regression = ~ x1))
-  expect_identical(mlumr:::.network_surv_label(aft), "EXP_DELTA_ETA")
+  expect_identical(mlumr:::.network_surv_label(aft), "TR")
+})
+
+test_that("one shape that depends on covariates keeps the time ratio", {
+  dat <- .reg_three()
+  rows <- data.frame(x1 = c(-1, 0.2, 1.4), x2 = c(0, 1, 1))
+  # The curves of one draw at the times `scale * t`, each profile with its
+  # own shape.
+  curves <- function(fit, newdata, scale = 1) {
+    fit$stan_data$pred_times <- fit$stan_data$pred_times * scale
+    fit$pred_times <- fit$pred_times * scale
+    p <- as.data.frame(predict(fit, newdata = newdata, type = "survival",
+                               summary = FALSE))
+    split(p[[length(p)]], p$treatment)
+  }
+  is_rescaled <- function(fit, newdata, tr) {
+    k <- which(names(tr) == names(tr)[[1L]])[[1L]]
+    ratio <- as.numeric(tr[[k]])
+    list(a = curves(fit, newdata), b = curves(fit, newdata, 1 / ratio))
+  }
+  for (distribution in c("weibull-aft", "loglogistic", "gengamma")) {
+    fit <- .reg_draws(.surv_several_fit(dat, aux_by = "none",
+                                        distribution = distribution,
+                                        aux_regression = ~ x1), n_draws = 1L)
+    tr <- marginal_effects(fit, newdata = rows, effect = "tr",
+                           summary = FALSE)
+    lab <- marginal_effects(fit, newdata = rows, effect = "tr")
+    expect_identical(unique(lab$effect), "TR")
+    for (k in seq_len(nrow(lab))) {
+      got <- is_rescaled(fit, rows, tr[k])
+      expect_equal(got$a[[lab$treatment_a[[k]]]], got$b[[lab$treatment_b[[k]]]],
+                   tolerance = 1e-8, info = paste(distribution, k))
+    }
+    # Different shapes by study leave no time ratio, regression or not.
+    by_study <- .surv_several_fit(dat, aux_by = ".study",
+                                  distribution = distribution,
+                                  aux_regression = ~ x1)
+    expect_identical(.network_surv_label(by_study), "EXP_DELTA_ETA")
+    # Relaxed slopes: one time ratio at a profile, none in a population.
+    relaxed <- .reg_draws(.surv_several_fit(
+      dat, model = "relaxed", aux_by = "none", distribution = distribution,
+      aux_regression = ~ x1
+    ), n_draws = 1L)
+    expect_error(marginal_effects(relaxed, newdata = rows, effect = "tr"),
+                 "the covariate term does not cancel")
+    ce <- conditional_effects(relaxed, newdata = rows[2L, ], effect = "tr")
+    expect_identical(unique(ce$effect), "TR")
+    for (k in seq_len(nrow(ce))) {
+      got <- is_rescaled(relaxed, rows[2L, ], list(x = ce$mean[[k]]))
+      expect_equal(got$a[[ce$treatment_a[[k]]]], got$b[[ce$treatment_b[[k]]]],
+                   tolerance = 1e-8, info = paste(distribution, k))
+    }
+  }
+})
+
+test_that("the hazard ratio at one profile is constant under one shape", {
+  dat <- .reg_three()
+  fit <- .reg_draws(.surv_several_fit(dat, aux_by = "none",
+                                      aux_regression = ~ x1))
+  row <- data.frame(x1 = 0.4, x2 = 1)
+  start <- conditional_effects(fit, newdata = row, effect = "hr",
+                               summary = FALSE)
+  for (t in fit$stan_data$pred_times[1:3]) {
+    at <- conditional_effects(fit, newdata = row, effect = "hr", at_time = t,
+                              summary = FALSE)
+    expect_equal(.reg_num(at), .reg_num(start), tolerance = 1e-8)
+  }
+  # In a population the profiles' shapes differ: it needs a time.
+  expect_error(marginal_effects(fit, newdata = rbind(row, row + 1),
+                                effect = "hr"), "at_time")
 })
 
 test_that("the curves averaged over studies use each point's shape", {
@@ -1071,4 +1140,20 @@ test_that("a covariate without an SD keeps its shape prior undivided", {
     expect_true(any(grepl("x: no usable IPD SD, so per unit", out)))
     expect_false(any(grepl("NaN|Inf", out)))
   }
+})
+
+test_that("default effects without the slope draws leave the CHR out", {
+  dat <- .sim_survival_several("two")
+  fit <- .reg_draws(.surv_several_fit(dat, distribution = "exponential",
+                                      aux_by = ".study"), n_draws = 4L)
+  all <- suppressMessages(marginal_effects(fit))
+  expect_true("CHR" %in% all$effect)
+  fit$draws <- fit$draws[!grepl("^beta", names(fit$draws))]
+  expect_message(got <- marginal_effects(fit),
+                 "cumulative hazard ratio .* is left out.*beta\\[1\\]")
+  expect_equal(as.data.frame(got),
+               as.data.frame(all[all$effect != "CHR", ]),
+               ignore_attr = TRUE)
+  expect_error(marginal_effects(fit, effect = "chr"),
+               "cumulative hazard ratio is computed from the draws of the slopes")
 })

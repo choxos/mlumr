@@ -42,8 +42,9 @@ survival fits are refused, and for data with more than two treatments or
 studies the patients of every patient-level study enter together.
 Accuracy and balanced accuracy are for binary outcomes only. Like
 \code{\link[=loo_R2]{loo_R2()}} it stops where the posterior without a patient is not shown to
-be proper. A fit to
-multiply imputed data is refused, as by \code{\link[=loo_R2]{loo_R2()}}.
+be proper, and refuses a fit to multiply imputed data. A fit pooled over an
+estimated latent correlation is read as \code{\link[=loo_R2]{loo_R2()}} reads it: the
+leave-one-out means of its three fits are averaged at their fixed weights.
 }
 \seealso{
 \code{\link[=loo_R2]{loo_R2()}}, \code{\link[=calculate_loo]{calculate_loo()}}

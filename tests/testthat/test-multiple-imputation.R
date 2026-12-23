@@ -1588,3 +1588,69 @@ test_that("an infinite or unavailable Rhat is reported as it is", {
   expect_output(print(fit), "max Rhat over imputations: unavailable",
                 fixed = TRUE)
 })
+
+test_that("the shapes of a shape regression are mixed at one profile", {
+  # Two imputations whose fits hold one curve, shape(x) = 2 exp(b' x), at
+  # other centers: nothing differs between them but the center.
+  b <- c(age = log(2), male = -0.3)
+  curve <- function(engine, model_name, stan_data, ...) {
+    r <- .capture_backend_result(.program_variable_names(model_name,
+                                                         stan_data))
+    r$draws <- r$draws[rep(1L, 4L), ]
+    r$chain_ids <- rep(1L, 4L)
+    j <- stan_data$aux_cov
+    size <- c(0.9, 1, 1, 1.1)
+    for (which in c("aux", "aux2")) {
+      slope <- b[j] * if (which == "aux") 1 else 0.5
+      at <- exp(sum(stan_data$cov_center[j] * slope))
+      shapes <- grep(sprintf("^%s_(val|of_mu)", which), names(r$draws),
+                     value = TRUE)
+      r$draws[shapes] <- 2 * at * size
+      for (k in seq_along(j)) {
+        v <- sprintf("beta_%s[%d]", which, k)
+        if (v %in% names(r$draws)) r$draws[[v]] <- slope[[k]]
+      }
+    }
+    r
+  }
+  local_mocked_bindings(.mlumr_fit_backend = curve, .package = "mlumr")
+  shifted <- function(k) {
+    d <- .mi_surv_frame(1)
+    d$age <- d$age + 0.7 * k
+    d
+  }
+  fit <- function(dat, ...) {
+    suppressWarnings(suppressMessages(mlumr(
+      dat, distribution = "gengamma", ..., chains = 1, iter = 8, warmup = 4,
+      seed = 2026, refresh = 0, verbose = FALSE
+    )))
+  }
+  data <- .mi_surv_data(imputations(shifted(0), shifted(1)))
+  for (reg in list(~ age, ~ age + male)) {
+    mixed <- fit(data, aux_regression = reg)
+    centers <- vapply(mixed$fits, function(f) f$stan_data$cov_center,
+                      numeric(2))
+    j <- mixed$fits[[1L]]$stan_data$aux_cov
+    expect_false(isTRUE(all.equal(centers[1L, 1L], centers[1L, 2L])))
+    tab <- .mi_tables(mixed, 0.5)$parameters
+    row <- function(v) tab[tab$variable == v, ]
+    want <- 2 * exp(sum(rowMeans(centers)[j] * b[j]))
+    expect_equal(row("aux_val")$mean, want, tolerance = 1e-12)
+    expect_lt(row("aux_val")$between_share, 1e-20)
+    expect_equal(row("aux2_val")$mean, 2 * sqrt(want / 2), tolerance = 1e-12)
+    expect_output(summary(mixed), "Shapes (aux_val) at age = ", fixed = TRUE)
+  }
+  # At one center the draws are mixed as they are.
+  same <- fit(data, aux_regression = ~ age, center = FALSE)
+  expect_null(.mi_shape_profile(same))
+  tab <- .mi_tables(same, 0.5)$parameters
+  expect_equal(tab$mean[tab$variable == "aux_val"],
+               mean(same$fits[[1L]]$draws$aux_val), tolerance = 1e-12)
+  # Without the coefficients the shapes cannot be moved, so none is mixed.
+  mixed$fits <- lapply(mixed$fits, function(f) {
+    f$draws <- f$draws[!startsWith(names(f$draws), "beta_aux")]
+    f
+  })
+  expect_false(any(grepl("^aux", .mi_tables(mixed, 0.5)$parameters$variable)))
+  expect_null(.mi_shape_profile(fit(data)))
+})

@@ -133,7 +133,10 @@
 #'
 #' @section What is not supported:
 #' `moment_match = TRUE` is refused. A fit to multiply imputed data is
-#' refused; use one imputation's fit, `fit$fits[[k]]`. A fit made before the
+#' refused; use one imputation's fit, `fit$fits[[k]]`. So is a fit pooled over
+#' an estimated latent correlation, since weights over its pooled draws would
+#' change the fixed shares of the nodes; use one node's fit,
+#' `fit$joint_pool$fits[[k]]`. A fit made before the
 #' log prior was stored, or that does not keep it, is read through the
 #' installed Stan program, which must reproduce the fit's log density.
 #'
@@ -203,6 +206,12 @@ create_priorsense_data.mlumr_mi_fit <- function(x, ...) {
 create_priorsense_data.mlumr_fit <- function(x, ...) {
   .refuse_imputed(x, "create_priorsense_data")
   .validate_mlumr_fit_object(x)
+  if (!is.null(x$joint_pool)) {
+    stop("Power-scaling is refused for a fit pooled over the three nodes of ",
+         "an estimated latent correlation: weights over the pooled draws ",
+         "would change the nodes' shares, which the pooling holds fixed. ",
+         "Scale one node's fit, `fit$joint_pool$fits[[k]]`.", call. = FALSE)
+  }
   # priorsense does not pass `moment_match` on; it is an argument of the
   # function that called the generic.
   if (isTRUE(get0("moment_match", parent.frame(), inherits = FALSE))) {

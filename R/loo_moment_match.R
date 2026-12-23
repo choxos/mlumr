@@ -254,14 +254,6 @@
                      ifelse(refit$method[done] == "mean", "plain mean", "bridge")),
              collapse = "; "))
   }
-  zero <- done & !is.na(refit$all_zero %||% NA) & (refit$all_zero %||% FALSE)
-  if (any(zero)) {
-    out <- c(out, sprintf(paste0(
-      "The likelihood of %s is zero at every draw of the posterior without ",
-      "it, so its log predictive density is minus infinity at this number of ",
-      "draws, and so are the totals."
-    ), .and_list(refit$label[zero])))
-  }
   if (any(!done)) {
     out <- c(out, sprintf(paste0(
       "Not refitted, so their matched estimates stand: %s."
@@ -1336,9 +1328,9 @@ print.mlumr_psis_loo <- function(x, ...) {
   of_mus <- function(mus) which(mu_col %in% mus)
   acc <- new.env(parent = emptyenv())
   acc$blocks <- list()
-  add <- function(label, cols, pars) {
+  add <- function(label, cols, pars, slope = NULL) {
     acc$blocks[[length(acc$blocks) + 1L]] <- list(label = label, cols = cols,
-                                                  pars = pars)
+                                                  pars = pars, slope = slope)
   }
   if (!(hier && integrated)) {
     for (a in seq_len(n_mu)) {
@@ -1377,7 +1369,7 @@ print.mlumr_psis_loo <- function(x, ...) {
     add(sprintf("the slope of `%s` for %s", covs[where[1L, 2L]],
                 paste(sprintf("treatment %s", unique(trt_names[mus])),
                       collapse = " and ")),
-        of_mus(mus), sprintf("beta_tilde.%d", offset + p))
+        of_mus(mus), sprintf("beta_tilde.%d", offset + p), slope = p)
   }
   if (survival) {
     aux_of_mu <- as.integer(sd$aux_group_of_mu)
@@ -1468,14 +1460,108 @@ print.mlumr_psis_loo <- function(x, ...) {
 #' pointwise column that depends on the block (`.sole_informer_blocks()`):
 #' left out, it removes every likelihood term that reads the block, so the
 #' block's leave-one-out posterior is its prior given the other parameters.
+#' A slope is also informed by a unit alone when every other term that reads
+#' it cannot tell it from the intercepts or the other slopes
+#' (`.sole_slope_informers()`).
 #' @param groups The units' columns, from `.log_lik_units()`.
 #' @return A list with one character vector of block labels per unit.
 #' @noRd
 .loo_sole_informers <- function(object, groups, integrated = FALSE) {
   blocks <- .sole_informer_blocks(object, integrated)
-  lapply(groups, function(g) {
-    hit <- vapply(blocks, function(b) all(b$cols %in% g), logical(1))
+  slopes <- .sole_slope_informers(object, groups)
+  lapply(seq_along(groups), function(i) {
+    hit <- vapply(blocks, function(b) {
+      all(b$cols %in% groups[[i]]) || any(b$slope %in% slopes[[i]])
+    }, logical(1))
     vapply(blocks[hit], `[[`, character(1), "label")
+  })
+}
+
+#' The slopes that the data without a unit cannot tell from other terms
+#'
+#' Every term reads the coefficients through the linear predictors of its
+#' rows: a patient's covariates, or the integration points of an aggregate
+#' row, an arm or a joint cohort. Without a unit the likelihood is flat
+#' along every direction `v` with `Z v = 0` over the rows left, `Z` the
+#' design of the intercepts and the slopes; a slope with `v_p != 0` in such a
+#' direction, which the full data do not have, is informed by the unit alone:
+#' one patient whose covariate value alone differs from that of all others,
+#' for example. Under hierarchical intercepts the intercept columns are
+#' those of the treatments' means, given the study effects.
+#'
+#' With `Z = U D V'`, the rows `U_g` of the unit remove a direction `a` when
+#' `(I - U_g' U_g) a = 0`, and then `v = V D^-1 a`.
+#' @return One integer vector of slope parameters per unit.
+#' @noRd
+.sole_slope_informers <- function(object, groups) {
+  none <- lapply(groups, function(g) integer(0))
+  sd <- .tieagg_diagnostic_view(object)$stan_data
+  n_ipd <- as.integer(sd$n_ipd %||% 0L)
+  n_cov <- NCOL(sd$slope_map)
+  if (!n_cov || is.null(sd$X_int) || is.null(sd$mu_agd)) return(none)
+  term <- if (isTRUE(as.logical(sd$hierarchical))) {
+    as.integer(sd$trt_of_mu)
+  } else {
+    seq_len(sd$n_mu)
+  }
+  n_term <- max(term)
+  slope_map <- as.matrix(sd$slope_map)
+  design <- function(x, mu) {
+    x <- matrix(x, ncol = n_cov)
+    out <- matrix(0, nrow(x), n_term + max(slope_map))
+    i <- seq_len(nrow(x))
+    out[cbind(i, term[mu])] <- 1
+    for (j in seq_len(n_cov)) {
+      out[cbind(i, n_term + slope_map[sd$slope_of_mu[mu], j])] <- x[, j]
+    }
+    out
+  }
+  # The rows of the design by source: each patient, each aggregate row or
+  # reconstructed arm, each joint cohort.
+  mu_ipd <- as.integer(sd$mu_ipd)[seq_len(n_ipd)]
+  Z <- list(design(sd$X_ipd[seq_len(n_ipd), , drop = FALSE], mu_ipd))
+  weights <- .fit_point_weights(sd)
+  n_agd <- length(sd$mu_agd)
+  for (k in seq_len(n_agd)) {
+    x <- matrix(sd$X_int[k, , ], ncol = n_cov)
+    if (!is.null(weights)) x <- x[weights[k, ] > 0, , drop = FALSE]
+    Z[[1L + k]] <- design(x, rep(sd$mu_agd[[k]], nrow(x)))
+  }
+  G <- as.integer(sd$G %||% 0L)
+  for (g in seq_len(G)) {
+    x <- matrix(sd$X_cell[g, sd$cell_in[g, ] == 1L, , ], ncol = n_cov)
+    Z[[1L + n_agd + g]] <- design(x, rep(sd$mu_joint[[g]], nrow(x)))
+  }
+  source_row <- c(seq_len(n_ipd),
+                  rep(n_ipd + seq_len(n_agd + G),
+                      vapply(Z[-1L], nrow, integer(1))))
+  source_col <- c(seq_len(n_ipd), n_ipd + if (identical(object$family,
+                                                        "survival")) {
+    as.integer(sd$agd_arm)
+  } else {
+    .agd_row_order(seq_len(n_agd), n_agd + seq_len(G), sd)
+  })
+  Z <- do.call(rbind, Z)
+  size <- sqrt(colSums(Z^2))
+  size[size == 0] <- 1
+  s <- svd(sweep(Z, 2L, size, "/"))
+  keep <- s$d > 1e-10 * s$d[[1L]]
+  U <- s$u[, keep, drop = FALSE]
+  to_v <- sweep(s$v[, keep, drop = FALSE], 2L, s$d[keep], "/")
+  readers <- tabulate(source_col, max(source_row))
+  rows_of <- split(seq_along(source_row), factor(source_row,
+                                                 seq_along(readers)))
+  lapply(groups, function(g) {
+    held <- which(readers > 0L &
+                    tabulate(source_col[g], length(readers)) == readers)
+    B <- U[unlist(rows_of[held]), , drop = FALSE]
+    if (!nrow(B)) return(integer(0))
+    e <- eigen(crossprod(B), symmetric = TRUE)
+    lost <- e$values > 1 - 1e-10
+    if (!any(lost)) return(integer(0))
+    v <- to_v %*% e$vectors[, lost, drop = FALSE]
+    moves <- apply(abs(v), 1L, max) > 1e-6 * max(abs(v))
+    which(moves[-seq_len(n_term)])
   })
 }
 

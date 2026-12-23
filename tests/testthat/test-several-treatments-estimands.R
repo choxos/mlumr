@@ -513,6 +513,15 @@ test_that("standardized mean differences pool only over a common divisor", {
   expect_error(marginal_effects(log_fit, population = "S1", effect = "smd",
                                 pool = "treatment", weights = w),
                "A pooled SMD needs one divisor")
+  # At one profile the outcome SD of every arm is the residual SD.
+  at_profile <- function(by) {
+    suppressMessages(marginal_effects(
+      log_fit, newdata = data.frame(x1 = c(0.2, 0.2), x2 = c(-0.1, -0.1)),
+      effect = "smd", pool = "treatment", weights = w, standardize_by = by
+    ))
+  }
+  expect_equal(at_profile("pooled")$mean, at_profile("residual")$mean,
+               tolerance = 1e-14)
   expect_no_error(marginal_effects(log_fit, population = "S1", effect = "smd",
                                    pool = "treatment", weights = w,
                                    standardize_by = "residual"))

@@ -216,7 +216,8 @@ do not report it.
 For accelerated-failure-time fits the scalar is
 \code{exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])}. With one shared shape
 and SPFA coefficients it is a population time ratio (\code{TR}): every
-individual's survival time is accelerated by the same factor. With
+individual's survival time is accelerated by the same factor, also where
+the shared shape depends on covariates (\code{aux_regression}). With
 differing shapes or treatment-specific coefficients no single acceleration
 factor exists and it is labeled \code{EXP_DELTA_ETA}; use RMST effects or
 explicitly indexed survival quantiles there. Neither carries an evaluation

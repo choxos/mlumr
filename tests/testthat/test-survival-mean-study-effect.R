@@ -278,6 +278,7 @@ test_that("the averaged curves of an AFT fit are rescaled copies by the time rat
 
 test_that("the exponentiated location contrast is refused for the averaged curves", {
   said <- "has no exponentiated location contrast under study_effect = \"mean\""
+  profile <- data.frame(x1 = 0, x2 = 1)
   for (args in list(list("weibull-aft", aux_by = ".trt"),
                     list("lognormal", aux_by = "none", model = "relaxed"))) {
     fit <- do.call(.mean_fit, c(args, list(n_draws = 2L)))
@@ -285,10 +286,26 @@ test_that("the exponentiated location contrast is refused for the averaged curve
       expect_error(marginal_effects(fit, population = "S2", effect = eff,
                                     study_effect = "mean"),
                    said, fixed = TRUE)
-      expect_error(conditional_effects(fit, newdata = data.frame(x1 = 0,
-                                                                 x2 = 1),
-                                       effect = eff, study_effect = "mean"),
-                   said, fixed = TRUE)
+      if (is.null(args$model)) {
+        expect_error(conditional_effects(fit, newdata = profile, effect = eff,
+                                         study_effect = "mean"),
+                     said, fixed = TRUE)
+      }
+    }
+    if (!is.null(args$model)) {
+      # At one profile a relaxed fit of one shape has a time ratio, which
+      # averaging over the studies leaves as it is.
+      expect_error(conditional_effects(fit, newdata = profile,
+                                       effect = "exp_delta_eta",
+                                       study_effect = "mean"),
+                   "except at one covariate profile", fixed = TRUE)
+      ratio <- lapply(c("typical", "mean"), function(s) {
+        out <- conditional_effects(fit, newdata = profile, effect = "tr",
+                                   study_effect = s)
+        out$mean[out$effect == "TR"]
+      })
+      expect_gt(length(ratio[[1L]]), 0L)
+      expect_equal(ratio[[1L]], ratio[[2L]], tolerance = 1e-10)
     }
     expect_no_error(suppressWarnings(
       marginal_effects(fit, population = "S2", effect = "rmstr",

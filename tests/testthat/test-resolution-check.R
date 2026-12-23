@@ -164,6 +164,56 @@ test_that("parts are reweighted on their own and mixed at fixed proportions", {
   expect_equal(out2$fine_mean - out2$mean, 0.6 / 6, tolerance = 1e-12)
 })
 
+test_that("parts that hold the same draws give the error of one of them", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  one <- .rc_toy(S = 400L, mu_f = 0.05)
+  single <- .resolution_assess(list(one), 1, tolerance = 0.05)$estimands
+  four <- .resolution_assess(rep(list(one), 4L), rep(0.25, 4L),
+                             tolerance = 0.05)$estimands
+  expect_equal(four$mcse, single$mcse, tolerance = 1e-12)
+  expect_equal(four$fine_mcse, single$fine_mcse, tolerance = 1e-12)
+  expect_identical(four$verdict, single$verdict)
+})
+
+test_that("the error of a shift holds that of the posterior SD", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  S <- 400L
+  # Independent draws whose integral moves every one by the same amount: the
+  # difference of the means has no error, and D = 1 / sd has the error of
+  # the SD, whose variance is D^2 / (2 S) for normal draws.
+  move <- function(x, D) {
+    cmp <- .rc_toy(S = length(x))
+    cmp$lr <- rep(0, length(x))
+    cmp$coarse <- cbind(x)
+    cmp$fine <- cbind(x + D)
+    cmp
+  }
+  assess <- function(cmp) {
+    .resolution_assess(list(cmp), 1, tolerance = 0.05)$estimands
+  }
+  runs <- vapply(1:100, function(i) {
+    est <- assess(move(stats::rnorm(S), 1))
+    c(est$shift, est$mcse)
+  }, numeric(2))
+  expect_equal(mean(runs[2L, ]), sqrt(1 / (2 * S)), tolerance = 0.05)
+  covered <- mean(abs(runs[1L, ] - 1) <= stats::qnorm(0.975) * runs[2L, ])
+  expect_gt(covered, 0.95 - 4 * sqrt(0.95 * 0.05 / 100))
+  # An estimand without a posterior SD keeps numbers that add up.
+  flat <- move(rep(0.1, S), 0.2)
+  est <- assess(flat)
+  expect_identical(c(est$shift, est$integral, est$posterior, est$mcse),
+                   c(Inf, Inf, 0, 0))
+  expect_identical(est$verdict, "beyond tolerance")
+  # A constant of three parts, whose weighted mean is only its rounding away.
+  still <- move(rep(0.1, S), 0)
+  est <- .resolution_assess(rep(list(still), 3L), c(1, 4, 1) / 6,
+                            tolerance = 0.05)$estimands
+  expect_identical(c(est$shift, est$mcse), c(0, 0))
+  expect_identical(est$verdict, "within tolerance")
+})
+
 test_that("the overall verdict is the worst and says what to do", {
   est <- data.frame(verdict = c("within tolerance", "beyond tolerance"))
   comp <- data.frame(trusted = TRUE)
@@ -251,6 +301,23 @@ test_that("the finer data are the fit's design at more points", {
     expect_identical(.resolution_fields_differ(sd[same],
                                                fit$stan_data[same]),
                      character(0))
+  }
+})
+
+test_that("the Stan data of a fit with a shape regression are rebuilt", {
+  d <- .sim_survival_several("two")
+  for (args in list(
+    list(distribution = "weibull", prior_aux_reg = prior_normal(0, 0.5)),
+    list(distribution = "gengamma", center = c(1, 0.2)),
+    list(distribution = "mspline", n_knots = 3,
+         prior_aux_reg_smooth = prior_exponential(2))
+  )) {
+    fit <- do.call(.surv_several_fit, c(list(d, aux_regression = ~ x1), args))
+    expect_identical(
+      .resolution_fields_differ(.resolution_stan_data(fit, fit$data),
+                                fit$stan_data),
+      character(0), label = args$distribution
+    )
   }
 })
 
@@ -935,4 +1002,50 @@ test_that("the labels of one check are unique for every shape of data", {
     expect_true(any(grepl(sprintf("at t = %s", format(t)),
                           res$estimands$estimand, fixed = TRUE)))
   }
+})
+
+test_that("no verdict is given where the finer support can be larger", {
+  skip_if_not_installed("loo")
+  local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
+                        .package = "mlumr")
+  # Event risk plogis(mu) without x2 and plogis(mu + b) with it, x2 of one
+  # patient in four at 8 points and of five in sixteen at 16 points. The
+  # aggregate row has 114 events of 300.
+  base <- .rc_mock_fit(.rc_coarse(8L), model = "spfa", center = FALSE,
+                       qr = FALSE, agd_likelihood = "binomial2")
+  size <- function(mu, b, share) {
+    p <- stats::plogis(cbind(mu, mu + b))
+    300 * ((1 - share) * p[, 1] + share * p[, 2])^2 /
+      ((1 - share) * p[, 1]^2 + share * p[, 2]^2)
+  }
+  with_slope <- function(b) {
+    fit <- base
+    fit$draws$mu_comparator <- rep(-3, length(b))
+    fit$draws[["beta[1]"]] <- 0
+    fit$draws[["beta[2]"]] <- b
+    fit
+  }
+  S <- nrow(base$draws)
+  # Every draw is possible at 8 points; the effective number of patients of
+  # the last ones is just above the events, and larger at 16 points.
+  end <- stats::uniroot(function(b) size(-3, b, 0.25) - 114, c(1, 6))$root
+  at_end <- with_slope(seq(end - 1, end - 0.01, length.out = S))
+  slack <- .row_support_slack(at_end)
+  expect_equal(slack[, 1L], log(size(-3, at_end$draws[["beta[2]"]], 0.25) /
+                                  114), tolerance = 1e-10)
+  expect_true(all(slack > 0))
+  expect_true(all(size(-3, at_end$draws[["beta[2]"]], 0.3125) > 114))
+  res <- check_resolution(at_end, min_ess = 0)
+  expect_identical(unique(res$estimands$reason), "support may be larger")
+  expect_identical(res$verdict, "not assessed")
+  expect_true(res$components$support_grows)
+  expect_match(res$advice, "no draws there for the check to reweight")
+  # Draws clearly inside the support are judged.
+  inside <- with_slope(seq(0.4, 0.6, length.out = S))
+  res <- check_resolution(inside, min_ess = 0)
+  expect_false(res$components$support_grows)
+  expect_false(any(res$estimands$reason == "support may be larger"))
+  # Another likelihood is positive everywhere.
+  plain <- .rc_mock_fit(.rc_coarse(8L), model = "spfa")
+  expect_null(.row_support_slack(plain))
 })

@@ -973,7 +973,8 @@ predict.mlumr_fit <- function(object,
 #' For accelerated-failure-time fits the scalar is
 #' `exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])`. With one shared shape
 #' and SPFA coefficients it is a population time ratio (`TR`): every
-#' individual's survival time is accelerated by the same factor. With
+#' individual's survival time is accelerated by the same factor, also where
+#' the shared shape depends on covariates (`aux_regression`). With
 #' differing shapes or treatment-specific coefficients no single acceleration
 #' factor exists and it is labeled `EXP_DELTA_ETA`; use RMST effects or
 #' explicitly indexed survival quantiles there. Neither carries an evaluation
@@ -2465,10 +2466,8 @@ marginal_effects <- function(object,
   scalar_effect <- .surv_scalar_effect_name(lab$label)
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
-    stop(.surv_effect_scale_error(effect, lab$label, scalar_effect, stratified,
-                                  valid_effects,
-                                  regressed = !.aux_shapes_differ(object) &&
-                                    .has_aux_regression(object)),
+    stop(.surv_effect_scale_error(effect, lab$label, scalar_effect,
+                                  .aux_shapes_differ(object), valid_effects),
          call. = FALSE)
   }
   if (!is.null(at_time) && !is_ph) {
@@ -2745,6 +2744,26 @@ marginal_effects <- function(object,
   s$index[, 1L] / s$comparator[, 1L]
 }
 
+#' Why the cumulative hazard ratio of a two-treatment fit cannot be read
+#'
+#' The other effects of the built-in populations are stored by the program;
+#' this one is computed from the slope draws, which a fit can leave out.
+#' @return `NULL` when the draws are there, else the reason.
+#' @noRd
+.surv_chr_unread <- function(object) {
+  why <- tryCatch({
+    .conditional_parameters(object, object$data$covariates)
+    NULL
+  }, error = conditionMessage)
+  if (is.null(why) && .has_aux_regression(object) &&
+        !any(startsWith(names(object$draws), "beta_aux"))) {
+    why <- "Missing the draws of the shape regression: beta_aux."
+  }
+  if (is.null(why)) return(NULL)
+  paste("The cumulative hazard ratio is computed from the draws of the",
+        "slopes, which this fit does not store.", why)
+}
+
 #' Covariate rows of a built-in population of a two-treatment fit
 #'
 #' The patients of the index study, or the integration points of the
@@ -2831,10 +2850,8 @@ marginal_effects <- function(object,
   scalar_effect <- .surv_scalar_effect_name(hr_label)
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
-    stop(.surv_effect_scale_error(effect, hr_label, scalar_effect, stratified,
-                                  valid_effects,
-                                  regressed = !.aux_shapes_differ(object) &&
-                                    .has_aux_regression(object)),
+    stop(.surv_effect_scale_error(effect, hr_label, scalar_effect,
+                                  .aux_shapes_differ(object), valid_effects),
          call. = FALSE)
   }
   # All three scalar names reach the same computation branch.
@@ -2855,6 +2872,15 @@ marginal_effects <- function(object,
     sprintf("%s vs %s in the %s population", trt[1], trt[2], pops),
     .has_aux_regression(object)
   )
+  if ("chr" %in% effs) {
+    unread <- .surv_chr_unread(object)
+    if (!is.null(unread) && effect == "chr") stop(unread, call. = FALSE)
+    if (!is.null(unread)) {
+      message("The cumulative hazard ratio (effect = \"chr\") is left out. ",
+              unread)
+      effs <- setdiff(effs, "chr")
+    }
+  }
   # The evaluation time is an estimand choice, so it is a named argument.
   hr <- if (is_ph && "hr" %in% effs) {
     .surv_hr_times(at_time, object$pred_times, !stratified,

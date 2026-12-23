@@ -157,19 +157,12 @@ check_binomial2 <- function(fit, reference = NULL) {
   rd <- rows_of$stan_data
   n <- as.numeric(rd$n_agd)
   r <- as.numeric(rd$r_agd)
-  link <- if (length(rd$follow_up_agd)) "cloglog" else source$link
-  offset <- if (length(rd$follow_up_agd)) log(rd$follow_up_agd) else 0 * n
   # The source's own weights: its points are in its own order.
   pw <- .fit_point_weights(sd)
   n_int <- sd$n_int
   rows <- lapply(seq_along(n), function(k) {
-    a <- sd$mu_agd[k]
-    s <- sd$slope_of_mu[a]
-    x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]],
-                ncol = sd$n_cov)
-    eta <- coef$mu[, a] + coef$beta[[s]] %*% t(x) + offset[k]
     w <- if (is.null(pw)) rep(1 / n_int, n_int) else pw[k, ]
-    lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
+    lp <- .row_point_log_probs(coef, sd, k, source$link, rd$follow_up_agd[k])
     if (lik == "binomial2") {
       .binomial2_draw_shares(lp, w, n[k], r[k])
     } else {
@@ -186,6 +179,52 @@ check_binomial2 <- function(fit, reference = NULL) {
   }
   attr(out, "draws") <- nrow(coef$mu)
   out
+}
+
+#' Log probabilities of the event and the non-event at a row's points
+#'
+#' @param coef From `.row_coefficient_draws()`.
+#' @param sd The Stan data whose points are read.
+#' @param time The row's follow-up time, `NA` or empty without one.
+#' @return A list of `event` and `nonevent`, draws by points.
+#' @noRd
+.row_point_log_probs <- function(coef, sd, k, link, time) {
+  a <- sd$mu_agd[k]
+  x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]], ncol = sd$n_cov)
+  eta <- coef$mu[, a] + coef$beta[[sd$slope_of_mu[a]]] %*% t(x)
+  if (length(time) && !is.na(time)) {
+    link <- "cloglog"
+    eta <- eta + log(time)
+  }
+  lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
+}
+
+#' How far each draw is inside the support of each aggregate row
+#'
+#' For the likelihoods of `.zero_support_likelihood()`: `log(n* / r)` under
+#' the two-parameter binomial, which cannot give `r` events with an effective
+#' number of patients `n*` below it, and the variance above the floor of
+#' `.moments_slack()` under the two-moment count model. The likelihood of the
+#' row ends where the value reaches 0.
+#' @return A matrix, draws by rows (`Inf` where a row's support does not
+#'   end), or `NULL` for another likelihood or without the coefficients.
+#' @noRd
+.row_support_slack <- function(fit) {
+  name <- .zero_support_likelihood(fit)
+  sd <- fit$stan_data
+  coef <- if (!is.null(name) && length(sd$n_agd)) .row_coefficient_draws(fit)
+  if (!is.list(coef)) return(NULL)
+  pw <- .fit_point_weights(sd)
+  n <- as.numeric(sd$n_agd)
+  r <- as.numeric(sd$r_agd)
+  out <- vapply(seq_along(n), function(k) {
+    w <- if (is.null(pw)) rep(1 / sd$n_int, sd$n_int) else pw[k, ]
+    lp <- .row_point_log_probs(coef, sd, k, fit$link, sd$follow_up_agd[k])
+    if (name == "binomial_moments") return(.moments_slack(lp, w, n[k]))
+    p <- exp(lp$event)
+    log(n[k] / r[k]) + 2 * log(drop(p %*% w)) - log(drop(p^2 %*% w))
+  }, numeric(nrow(coef$mu)))
+  matrix(out, ncol = length(n))
 }
 
 #' Intercept and slope draws in the program's indexing
@@ -429,14 +468,8 @@ print.mlumr_binomial2_check <- function(x, ...) {
   }
   coef <- .row_coefficient_draws(fit)
   if (is.character(coef)) return(unchecked(.sentence(coef)))
-  link <- if (length(sd$follow_up_agd)) "cloglog" else fit$link
   deficit <- function(k) {
-    a <- sd$mu_agd[k]
-    x <- matrix(sd$X_int[k, , ], nrow = dim(sd$X_int)[[2L]],
-                ncol = sd$n_cov)
-    eta <- coef$mu[, a] + coef$beta[[sd$slope_of_mu[a]]] %*% t(x)
-    if (length(sd$follow_up_agd)) eta <- eta + log(sd$follow_up_agd[k])
-    lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
+    lp <- .row_point_log_probs(coef, sd, k, fit$link, sd$follow_up_agd[k])
     any(.moments_slack(lp, pw[k, ], sd$n_agd[k]) < -1e-9 * sd$n_agd[k])
   }
   # Only the deliberate stop below may discard a finished fit.

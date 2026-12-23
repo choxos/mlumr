@@ -48,10 +48,17 @@
     prior_trt <- .validate_hierarchical_priors(args$prior_trt, prior_het)
   }
   prior_aux <- prior_aux2 <- prior_smooth <- NULL
+  aux_reg <- aux_reg_priors <- NULL
   if (identical(family, "survival")) {
     prior_aux <- args$prior_aux %||% default_prior_aux()
     prior_aux2 <- args$prior_aux2 %||% prior_aux
     prior_smooth <- args$prior_smooth %||% default_prior_smooth()
+    aux_reg <- .resolve_aux_regression(args$aux_regression, data,
+                                       fit$surv_info, args$knots,
+                                       check_ipd = FALSE)
+    aux_reg_priors <- .resolve_aux_reg_priors(aux_reg, fit$surv_info,
+                                              args$prior_aux_reg,
+                                              args$prior_aux_reg_smooth)
   } else if (identical(family, "negbinomial")) {
     prior_aux <- args$prior_aux %||% default_prior_dispersion()
   } else if (identical(family, "ordered")) {
@@ -71,7 +78,8 @@
     aux_by = args$aux_by, model = layout$model, center = center_used,
     qr = FALSE, optimization = optimization %in% c("all", "reuse"),
     layout = layout, prior_trt = prior_trt, prior_het = prior_het,
-    likelihoods = likelihoods, cutpoints = args$cutpoints %||% "shared"
+    likelihoods = likelihoods, cutpoints = args$cutpoints %||% "shared",
+    aux_reg = aux_reg, aux_reg_priors = aux_reg_priors
   )
   stan_data <- prepared$stan_data
   if (identical(family, "survival")) {
@@ -404,7 +412,31 @@
   list(lr = lr, chain_id = fit$chain_ids, coarse = coarse$draws,
        fine = fine_est$draws, labels = coarse$labels,
        n_int = as.integer(fit$data$n_int), n_fine = as.integer(n_fine),
-       rhat = .resolution_max_rhat(fit))
+       rhat = .resolution_max_rhat(fit),
+       support_grows = .resolution_support_grows(fit, fine_fit))
+}
+
+
+#' Can the support of an aggregate row be larger at the finer points?
+#'
+#' The likelihoods of `.zero_support_likelihood()` end inside the parameter
+#' space, and where they end depends on the points. Parameters possible at
+#' the finer points only have no draw, so the weights cannot reach them and
+#' no diagnostic of the weights shows it. The region matters when the
+#' posterior reaches the end of the fitted support: some draw is within one
+#' SD of it (`.row_support_slack()`, in SDs over the draws) and is further
+#' inside at the finer points, by more than a hundredth of an SD.
+#' @param fine The fit holding the finer Stan data at the same draws.
+#' @noRd
+.resolution_support_grows <- function(fit, fine) {
+  a <- .row_support_slack(fit)
+  if (is.null(a)) return(FALSE)
+  b <- .row_support_slack(fine)
+  any(vapply(seq_len(ncol(a)), function(k) {
+    s <- stats::sd(a[is.finite(a[, k]), k])
+    isTRUE(s > 0) &&
+      any(a[, k] < s & b[, k] - a[, k] > 0.01 * s, na.rm = TRUE)
+  }, logical(1)))
 }
 
 
@@ -777,16 +809,16 @@
 #' points) of an estimand: the fitted mean `m_c = mean(c)`, the finer mean
 #' with the draws as they are `m_i = mean(f)` and reweighted
 #' `m_f = sum(w f)`. The shift is `m_f - m_c`, its integral part
-#' `m_i - m_c` and its posterior part `m_f - m_i`. Its Monte Carlo variance
-#' is that of the mean of `S w (f - m_f) - (c - m_c)` over the draws, the
-#' linearized error of the difference (`.resolution_mc_error()`); that of
-#' the finer mean alone, of `S w (f - m_f)`.
+#' `m_i - m_c` and its posterior part `m_f - m_i`. The Monte Carlo variance
+#' of the finer mean is that of the mean of `S w (f - m_f)` over the draws
+#' (`.resolution_mc_error()`); that of the shift is
+#' `.resolution_shift_error()`'s.
 #' An estimand that is not finite at some draw, in the fitted or the finer
 #' reading (a median not reached, a ratio over zero, a link at its
 #' boundary), has none of these: its row is `NA` but for `undefined`, the
 #' number of such draws.
 #' @return A data frame, one row per estimand: `mean`, `var`, `fine_mean`,
-#'   `integral_mean`, `shift`, `mcse`, `fine_mcse`, `undefined`.
+#'   `integral_mean`, `fine_mcse`, `undefined`.
 #' @noRd
 .resolution_shift <- function(coarse, fine, w, chain_id = NULL) {
   S <- nrow(coarse)
@@ -798,19 +830,46 @@
     undefined <- sum(!is.finite(c_j) | !is.finite(f_j))
     if (undefined > 0L) {
       return(c(mean = NA_real_, var = NA_real_, fine_mean = NA_real_,
-               integral_mean = NA_real_, shift = NA_real_, mcse = NA_real_,
-               fine_mcse = NA_real_, undefined = undefined))
+               integral_mean = NA_real_, fine_mcse = NA_real_,
+               undefined = undefined))
     }
     m_c <- mean(c_j)
-    m_i <- mean(f_j)
     m_f <- sum(w * f_j)
-    psi <- S * w * (f_j - m_f)
     c(mean = m_c, var = stats::var(c_j), fine_mean = m_f,
-      integral_mean = m_i, shift = m_f - m_c,
-      mcse = .resolution_mc_error(psi - (c_j - m_c), chain_id),
-      fine_mcse = .resolution_mc_error(psi, chain_id), undefined = 0)
+      integral_mean = mean(f_j),
+      fine_mcse = .resolution_mc_error(S * w * (f_j - m_f), chain_id),
+      undefined = 0)
   })
   as.data.frame(do.call(rbind, out))
+}
+
+
+#' The Monte Carlo error of the standardized shift from one part's draws
+#'
+#' The shift is `D = (M_f - M) / s`, with `M` and `s` the mean and the SD of
+#' the fitted mixture. A draw moves `D` through the difference of the means
+#' and through `s`, whose variance is estimated from the same draws: the
+#' linearized term of a draw of this part is
+#' `(S w (f - m_f) - (c - m_c)) / s - D / (2 s^2) (q - mean(q))` with
+#' `q = (c - M)^2`. The derivative of the variance in `M` is zero.
+#' @param part The part's `.resolution_shift()`.
+#' @param mean,sd,shift `M`, `s` and `D`, one per estimand; `NA` for an
+#'   estimand without a posterior SD.
+#' @return One number per estimand, in fitted posterior SDs.
+#' @noRd
+.resolution_shift_error <- function(coarse, fine, w, chain_id, part, mean, sd,
+                                    shift) {
+  S <- nrow(coarse)
+  chain_id <- if (length(chain_id) == S && !anyNA(chain_id)) chain_id else
+    rep(1L, S)
+  vapply(seq_len(ncol(coarse)), function(j) {
+    if (is.na(shift[[j]])) return(NA_real_)
+    z <- (coarse[, j] - mean[[j]]) / sd[[j]]
+    x <- (S * w * (fine[, j] - part$fine_mean[[j]]) -
+            (coarse[, j] - part$mean[[j]])) / sd[[j]]
+    .resolution_mc_error(x - shift[[j]] / 2 * (z^2 - base::mean(z^2)),
+                         chain_id)
+  }, numeric(1))
 }
 
 
@@ -840,11 +899,15 @@
 #' reweighted on its own and the components are then combined at their fixed
 #' proportions, as the fit combines them: the fitted mean is
 #' `sum(p_k m_c,k)`, the fitted SD that of the mixture, the finer mean
-#' `sum(p_k m_f,k)`, and the Monte Carlo SE `sqrt(sum(p_k^2 mcse_k^2))`.
+#' `sum(p_k m_f,k)`, and the Monte Carlo SE at most `sum(p_k mcse_k)`: the
+#' parts are sampled at one seed, so their errors are not independent, and
+#' equal parts have equal draws.
 #' Every quantity is then in units of the fitted posterior SD.
 #'
 #' Verdicts: an estimand is not assessed when the draws of a component have
-#' not converged (largest Rhat above 1.05), when the weights of a component
+#' not converged (largest Rhat above 1.05), when the support of a component's
+#' likelihood can be larger at the finer points
+#' (`.resolution_support_grows()`), when the weights of a component
 #' are not trusted (Pareto k above `k_threshold`, or an effective sample
 #' size below `min_ess`), or when the shift's Monte Carlo error does not
 #' place it on one side of the tolerance (`|shift| - 2 mcse <= tolerance <
@@ -859,6 +922,7 @@
                                k_threshold = NULL, min_ess = 100) {
   comp_rows <- list()
   parts <- list()
+  weights <- list()
   for (i in seq_along(components)) {
     cmp <- components[[i]]
     S <- length(cmp$lr)
@@ -869,11 +933,13 @@
     converged <- is.na(rhat) || rhat <= 1.05
     sh <- .resolution_shift(cmp$coarse, cmp$fine, wt$w, cmp$chain_id)
     parts[[i]] <- sh
+    weights[[i]] <- wt$w
     comp_rows[[i]] <- data.frame(
       component = cmp$label %||% "fit", proportion = proportions[[i]],
       n_int = cmp$n_int, n_int_fine = cmp$n_fine, draws = S,
       pareto_k = wt$k, k_threshold = thr, ess = wt$ess, trusted = trusted,
       max_rhat = rhat, converged = converged,
+      support_grows = isTRUE(cmp$support_grows),
       stringsAsFactors = FALSE
     )
   }
@@ -885,27 +951,38 @@
   v_c <- as_mat(get("var"))
   m_f <- as_mat(get("fine_mean"))
   m_i <- as_mat(get("integral_mean"))
-  se <- as_mat(get("mcse"))
   se_f <- as_mat(get("fine_mcse"))
   undefined <- rowSums(as_mat(get("undefined")))
   mean_c <- drop(m_c %*% p)
   sd_c <- sqrt(drop((v_c + (m_c - mean_c)^2) %*% p))
   mean_f <- drop(m_f %*% p)
   mean_i <- drop(m_i %*% p)
-  mcse <- sqrt(drop(se^2 %*% p^2))
-  fine_mcse <- sqrt(drop(se_f^2 %*% p^2))
   defined <- undefined == 0
-  # An estimand that does not vary over the draws has no posterior SD; it
-  # is within tolerance when it does not move.
-  still <- defined & !is.na(sd_c) & sd_c == 0
-  scale <- ifelse(defined & !is.na(sd_c) & sd_c > 0, sd_c, NA_real_)
-  shift <- (mean_f - mean_c) / scale
-  mcse_sd <- mcse / scale
-  shift[still] <- ifelse(abs(mean_f - mean_c)[still] <= 1e-12, 0, Inf)
+  # An estimand that does not vary over the draws, but for the rounding of
+  # its mean, has no posterior SD and no Monte Carlo error; it is within
+  # tolerance when it does not move, and beyond it when it does.
+  still <- defined & !is.na(sd_c) & sd_c <= 1e-12 * abs(mean_c)
+  scale <- ifelse(defined & !still & !is.na(sd_c), sd_c, NA_real_)
+  in_sd <- function(move) {
+    move[still] <- ifelse(abs(move) <= 1e-12 * abs(mean_c), 0,
+                          sign(move) * Inf)[still]
+    move[!still] <- (move / scale)[!still]
+    move
+  }
+  shift <- in_sd(mean_f - mean_c)
+  integral <- in_sd(mean_i - mean_c)
+  posterior <- in_sd(mean_f - mean_i)
+  # The parts are sampled at the fit's one seed, so their errors can move
+  # together: the sum bounds the error whatever their correlation.
+  fine_mcse <- drop(se_f %*% p)
+  se <- as_mat(vapply(seq_along(components), function(i) {
+    cmp <- components[[i]]
+    .resolution_shift_error(cmp$coarse, cmp$fine, weights[[i]], cmp$chain_id,
+                            parts[[i]], mean_c, scale,
+                            ifelse(still, NA_real_, shift))
+  }, numeric(length(shift))))
+  mcse_sd <- drop(se %*% p)
   mcse_sd[still] <- 0
-  integral <- (mean_i - mean_c) / scale
-  integral[still] <- shift[still]
-  posterior <- shift - integral
   judged <- !is.na(shift) & !is.na(mcse_sd)
   band_lo <- ifelse(judged, abs(shift) - 2 * mcse_sd, NA_real_)
   band_hi <- ifelse(judged, abs(shift) + 2 * mcse_sd, NA_real_)
@@ -919,6 +996,7 @@
   reason[!defined] <- sprintf("undefined at %d of %d draws",
                               undefined[!defined], total)
   if (!all(comp$trusted)) reason[defined] <- "weights not trusted"
+  if (any(comp$support_grows)) reason[defined] <- "support may be larger"
   if (!all(comp$converged)) reason[] <- "draws not converged"
   verdict[reason != ""] <- "not assessed"
   est <- data.frame(components[[1L]]$labels, mean = mean_c, sd = sd_c,
@@ -960,6 +1038,14 @@
         "it cannot judge the shift. Resolve the sampling first ",
         "(check_diagnostics()) and check again."
       ), format(signif(max(components$max_rhat, na.rm = TRUE), 3)))
+    } else if (any(components$support_grows)) {
+      sprintf(paste0(
+        "The likelihood of an aggregate row is zero on part of the parameter ",
+        "space, the posterior reaches the end of that part, and the part can ",
+        "be smaller at %d points: the fit has no draws there for the check ",
+        "to reweight. Refit at n_int = %d (check_resolution(fit, refit = ",
+        "TRUE)) and compare."
+      ), n_fine, n_fine)
     } else if (!all(components$trusted)) {
       sprintf(paste0(
         "The posterior moves too far at %d points for its draws to be ",
@@ -1133,7 +1219,10 @@
 #' `(m_f - m) / sd`: its integral part `(m_i - m) / sd` is the move of the
 #' estimand's own integral, and its posterior part `(m_f - m_i) / sd` the
 #' move of the posterior. An estimand of the patients' own population has no
-#' integral part.
+#' integral part. The Monte Carlo error of the shift holds that of the
+#' means and that of `sd`, which is estimated from the same draws. An
+#' estimand that does not vary over the draws has no `sd`: its shift is 0
+#' when it does not move and infinite when it does.
 #'
 #' **Verdicts.** A shift counts as within or beyond tolerance only when it
 #' is clear of `tolerance` by twice its Monte Carlo error, and is otherwise
@@ -1145,7 +1234,11 @@
 #' a link at its boundary; the others are still judged), when the fit's
 #' draws have not converged (a largest Rhat above
 #' 1.05, as `check_diagnostics()` warns; more points do not mend that, so a
-#' refit stops there), or when the weights are not trusted: a Pareto k above
+#' refit stops there), when the likelihood of an aggregate row
+#' (`agd_likelihood = "binomial2"` or `"binomial_moments"`) is zero on part
+#' of the parameter space, the draws reach the end of that part and the part
+#' can be smaller at the finer points (the fit has no draws there, and the
+#' weights cannot show it), or when the weights are not trusted: a Pareto k above
 #' `k_threshold` (by default `min(1 - 1 / log10(S), 0.7)` for `S` draws) or
 #' an effective sample size below `min_ess`. Weights that are not trusted
 #' mean the posterior moves too far to be reweighted, which is itself a
@@ -1157,7 +1250,9 @@
 #' imputation and a fit pooled over an estimated latent correlation node by
 #' node; each part is reweighted on its own, and the parts are combined at
 #' the proportions the fit mixes them in (equal for imputations; 1/6, 2/3,
-#' 1/6 for the nodes), so the reweighting does not change the mixture.
+#' 1/6 for the nodes), so the reweighting does not change the mixture. The
+#' parts are sampled at the same seed, so their Monte Carlo errors are added
+#' at those proportions rather than combined as independent ones.
 #'
 #' **Refitting.** With `refit = TRUE` a fit whose verdict is not within
 #' tolerance is refitted at the finer number of points, with its own
@@ -1223,12 +1318,14 @@
 #'       `mcse`, `integral` and `posterior` (the shift, its Monte Carlo
 #'       error and its two parts, in fitted posterior SDs), `verdict`,
 #'       `reason` (why an estimand is not assessed: draws not converged,
-#'       weights not trusted, undefined at some draws, Monte Carlo error)
+#'       support may be larger, weights not trusted, undefined at some draws,
+#'       Monte Carlo error)
 #'       and `undefined` (the draws at which the estimand is not finite).}
 #'     \item{`components`}{A data frame, one row per part of the fit:
 #'       `component`, `proportion`, `n_int`, `n_int_fine`, `draws`,
-#'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat` and
-#'       `converged`.}
+#'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat`,
+#'       `converged` and `support_grows` (the likelihood can be positive at
+#'       the finer points where the fit has no draws).}
 #'     \item{`verdict`, `advice`}{The overall verdict and what to do.}
 #'     \item{`n_int`, `n_int_fine`, `factor`, `tolerance`}{The settings of
 #'       the last check.}

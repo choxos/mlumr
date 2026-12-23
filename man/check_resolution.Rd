@@ -63,12 +63,14 @@ posterior), \code{fine_mean} (reweighted, on the finer points) and
 \code{mcse}, \code{integral} and \code{posterior} (the shift, its Monte Carlo
 error and its two parts, in fitted posterior SDs), \code{verdict},
 \code{reason} (why an estimand is not assessed: draws not converged,
-weights not trusted, undefined at some draws, Monte Carlo error)
+support may be larger, weights not trusted, undefined at some draws,
+Monte Carlo error)
 and \code{undefined} (the draws at which the estimand is not finite).}
 \item{\code{components}}{A data frame, one row per part of the fit:
 \code{component}, \code{proportion}, \code{n_int}, \code{n_int_fine}, \code{draws},
-\code{pareto_k}, \code{k_threshold}, \code{ess}, \code{trusted}, \code{max_rhat} and
-\code{converged}.}
+\code{pareto_k}, \code{k_threshold}, \code{ess}, \code{trusted}, \code{max_rhat},
+\code{converged} and \code{support_grows} (the likelihood can be positive at
+the finer points where the fit has no draws).}
 \item{\code{verdict}, \code{advice}}{The overall verdict and what to do.}
 \item{\code{n_int}, \code{n_int_fine}, \code{factor}, \code{tolerance}}{The settings of
 the last check.}
@@ -113,7 +115,10 @@ mean, \code{m_i} the mean on the finer points with the draws as they are and
 \code{(m_f - m) / sd}: its integral part \code{(m_i - m) / sd} is the move of the
 estimand's own integral, and its posterior part \code{(m_f - m_i) / sd} the
 move of the posterior. An estimand of the patients' own population has no
-integral part.
+integral part. The Monte Carlo error of the shift holds that of the
+means and that of \code{sd}, which is estimated from the same draws. An
+estimand that does not vary over the draws has no \code{sd}: its shift is 0
+when it does not move and infinite when it does.
 
 \strong{Verdicts.} A shift counts as within or beyond tolerance only when it
 is clear of \code{tolerance} by twice its Monte Carlo error, and is otherwise
@@ -125,7 +130,11 @@ reading (a median not reached on the prediction grid, a ratio over zero,
 a link at its boundary; the others are still judged), when the fit's
 draws have not converged (a largest Rhat above
 1.05, as \code{check_diagnostics()} warns; more points do not mend that, so a
-refit stops there), or when the weights are not trusted: a Pareto k above
+refit stops there), when the likelihood of an aggregate row
+(\code{agd_likelihood = "binomial2"} or \code{"binomial_moments"}) is zero on part
+of the parameter space, the draws reach the end of that part and the part
+can be smaller at the finer points (the fit has no draws there, and the
+weights cannot show it), or when the weights are not trusted: a Pareto k above
 \code{k_threshold} (by default \code{min(1 - 1 / log10(S), 0.7)} for \code{S} draws) or
 an effective sample size below \code{min_ess}. Weights that are not trusted
 mean the posterior moves too far to be reweighted, which is itself a
@@ -137,7 +146,9 @@ what to do.
 imputation and a fit pooled over an estimated latent correlation node by
 node; each part is reweighted on its own, and the parts are combined at
 the proportions the fit mixes them in (equal for imputations; 1/6, 2/3,
-1/6 for the nodes), so the reweighting does not change the mixture.
+1/6 for the nodes), so the reweighting does not change the mixture. The
+parts are sampled at the same seed, so their Monte Carlo errors are added
+at those proportions rather than combined as independent ones.
 
 \strong{Refitting.} With \code{refit = TRUE} a fit whose verdict is not within
 tolerance is refitted at the finer number of points, with its own

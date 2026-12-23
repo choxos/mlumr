@@ -120,12 +120,12 @@ test_that("a unit of such a fit whose refit fails stops the call by name", {
                       "aggregate rows can have likelihood zero"), fixed = TRUE)
 })
 
-test_that("a refit whose likelihood is zero at every draw gives minus infinity, reported", {
+test_that("a refit whose likelihood is zero at every draw gives no estimate", {
   skip_if_not_installed("loo")
   e <- .loo_refit_estimate(rep(-Inf, 400L), rep(1:4, each = 100L),
                            stats::rnorm(400L, -3), rep(1:4, each = 100L))
-  expect_identical(e$method, "mean")
-  expect_identical(e$elpd, -Inf)
+  expect_identical(e$method, NA_character_)
+  expect_identical(e$elpd, NA_real_)
   expect_true(e$all_zero)
   # Some zeros are values of the mean, not failures.
   some <- c(rep(-Inf, 100L), withr::with_seed(2026, stats::rnorm(300L, -3, 0.01)))
@@ -133,33 +133,21 @@ test_that("a refit whose likelihood is zero at every draw gives minus infinity, 
                             rep(1:4, each = 100L))
   expect_equal(e2$mean, .log_sum_exp(some) - log(400), tolerance = 1e-12)
   expect_false(e2$all_zero)
-  # Through calculate_loo(): the unit's term and the totals are minus
-  # infinity, and the message says so.
+  # Through calculate_loo(): the call names the unit that has no estimate.
   fit <- .zs_fit()
   stored <- .loo_mm_draws(fit, .loo_mm_model(fit))
   local_mocked_bindings(
     .loo_refit_sample = .zs_sampler(stored),
-    .loo_refit_estimate = function(ll_h, chain_h, ll_f, chain_f, ...) {
-      e
-    },
+    .loo_refit_estimate = function(...) e,
     .package = "mlumr"
   )
-  msgs <- character(0)
-  res <- withCallingHandlers(
-    suppressWarnings(calculate_loo(fit, unit = "aggregate",
-                                   moment_match = list(refit = "flagged"))),
-    message = function(m) {
-      msgs <<- c(msgs, conditionMessage(m))
-      invokeRestart("muffleMessage")
-    }
+  expect_error(
+    suppressMessages(suppressWarnings(
+      calculate_loo(fit, unit = "aggregate",
+                    moment_match = list(refit = "flagged"))
+    )),
+    "cannot score all aggregate rows.*zero at every draw of the posterior"
   )
-  expect_identical(unname(res$pointwise[121L, "elpd_loo"]), -Inf)
-  expect_identical(unname(res$estimates["elpd_loo", "Estimate"]), -Inf)
-  expect_true(res$refit$all_zero)
-  said <- paste0("The likelihood of all aggregate rows is zero at every draw ",
-                 "of the posterior without it, so its log predictive density ",
-                 "is minus infinity")
-  expect_match(paste(msgs, collapse = " "), said, fixed = TRUE)
 })
 
 test_that("a refit of each two-parameter binomial row samples and scores it", {

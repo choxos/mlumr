@@ -598,7 +598,8 @@ test_that("the movement is the largest over the associations it allows", {
   sd <- apply(est, 2, stats::sd)
   mixed <- .joint_association_movement(both, sd)
   expect_equal(mixed$movement, got$movement, tolerance = 1e-10)
-  expect_equal(mixed$mcse, got$mcse / sqrt(2), tolerance = 1e-10)
+  # Both parts hold the same draws, which are no more than one part's.
+  expect_equal(mixed$mcse, got$mcse, tolerance = 1e-10)
 })
 
 test_that("draws are taken evenly and equally from the chains", {

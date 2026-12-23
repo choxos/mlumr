@@ -373,6 +373,63 @@ test_that("a pooled fit of the second shape reads each node's cells", {
   expect_s3_class(predict(fit, population = "S3"), "data.frame")
 })
 
+test_that("the mean over studies of a pooled fit reads each node's cells", {
+  fit <- .jf_fit(.jf_network(), new.env(), model = "spfa")
+  pop <- fit$layout$pop_agd[fit$stan_data$joint_row]
+  rows <- .target_rows(fit, pop)
+  a <- fit$draws[["mu[4]"]]
+  beta <- as.matrix(fit$draws[c("beta[1,1]", "beta[1,2]")])
+  fit$draws[["tau[1]"]] <- seq(0.2, 1, length.out = nrow(fit$draws))
+  for (link in c("logit", "cloglog", "probit")) {
+    fit$link <- link
+    m <- .between_study_mean(fit, a, beta, rows)
+    for (k in 1:3) {
+      i <- which(fit$joint_pool$draw_node == k)
+      node <- fit$joint_pool$fits[[k]]
+      node$link <- link
+      node$draws <- fit$draws[i, ]
+      mk <- .between_study_mean(node, a[i], beta[i, , drop = FALSE],
+                                .target_rows(node, pop))
+      expect_equal(m$log[i], mk$log, tolerance = 1e-14,
+                   label = paste(link, "node", k))
+      expect_equal(m$log_q[i], mk$log_q, tolerance = 1e-14)
+    }
+  }
+})
+
+test_that("patient-level leave-one-out means of a pooled fit are mixed by node", {
+  skip_if_not_installed("loo")
+  # Each node's fitted means do not vary over its draws, so a node's
+  # leave-one-out mean is its fitted mean whatever its weights.
+  fit <- .jf_fit(.jf_data(cor = NULL), new.env(), S = 40L, ll = function(k, n, m) {
+    withr::with_seed(2026 + k, matrix(stats::rnorm(n * m, -k, 0.2), n))
+  })
+  w <- c(1, 4, 1) / 6
+  mu <- vapply(fit$joint_pool$fits, function(f) {
+    suppressMessages(.ipd_fitted_means(f, aux = FALSE))$mu[1L, ]
+  }, numeric(300))
+  y <- fit$stan_data$y_ipd
+  want <- as.vector(mu %*% w)
+  mse <- suppressMessages(suppressWarnings(
+    loo::loo_predictive_metric(fit, metric = "mse")
+  ))
+  expect_equal(mse$estimate, mean((y - want)^2), tolerance = 1e-12)
+  r2 <- suppressMessages(suppressWarnings(loo_R2(fit, summary = FALSE)))
+  bb <- withr::with_seed(2026, matrix(stats::rexp(nrow(fit$draws) * 300),
+                                      nrow(fit$draws), 300))
+  expect_equal(as.vector(as.matrix(r2)),
+               .loo_r2_from_weights(y, want, bb / rowSums(bb)),
+               tolerance = 1e-10)
+  # The result of calculate_loo() carries no node's weights as its own.
+  loo <- suppressWarnings(calculate_loo(fit, save_psis = TRUE))
+  per <- attr(loo, "node_loo")
+  expect_null(loo$psis_object)
+  expect_s3_class(per[[2L]]$psis_object, "psis")
+  expect_identical(loo$diagnostics$n_eff,
+                   do.call(pmin, lapply(per, function(l) l$diagnostics$n_eff)))
+  expect_output(print(loo), "elpd_loo")
+})
+
 test_that("joint arms with different estimated correlations are refused", {
   dat <- .jf_data()
   cl <- dat$joint_cells[["1"]]
@@ -675,4 +732,24 @@ test_that("joint cohorts alone, without patients, reach the program", {
                          list(value = 2026L, source = "user"), TRUE),
     "AgD cohorts of two tables: 2, total n = 400"
   )
+})
+
+test_that("power-scaling refuses the pooled draws and takes a node's fit", {
+  skip_if_not_installed("priorsense")
+  fit <- .jf_fit(.jf_data(), new.env())
+  expect_error(priorsense::create_priorsense_data(fit),
+               "Power-scaling is refused for a fit pooled over the three nodes")
+})
+
+test_that("the error of a movement over equal parts is that of one part", {
+  withr::local_seed(2026)
+  part <- function(weight) {
+    list(score = cbind(x, -x), est = cbind(x + e), chain_id = rep(1:4, 100),
+         weight = weight)
+  }
+  x <- stats::rnorm(400)
+  e <- stats::rnorm(400)
+  one <- .joint_association_movement(list(part(1)), 1)
+  three <- .joint_association_movement(lapply(c(1, 4, 1) / 6, part), 1)
+  expect_equal(three, one, tolerance = 1e-12)
 })

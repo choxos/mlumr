@@ -214,8 +214,10 @@
 #' `.standardize_rows()` for a fit pooled over the nodes of an estimated
 #' correlation: the draws of each node read that node's rows
 #' (`rows$by_node`, `rows$draw_node`).
+#' @param tau `NULL` for `.standardize_rows()`; the between-study SD draws
+#'   for `.between_study_quadrature()`.
 #' @noRd
-.standardize_by_node <- function(object, a, beta, rows) {
+.standardize_by_node <- function(object, a, beta, rows, tau = NULL) {
   node <- rows$draw_node
   if (length(a) != length(node)) {
     stop("Internal error: the draws of a pooled fit are not those stored.",
@@ -224,8 +226,13 @@
   beta <- matrix(beta, nrow = length(a))
   parts <- lapply(seq_along(rows$by_node), function(k) {
     i <- which(node == k)
-    list(i = i, m = .standardize_rows(object, a[i], beta[i, , drop = FALSE],
-                                      rows$by_node[[k]]))
+    b <- beta[i, , drop = FALSE]
+    node_rows <- rows$by_node[[k]]
+    list(i = i, m = if (is.null(tau)) {
+      .standardize_rows(object, a[i], b, node_rows)
+    } else {
+      .between_study_quadrature(object, a[i], b, node_rows, tau[i])
+    })
   })
   out <- list()
   for (f in names(parts[[1L]]$m)) {
@@ -428,6 +435,9 @@
 #' @return The list `.standardize_rows()` returns.
 #' @noRd
 .between_study_quadrature <- function(object, a, beta, rows, tau) {
+  if (!is.null(rows$by_node)) {
+    return(.standardize_by_node(object, a, beta, rows, tau))
+  }
   eta <- a + beta %*% t(rows$x)
   lp <- .between_study_log_probs(eta, tau, object$link)
   l <- .log_wmean_exp_rows(lp$log_p, rows$w)
@@ -1272,8 +1282,13 @@
   finish <- function(eff, t, ia, ib, diff) {
     if (eff == "rr") return(exp(diff))
     if (eff != "smd") return(diff)
-    if (smd_sd && opts$pooled && identical(object$link, "log") &&
-          (length(ia) > 1L || length(ib) > 1L)) {
+    several <- smd_sd && opts$pooled && identical(object$link, "log") &&
+      (length(ia) > 1L || length(ib) > 1L)
+    if (several && nrow(unique(rows[[t]]$x)) == 1L) {
+      # Without spread between the target's profiles the outcome SD of every
+      # arm is the residual SD.
+      standardize_by <- "residual"
+    } else if (several) {
       stop("A pooled SMD needs one divisor for every pair of arms it ",
            "pools, but under the log link the outcome SD of an arm ",
            "depends on its intercept. Use standardize_by = ",

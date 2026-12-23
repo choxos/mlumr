@@ -70,7 +70,11 @@
 #' and mixed only when every fit has the same center (as with
 #' `center = FALSE` or a numeric `center`). The coefficients, the residual SD, the dispersion, the
 #' survival shapes and the marginal effects mean the same in every fit and
-#' are mixed. For data with more than two treatments or studies, the
+#' are mixed. Under a shape regression (`aux_regression`) a fit's shapes
+#' `aux_val` and `aux2_val` are those of a patient at its center; when the
+#' centers differ, each imputation's draws are first moved to one profile,
+#' the mean of the centers, by `exp((x - center)' beta_aux)`, and `summary()`
+#' names it. For data with more than two treatments or studies, the
 #' intercepts `mu`, their mean `mu_0` under hierarchical intercepts and the
 #' treatment differences `d_trt` of a relaxed fit move with the center too,
 #' so they are reported per imputation unless every fit has the same
@@ -580,6 +584,23 @@ print.mlumr_mi_data <- function(x, ...) {
 }
 
 
+#' The one profile the shapes of a shape regression are mixed at
+#'
+#' The mean of the fits' centers over the covariates of the shape regression.
+#' A fit's shape at `x` is `aux_val exp((x - center)' beta_aux)`, so the draws
+#' of every fit are moved there exactly (`.mi_param_table()`).
+#' @return A named vector, or `NULL` when the shapes need no move: no shape
+#'   regression, or one center.
+#' @noRd
+.mi_shape_profile <- function(object) {
+  first <- object$fits[[1L]]
+  if (!.has_aux_regression(first) || .mi_centers_common(object)) return(NULL)
+  centers <- lapply(object$fits, function(f) f$stan_data$cov_center)
+  at <- Reduce(`+`, centers) / length(centers)
+  stats::setNames(at, first$data$covariates)[first$stan_data$aux_cov]
+}
+
+
 #' Summaries of the mixed draws with the between-imputation spread
 #'
 #' @param draws A list of `m` draw frames or matrices with the same columns.
@@ -847,10 +868,31 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' The dispersion `phi = 1 / inv_sqrt_phi^2` of a negative binomial fit has
 #' no posterior mean or variance while its prior does not rule out the
 #' Poisson model, `inv_sqrt_phi = 0`: as for one fit, it is summarized by
-#' its quantiles only, with no mean, SD or between-imputation share.
+#' its quantiles only, with no mean, SD or between-imputation share. The
+#' shapes of a shape regression are mixed at `.mi_shape_profile()`, and left
+#' out when the coefficients that move them there were not saved.
 #' @noRd
 .mi_param_table <- function(object, vars, probs) {
-  draws <- lapply(object$fits, function(f) f$draws[, vars, drop = FALSE])
+  at <- .mi_shape_profile(object)
+  shapes <- if (!is.null(at)) grep("^aux2?_val(_cmp)?$", vars, value = TRUE)
+  if (length(shapes) &&
+        !any(startsWith(names(object$fits[[1L]]$draws), "beta_aux"))) {
+    vars <- setdiff(vars, shapes)
+    shapes <- NULL
+  }
+  draws <- lapply(object$fits, function(f) {
+    d <- f$draws[, vars, drop = FALSE]
+    if (!length(shapes)) return(d)
+    x <- f$stan_data$cov_center
+    x[f$stan_data$aux_cov] <- at
+    for (v in shapes) {
+      which <- sub("_val.*$", "", v)
+      d[[v]] <- d[[v]] * exp(.aux_reg_log_factor(
+        f, t(x - f$stan_data$cov_center), which
+      )[, 1L])
+    }
+    d
+  })
   out <- cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
   moments <- intersect(c("mean", "sd", "between_var", "between_share"),
                        names(out))
@@ -888,6 +930,12 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
   cat("\nMixed posterior (between_var: variance of the per-imputation",
       "means;\nbetween_share: its part of the variance of the mixed draws):\n")
   print(params, row.names = FALSE)
+  at <- .mi_shape_profile(object)
+  if (!is.null(at) && any(grepl("^aux2?_val", params$variable))) {
+    cat(sprintf("Shapes (aux_val) at %s, the mean of the fits' centers.\n",
+                paste(names(at), signif(at, 4), sep = " = ",
+                      collapse = ", ")))
+  }
   if (!is.null(intercepts)) {
     cat("\nIntercepts per imputation (each fit centers the covariates at its",
         "own mean,\nso these are not mixed):\n")
