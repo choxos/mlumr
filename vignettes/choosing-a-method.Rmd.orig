@@ -238,7 +238,7 @@ forest_df <- with(comparison,
              est = LOR, lo = CI_lower, hi = CI_upper))
 mlumr_forest(forest_df, ref_line = 0,
              x = "Log odds ratio",
-             title = "Methods compared: contrasts with secukinumab 300 mg",
+             title = "Contrasts with secukinumab 300 mg by method",
              subtitle = "ML-UMR shown in two target populations")
 ```
 

@@ -596,47 +596,49 @@ appropriate method.</p>
 <span id="cb2-20"><a href="#cb2-20" tabindex="-1"></a>  <span class="at">iss_stage3 =</span> <span class="fu">distr</span>(qbern, <span class="at">prob =</span> iss_stage3_mean),</span>
 <span id="cb2-21"><a href="#cb2-21" tabindex="-1"></a>  <span class="at">response_cr_vgpr =</span> <span class="fu">distr</span>(qbern, <span class="at">prob =</span> response_cr_vgpr_mean),</span>
 <span id="cb2-22"><a href="#cb2-22" tabindex="-1"></a>  <span class="at">male =</span> <span class="fu">distr</span>(qbern, <span class="at">prob =</span> male_mean)))</span></code></pre></div>
-<div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a>fit_all <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(net_surv, <span class="at">model =</span> <span class="st">&quot;spfa&quot;</span>, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>,</span>
-<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>                 <span class="at">optimization =</span> <span class="st">&quot;all&quot;</span>,</span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>                 <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
-<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>                 <span class="at">refresh =</span> <span class="dv">0</span>)</span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 parallel chains...</span></span>
-<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 1852.9 seconds.</span></span>
-<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 1913.4 seconds.</span></span>
-<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 1959.7 seconds.</span></span>
-<span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 9019.0 seconds.</span></span>
-<span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
-<span id="cb3-13"><a href="#cb3-13" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 3686.2 seconds.</span></span>
-<span id="cb3-14"><a href="#cb3-14" tabindex="-1"></a><span class="co">#&gt; Total execution time: 9021.4 seconds.</span></span>
-<span id="cb3-15"><a href="#cb3-15" tabindex="-1"></a>fit_none <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(net_surv, <span class="at">model =</span> <span class="st">&quot;spfa&quot;</span>, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>,</span>
-<span id="cb3-16"><a href="#cb3-16" tabindex="-1"></a>                  <span class="at">optimization =</span> <span class="st">&quot;none&quot;</span>,</span>
-<span id="cb3-17"><a href="#cb3-17" tabindex="-1"></a>                  <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
-<span id="cb3-18"><a href="#cb3-18" tabindex="-1"></a>                  <span class="at">refresh =</span> <span class="dv">0</span>)</span>
-<span id="cb3-19"><a href="#cb3-19" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 parallel chains...</span></span>
-<span id="cb3-20"><a href="#cb3-20" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb3-21"><a href="#cb3-21" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 2682.1 seconds.</span></span>
-<span id="cb3-22"><a href="#cb3-22" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 2841.3 seconds.</span></span>
-<span id="cb3-23"><a href="#cb3-23" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 2841.9 seconds.</span></span>
-<span id="cb3-24"><a href="#cb3-24" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 10718.7 seconds.</span></span>
-<span id="cb3-25"><a href="#cb3-25" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb3-26"><a href="#cb3-26" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
-<span id="cb3-27"><a href="#cb3-27" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 4771.0 seconds.</span></span>
-<span id="cb3-28"><a href="#cb3-28" tabindex="-1"></a><span class="co">#&gt; Total execution time: 10722.2 seconds.</span></span>
-<span id="cb3-29"><a href="#cb3-29" tabindex="-1"></a><span class="co"># Rows of reconstructed data sent to the sampler under each setting.</span></span>
-<span id="cb3-30"><a href="#cb3-30" tabindex="-1"></a><span class="fu">c</span>(<span class="at">all =</span> fit_all<span class="sc">$</span>stan_data<span class="sc">$</span>n_agd, <span class="at">none =</span> fit_none<span class="sc">$</span>stan_data<span class="sc">$</span>n_agd)</span>
-<span id="cb3-31"><a href="#cb3-31" tabindex="-1"></a><span class="co">#&gt;  all none </span></span>
-<span id="cb3-32"><a href="#cb3-32" tabindex="-1"></a><span class="co">#&gt; 1122 1545</span></span>
-<span id="cb3-33"><a href="#cb3-33" tabindex="-1"></a>rmstd <span class="ot">&lt;-</span> <span class="cf">function</span>(fit) {</span>
-<span id="cb3-34"><a href="#cb3-34" tabindex="-1"></a>  <span class="fu">as.data.frame</span>(<span class="fu">marginal_effects</span>(fit, <span class="at">population =</span> <span class="st">&quot;Morgan2012&quot;</span>,</span>
-<span id="cb3-35"><a href="#cb3-35" tabindex="-1"></a>                                 <span class="at">effect =</span> <span class="st">&quot;rmstd&quot;</span>))[, <span class="fu">c</span>(<span class="st">&quot;contrast&quot;</span>, <span class="st">&quot;mean&quot;</span>,</span>
-<span id="cb3-36"><a href="#cb3-36" tabindex="-1"></a>                                                        <span class="st">&quot;sd&quot;</span>)]</span>
-<span id="cb3-37"><a href="#cb3-37" tabindex="-1"></a>}</span>
-<span id="cb3-38"><a href="#cb3-38" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="fu">merge</span>(<span class="fu">rmstd</span>(fit_all), <span class="fu">rmstd</span>(fit_none), <span class="at">by =</span> <span class="st">&quot;contrast&quot;</span>,</span>
-<span id="cb3-39"><a href="#cb3-39" tabindex="-1"></a>                   <span class="at">suffixes =</span> <span class="fu">c</span>(<span class="st">&quot;_all&quot;</span>, <span class="st">&quot;_none&quot;</span>)),</span>
-<span id="cb3-40"><a href="#cb3-40" tabindex="-1"></a>             <span class="at">digits =</span> <span class="dv">3</span>,</span>
-<span id="cb3-41"><a href="#cb3-41" tabindex="-1"></a>             <span class="at">caption =</span> <span class="st">&quot;RMST differences (months) in the population of Morgan2012 under two settings&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="co"># init = 0.1 keeps the chains from starting far away: age is in years, see</span></span>
+<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="co"># vignette(&quot;survival-outcomes&quot;).</span></span>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>fit_all <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(net_surv, <span class="at">model =</span> <span class="st">&quot;spfa&quot;</span>, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>,</span>
+<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>                 <span class="at">optimization =</span> <span class="st">&quot;all&quot;</span>, <span class="at">init =</span> <span class="fl">0.1</span>,</span>
+<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a>                 <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a>                 <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 parallel chains...</span></span>
+<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 2900.2 seconds.</span></span>
+<span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 2966.3 seconds.</span></span>
+<span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 2990.8 seconds.</span></span>
+<span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 3026.0 seconds.</span></span>
+<span id="cb3-13"><a href="#cb3-13" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb3-14"><a href="#cb3-14" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb3-15"><a href="#cb3-15" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 2970.8 seconds.</span></span>
+<span id="cb3-16"><a href="#cb3-16" tabindex="-1"></a><span class="co">#&gt; Total execution time: 3026.9 seconds.</span></span>
+<span id="cb3-17"><a href="#cb3-17" tabindex="-1"></a>fit_none <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(net_surv, <span class="at">model =</span> <span class="st">&quot;spfa&quot;</span>, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>,</span>
+<span id="cb3-18"><a href="#cb3-18" tabindex="-1"></a>                  <span class="at">optimization =</span> <span class="st">&quot;none&quot;</span>, <span class="at">init =</span> <span class="fl">0.1</span>,</span>
+<span id="cb3-19"><a href="#cb3-19" tabindex="-1"></a>                  <span class="at">chains =</span> <span class="dv">4</span>, <span class="at">iter =</span> <span class="dv">2000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>, <span class="at">seed =</span> <span class="dv">2026</span>,</span>
+<span id="cb3-20"><a href="#cb3-20" tabindex="-1"></a>                  <span class="at">refresh =</span> <span class="dv">0</span>)</span>
+<span id="cb3-21"><a href="#cb3-21" tabindex="-1"></a><span class="co">#&gt; Running MCMC with 4 parallel chains...</span></span>
+<span id="cb3-22"><a href="#cb3-22" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb3-23"><a href="#cb3-23" tabindex="-1"></a><span class="co">#&gt; Chain 3 finished in 3931.7 seconds.</span></span>
+<span id="cb3-24"><a href="#cb3-24" tabindex="-1"></a><span class="co">#&gt; Chain 1 finished in 3998.8 seconds.</span></span>
+<span id="cb3-25"><a href="#cb3-25" tabindex="-1"></a><span class="co">#&gt; Chain 2 finished in 4167.3 seconds.</span></span>
+<span id="cb3-26"><a href="#cb3-26" tabindex="-1"></a><span class="co">#&gt; Chain 4 finished in 4250.3 seconds.</span></span>
+<span id="cb3-27"><a href="#cb3-27" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb3-28"><a href="#cb3-28" tabindex="-1"></a><span class="co">#&gt; All 4 chains finished successfully.</span></span>
+<span id="cb3-29"><a href="#cb3-29" tabindex="-1"></a><span class="co">#&gt; Mean chain execution time: 4087.1 seconds.</span></span>
+<span id="cb3-30"><a href="#cb3-30" tabindex="-1"></a><span class="co">#&gt; Total execution time: 4251.4 seconds.</span></span>
+<span id="cb3-31"><a href="#cb3-31" tabindex="-1"></a><span class="co"># Rows of reconstructed data sent to the sampler under each setting.</span></span>
+<span id="cb3-32"><a href="#cb3-32" tabindex="-1"></a><span class="fu">c</span>(<span class="at">all =</span> fit_all<span class="sc">$</span>stan_data<span class="sc">$</span>n_agd, <span class="at">none =</span> fit_none<span class="sc">$</span>stan_data<span class="sc">$</span>n_agd)</span>
+<span id="cb3-33"><a href="#cb3-33" tabindex="-1"></a><span class="co">#&gt;  all none </span></span>
+<span id="cb3-34"><a href="#cb3-34" tabindex="-1"></a><span class="co">#&gt; 1122 1545</span></span>
+<span id="cb3-35"><a href="#cb3-35" tabindex="-1"></a>rmstd <span class="ot">&lt;-</span> <span class="cf">function</span>(fit) {</span>
+<span id="cb3-36"><a href="#cb3-36" tabindex="-1"></a>  <span class="fu">as.data.frame</span>(<span class="fu">marginal_effects</span>(fit, <span class="at">population =</span> <span class="st">&quot;Morgan2012&quot;</span>,</span>
+<span id="cb3-37"><a href="#cb3-37" tabindex="-1"></a>                                 <span class="at">effect =</span> <span class="st">&quot;rmstd&quot;</span>))[, <span class="fu">c</span>(<span class="st">&quot;contrast&quot;</span>, <span class="st">&quot;mean&quot;</span>,</span>
+<span id="cb3-38"><a href="#cb3-38" tabindex="-1"></a>                                                        <span class="st">&quot;sd&quot;</span>)]</span>
+<span id="cb3-39"><a href="#cb3-39" tabindex="-1"></a>}</span>
+<span id="cb3-40"><a href="#cb3-40" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="fu">merge</span>(<span class="fu">rmstd</span>(fit_all), <span class="fu">rmstd</span>(fit_none), <span class="at">by =</span> <span class="st">&quot;contrast&quot;</span>,</span>
+<span id="cb3-41"><a href="#cb3-41" tabindex="-1"></a>                   <span class="at">suffixes =</span> <span class="fu">c</span>(<span class="st">&quot;_all&quot;</span>, <span class="st">&quot;_none&quot;</span>)),</span>
+<span id="cb3-42"><a href="#cb3-42" tabindex="-1"></a>             <span class="at">digits =</span> <span class="dv">3</span>,</span>
+<span id="cb3-43"><a href="#cb3-43" tabindex="-1"></a>             <span class="at">caption =</span> <span class="st">&quot;RMST differences (months) in the population of Morgan2012 under two settings&quot;</span>)</span></code></pre></div>
 <table>
 <caption>RMST differences (months) in the population of Morgan2012 under
 two settings</caption>
@@ -659,31 +661,31 @@ two settings</caption>
 <tbody>
 <tr class="odd">
 <td align="left">Attal2012 (Len) vs Morgan2012 (Thal)</td>
-<td align="right">-2.502</td>
+<td align="right">-2.582</td>
+<td align="right">1.665</td>
+<td align="right">-2.595</td>
 <td align="right">1.672</td>
-<td align="right">-2.549</td>
-<td align="right">1.714</td>
 </tr>
 <tr class="even">
 <td align="left">Jackson2019 (Len) vs Morgan2012 (Thal)</td>
-<td align="right">6.007</td>
-<td align="right">1.010</td>
-<td align="right">5.982</td>
-<td align="right">0.997</td>
+<td align="right">5.975</td>
+<td align="right">1.040</td>
+<td align="right">5.947</td>
+<td align="right">0.998</td>
 </tr>
 <tr class="odd">
 <td align="left">McCarthy2012 (Len) vs Morgan2012 (Thal)</td>
-<td align="right">2.720</td>
-<td align="right">1.559</td>
-<td align="right">2.671</td>
-<td align="right">1.572</td>
+<td align="right">2.689</td>
+<td align="right">1.615</td>
+<td align="right">2.675</td>
+<td align="right">1.583</td>
 </tr>
 <tr class="even">
 <td align="left">Palumbo2014 (Len) vs Morgan2012 (Thal)</td>
-<td align="right">-3.716</td>
+<td align="right">-3.822</td>
+<td align="right">2.163</td>
+<td align="right">-3.824</td>
 <td align="right">2.167</td>
-<td align="right">-3.798</td>
-<td align="right">2.172</td>
 </tr>
 </tbody>
 </table>

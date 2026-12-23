@@ -236,34 +236,36 @@ net_surv <- suppressWarnings(add_integration(
 
 
 ``` r
+# init = 0.1 keeps the chains from starting far away: age is in years, see
+# vignette("survival-outcomes").
 fit_all <- mlumr(net_surv, model = "spfa", distribution = "weibull",
-                 optimization = "all",
+                 optimization = "all", init = 0.1,
                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                  refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 4 finished in 1852.9 seconds.
-#> Chain 3 finished in 1913.4 seconds.
-#> Chain 1 finished in 1959.7 seconds.
-#> Chain 2 finished in 9019.0 seconds.
+#> Chain 1 finished in 2900.2 seconds.
+#> Chain 4 finished in 2966.3 seconds.
+#> Chain 3 finished in 2990.8 seconds.
+#> Chain 2 finished in 3026.0 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 3686.2 seconds.
-#> Total execution time: 9021.4 seconds.
+#> Mean chain execution time: 2970.8 seconds.
+#> Total execution time: 3026.9 seconds.
 fit_none <- mlumr(net_surv, model = "spfa", distribution = "weibull",
-                  optimization = "none",
+                  optimization = "none", init = 0.1,
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026,
                   refresh = 0)
 #> Running MCMC with 4 parallel chains...
 #> 
-#> Chain 4 finished in 2682.1 seconds.
-#> Chain 3 finished in 2841.3 seconds.
-#> Chain 1 finished in 2841.9 seconds.
-#> Chain 2 finished in 10718.7 seconds.
+#> Chain 3 finished in 3931.7 seconds.
+#> Chain 1 finished in 3998.8 seconds.
+#> Chain 2 finished in 4167.3 seconds.
+#> Chain 4 finished in 4250.3 seconds.
 #> 
 #> All 4 chains finished successfully.
-#> Mean chain execution time: 4771.0 seconds.
-#> Total execution time: 10722.2 seconds.
+#> Mean chain execution time: 4087.1 seconds.
+#> Total execution time: 4251.4 seconds.
 # Rows of reconstructed data sent to the sampler under each setting.
 c(all = fit_all$stan_data$n_agd, none = fit_none$stan_data$n_agd)
 #>  all none 
@@ -285,10 +287,10 @@ Table: RMST differences (months) in the population of Morgan2012 under two setti
 
 |contrast                                | mean_all| sd_all| mean_none| sd_none|
 |:---------------------------------------|--------:|------:|---------:|-------:|
-|Attal2012 (Len) vs Morgan2012 (Thal)    |   -2.502|  1.672|    -2.549|   1.714|
-|Jackson2019 (Len) vs Morgan2012 (Thal)  |    6.007|  1.010|     5.982|   0.997|
-|McCarthy2012 (Len) vs Morgan2012 (Thal) |    2.720|  1.559|     2.671|   1.572|
-|Palumbo2014 (Len) vs Morgan2012 (Thal)  |   -3.716|  2.167|    -3.798|   2.172|
+|Attal2012 (Len) vs Morgan2012 (Thal)    |   -2.582|  1.665|    -2.595|   1.672|
+|Jackson2019 (Len) vs Morgan2012 (Thal)  |    5.975|  1.040|     5.947|   0.998|
+|McCarthy2012 (Len) vs Morgan2012 (Thal) |    2.689|  1.615|     2.675|   1.583|
+|Palumbo2014 (Len) vs Morgan2012 (Thal)  |   -3.822|  2.163|    -3.824|   2.167|
 
 
 

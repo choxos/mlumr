@@ -201,8 +201,8 @@ ggsurvfit::survfit2(survival::Surv(eventtime, status) ~ arm, data = km_obs) |>
   ggsurvfit::ggsurvfit(linewidth = 0.7) +
   ggsurvfit::add_censor_mark(shape = 3, size = 1.2, alpha = 0.5) +
   ggsurvfit::add_risktable(risktable_stats = "n.risk", size = 3) +
-  scale_color_manual(values = arm_cols) +
-  scale_fill_manual(values = arm_cols) +
+  scale_color_manual(values = arm_cols, guide = guide_legend(nrow = 2)) +
+  scale_fill_manual(values = arm_cols, guide = guide_legend(nrow = 2)) +
   scale_x_continuous(breaks = seq(0, 70, 10)) +
   scale_y_continuous(
     breaks = seq(0, 1, 0.1),                       # gridline at every 0.1
@@ -599,8 +599,7 @@ forest_df <- rbind(
 mlumr_forest(forest_df, ref_line = 0,
              x = "RMST difference (months)",
              title = "Restricted mean survival time difference",
-             subtitle = sprintf(paste0("Every ML-UMR fit and the STC benchmark,",
-                                       " integrated to tau = %.4g months"),
+             subtitle = sprintf("ML-UMR and STC, integrated to tau = %.4g months",
                                 tau_rmst))
 ```
 
@@ -817,15 +816,19 @@ basis functions in each arm; `make_knots(aux_regression = )` returns them.
 
 The choice of survival baseline (parametric versus flexible) is itself a model
 comparison. We compare the Weibull and M-spline fits by leave-one-out
-cross-validation; a lower `looic` favors the more flexible baseline when the
-hazard shape departs from the Weibull form:
+cross-validation. The table puts the fit that predicts better first, and
+`elpd_diff` says how far the other falls short of it; the flexible baseline
+pulls ahead when the hazard shape departs from the Weibull form:
 
 ```{r compare}
 compare_models(Weibull = fit_weibull, MSpline = fit_mspline, criterion = "loo")
 ```
 
+The difference is small beside its standard error, so the criterion does not
+tell the two baselines apart in these data.
+
 The Weibull fit's own standardized effects, in both populations, so the
-baseline-shape choice can be judged on the estimand and not only on `looic`:
+baseline-shape choice can be judged on the estimand and not only on `elpd_diff`:
 
 ```{r weibull-effects}
 knitr::kable(effects_in(fit_weibull, targets), digits = 3,

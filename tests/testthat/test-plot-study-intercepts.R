@@ -85,6 +85,8 @@ test_that("the layers carry each study's intercept and its treatment's laws", {
   # axis.
   expect_identical(p$labels$colour, "Treatment")
   expect_identical(levels(p$data$by), unique(mu$study))
+  # The caption is broken into lines that fit beside the legend.
+  expect_lte(max(nchar(strsplit(p$labels$caption, "\n")[[1L]])), 80L)
 })
 
 test_that("the response scale maps every number by the inverse link", {

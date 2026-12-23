@@ -608,6 +608,8 @@ test_that("the arms of one treatment in one population are separate curves", {
   expect_true("linetype" %in% names(p$layers[[2]]$mapping))
   expect_false("linetype" %in% names(p$layers[[1]]$mapping))
   expect_identical(p$labels$linetype, "Study")
+  # The legends of the studies and of the treatments share one figure width.
+  expect_identical(p$theme$legend.box, "vertical")
 })
 
 test_that("a prediction with one arm per treatment looks as before", {
