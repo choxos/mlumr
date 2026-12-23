@@ -545,9 +545,9 @@ for the aggregate studies, each row carrying its study label in a `study`
 column. The result is data of a second shape, with a table of treatments, of
 studies and of arms, an arm being one treatment in one study. `mlumr()` fits it
 for the binomial, normal, Poisson, negative binomial, survival and ordered
-families when it holds two or more treatments and both patient-level and
-aggregate data; the binomial, normal, Poisson and negative binomial families can
-also be fitted from aggregate data alone (see `vignette("choosing-a-method")`).
+families when it holds two or more treatments and aggregate data. Patient-level
+data are not required, except for ordered data with covariates;
+`vignette("choosing-a-method")` shows a fit of aggregate data alone.
 `naive()` and `stc()` compare its arms.
 
 Two conventions decide how the results read. Treatments are numbered in the
