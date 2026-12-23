@@ -261,8 +261,8 @@
 #'   * `family = "ordered"`: the gaps between successive cut points of each
 #'     set. `NULL` (the default) is the anchored conditional Dirichlet: at
 #'     the linear predictor `g((C - 1) / C)` the categories above the first
-#'     share their probability `(C - 1) / C` by a flat Dirichlet, which
-#'     puts no category near zero. A prior given here is put on each gap
+#'     share their probability `(C - 1) / C` by a flat Dirichlet: every way
+#'     to share it is equally likely. A prior given here is put on each gap
 #'     independently instead.
 #'   * Other families have no auxiliary parameter; a prior given warns and
 #'     is ignored.
@@ -292,15 +292,15 @@
 #'   shape. With two treatments each study contributes one arm, so `".trt"`
 #'   builds the model of `".study"`, and in general a study-specific and a
 #'   treatment-specific baseline shape cannot be told apart when every
-#'   treatment has one study. Each flexible baseline has spline coefficients
-#'   of its own, which its own arms must determine: the fit warns when no arm
-#'   of a baseline is at risk where one of its spline columns is positive
-#'   (possible under `aux_regression`, whose knots are common to every
-#'   baseline), or when its arms are observed over disjoint columns, since
-#'   the priors then decide the baseline there. A stratified fit carries
-#'   each arm's shape with its treatment when predictions are transported;
-#'   where that is doubtful, prefer the RMST estimands and report both
-#'   settings. With a
+#'   study has one treatment and every treatment one study. Each flexible
+#'   baseline has spline coefficients of its own, which its own arms must
+#'   determine: the fit warns when no arm of a baseline is at risk where one
+#'   of its spline columns is positive (possible under `aux_regression`,
+#'   whose knots are common to every baseline), or when its arms are observed
+#'   over disjoint columns, since the priors then decide the baseline there.
+#'   A stratified fit carries each arm's shape with its treatment when
+#'   predictions are transported; where that is doubtful, prefer the RMST
+#'   estimands and report both settings. With a
 #'   shape per study or treatment the marginal hazard ratio varies with
 #'   time and has no default time: [marginal_effects()] reports it only at
 #'   the `at_time` given.
@@ -339,7 +339,9 @@
 #'   `prior_intercept` then applies to the intercepts at that profile, the
 #'   reported intercepts (and the treatment differences of a relaxed model)
 #'   are those at that profile, and the marginal estimands move with the
-#'   profile only through that prior. The profile is stored as
+#'   profile only through the priors that are stated at it: that of the
+#'   intercepts, `prior_trt` in a relaxed model, and that of the baseline
+#'   shape under `aux_regression`. The profile is stored as
 #'   `fit$stan_data$cov_center`.
 #'
 #'   With `TRUE` the profile is the pooled mean of the patients' covariates
@@ -405,11 +407,12 @@
 #'   while agreeing in distribution. `"reuse"` is the computation of the 0.2.1
 #'   default. `"all"` gives the same computation when the comparator data hold
 #'   no ties, and so does `"tieagg"` for `"none"`. `"none"` repeats the order
-#'   of computation of releases before 0.2.1, for benchmarking. It reproduces
-#'   an earlier fit (which also requires the same Stan version, compiler, and
-#'   seed) for the Weibull, exponential, Gompertz, log-normal, log-logistic and
+#'   of computation of releases before 0.2.1, for benchmarking: exactly for
+#'   the Weibull, exponential, Gompertz, log-normal, log-logistic and
 #'   M-spline baselines away from overflowing cumulative hazards; 0.2.1 changed
 #'   the gamma and generalized gamma computations to correct their gradients.
+#'   To reproduce an earlier fit, the Stan version, compiler, seed,
+#'   integration points and `rmst_horizon` must be those of that fit too.
 #'
 #'   `TRUE` and `FALSE` are accepted with the meaning they had in 0.2.1, where
 #'   the argument was logical: `"reuse"` and `"none"`. See
@@ -625,7 +628,8 @@
 #'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names
 #'   that are not covariates of the model; `knots` given by study or group.
 #'   Under proportional hazards the marginal hazards of two arms are then
-#'   not proportional in any population, so the marginal hazard ratio has no
+#'   not proportional in any population whose covariates vary, so the
+#'   marginal hazard ratio has no
 #'   default time: [marginal_effects()] reads it at a positive `at_time`, or
 #'   `effect = "chr"` gives the cumulative hazard ratio at the RMST horizon;
 #'   for an accelerated failure time distribution the scalar effect is the
@@ -777,9 +781,10 @@
 #' each row's spline basis is evaluated on its group's knots. Under
 #' `intercepts = "treatment"`, `aux_by = ".study"` is refused when a
 #' treatment has studies of its own, since one intercept cannot carry a
-#' shape per study. With one study per treatment a study's shape and its
-#' treatment's are one parameter, so `".trt"` and `".study"` give the same
-#' fit, and predicting a treatment in another population carries its shape
+#' shape per study. With one study per treatment and one treatment per study
+#' a study's shape and its treatment's are one parameter, so `".trt"` and
+#' `".study"` give the same fit, and predicting a treatment in another
+#' population carries its shape
 #' with it; a note says so once per session. The fit keeps
 #' `surv_pop[a,p,r]`, `haz_pop[a,p,r]` and `cumhaz_pop[a,p,r]`, the
 #' standardized survival, hazard and cumulative hazard of intercept `a` in
@@ -870,8 +875,9 @@
 #' `inv_sqrt_phi = 1 / sqrt(phi)` is the standard deviation of the gamma
 #' multiplier on the patient's rate. Its prior is `prior_aux`; the Poisson
 #' model is `inv_sqrt_phi = 0`. `phi` is stored next to it; read it by its
-#' quantiles, because its posterior has no mean while the Poisson model is
-#' not ruled out. An aggregate row's total count is given the negative
+#' quantiles, because under the default prior its posterior has no mean while
+#' the Poisson model is not ruled out. An aggregate row's total count is given
+#' the negative
 #' binomial distribution with the mean and the variance that the sum over
 #' its `outcome_n` patients has given their covariates, with the row's
 #' exposure divided equally among them and with the `phi` of the individual

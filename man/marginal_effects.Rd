@@ -148,9 +148,9 @@ table adds \code{cut} (\code{"at least <category>"}) and \code{category} after
 \code{"log odds"}, \code{"probability"}, \code{"log probability"} or \code{"mean"}. Each
 effect at cut \code{k} is the binary effect of the dichotomy
 "at least category \code{k + 1}" (see "Ordered categorical outcomes" in
-\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}); under shared cut points and slopes the
-conditional log odds ratio is the same at every cut, but the marginal
-one is not, since odds ratios are not collapsible.
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}); with the logit link and shared cut points and
+slopes the conditional log odds ratio is the same at every cut, but the
+marginal one is not, since odds ratios are not collapsible.
 }
 \description{
 Extract marginal treatment effects from a fitted ML-UMR model. For
@@ -187,7 +187,8 @@ previous default reported for two treatments is
 \code{marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])}.
 Under a shape regression (\code{aux_regression}) the shape varies with the
 covariates, so the hazards of two arms are not proportional in any
-population, even with one shared shape: the hazard ratio has no default
+population whose covariates vary, even with one shared shape: the hazard
+ratio has no default
 time, as between different shapes, \code{at_time = 0} is refused, and a
 positive \code{at_time} or \code{effect = "chr"} reads it. For the Gompertz the
 limit at the start of follow-up exists, and it is not offered under a

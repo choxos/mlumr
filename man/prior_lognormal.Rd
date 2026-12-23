@@ -27,8 +27,10 @@ parameter. \code{prior_log_student_t()} puts a Student t on the log, whose
 heavier tails allow for values far from \code{exp(meanlog)}. Both are for the
 positive parameters: \code{prior_sigma}, \code{prior_aux}, \code{prior_aux2},
 \code{prior_smooth}, \code{prior_aux_reg_smooth} and \code{prior_het} in \code{\link[=mlumr]{mlumr()}}.
-Unlike a half-normal they have no density at zero, so they state that the
-parameter is away from zero and roughly where. A log-normal is the usual
+Unlike a half-normal, a log-normal has no density at zero, so it states that
+the parameter is away from zero and roughly where. The log Student t is less
+strict: its density rises again very close to zero, with little probability
+there. A log-normal is the usual
 form of an empirical prior for a between-study SD, for example
 \code{prior_het = prior_lognormal(meanlog, sdlog)} with values published for
 the outcome type.

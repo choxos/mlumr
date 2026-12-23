@@ -438,7 +438,11 @@
   invisible(TRUE)
 }
 
-#' Warn when a hierarchical prior rests on few studies per treatment
+#' Warn when few studies inform the between-study SD
+#'
+#' The SD is common to the treatments, so what informs it is the number of
+#' studies beyond the first of each treatment, over all of them. A treatment
+#' with few studies has an uncertain mean, which its interval shows.
 #'
 #' Not called by the layout builder, so that a fit warns once: [mlumr()]
 #' calls it when it fits hierarchical intercepts.
@@ -447,12 +451,12 @@
   n_studies <- vapply(treatments, function(t) {
     length(unique(arms$study[arms$treatment == t]))
   }, integer(1))
-  few <- treatments[n_studies < 3L]
-  if (length(few)) {
-    warning(sprintf(paste0("Hierarchical intercepts with fewer than three ",
-                           "studies of a treatment (%s): the between-study SD ",
-                           "is then informed mostly by its prior."),
-                    paste(few, collapse = ", ")), call. = FALSE)
+  repeats <- sum(n_studies - 1L)
+  if (repeats < 5L) {
+    warning("The between-study SD of hierarchical intercepts is learned from ",
+            "the studies beyond the first of each treatment, here ", repeats,
+            " in all: with fewer than five its prior carries much of the ",
+            "posterior.", call. = FALSE)
   }
   invisible(TRUE)
 }

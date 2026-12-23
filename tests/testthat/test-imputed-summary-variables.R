@@ -67,6 +67,9 @@ test_that("an imputed fit shows every parameter one fit shows, for every family"
     expect_true(length(one) > 0L, label = nm)
     expect_identical(setdiff(one, imputed), character(0), label = nm)
   }
+  # summary() lists phi beside 1 / sqrt(phi), as for two treatments.
+  out <- utils::capture.output(summary(fits$negbinomial))
+  expect_true(any(grepl("^ *phi\\[1\\]", out)))
   # The free cut points of an ordered fit are among them, mixed.
   ordered <- .copies_as_imputed(fits$ordered)
   mixed <- .mi_tables(ordered, c(0.025, 0.5, 0.975))$parameters$variable
