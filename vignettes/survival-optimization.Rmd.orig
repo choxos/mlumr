@@ -11,7 +11,6 @@ knitr::opts_chunk$set(
   comment = "#>",
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -408,14 +407,17 @@ distribution is always explored by Markov chain Monte Carlo sampling.
 There are three reasons to choose a setting other than the default:
 
 * to benchmark the optimizations, as in the study below;
-* to repeat the computation of 0.2.1 with `optimization = "reuse"`. With
-  the same Stan version, compiler, and seed, this reproduces a survival fit
-  made with 0.2.1;
+* to repeat the computation of 0.2.1 with `optimization = "reuse"`;
 * to repeat the computation of a release before 0.2.1 with
-  `optimization = "none"`. This reproduces a fit made with such a release in
-  the same way, except for the gamma and generalized gamma distributions and
-  for evaluations where a cumulative hazard overflows; 0.2.1 changed those
-  computations to correct their gradients.
+  `optimization = "none"`, except for the gamma and generalized gamma
+  distributions and for evaluations where a cumulative hazard overflows; 0.2.1
+  changed those computations to correct their gradients.
+
+The setting chooses the computation only. To reproduce a fit of an earlier
+release, also use the same Stan version, compiler, and seed, build the
+integration points as that release did (`construction` and `n_int` in
+`add_integration()`), and give its RMST horizon as `rmst_horizon`: the defaults
+of both have changed since.
 
 Data without tied pseudo-individuals are sent to the sampler unchanged under
 every setting, so for them `"all"` computes exactly as `"reuse"`, and
@@ -517,6 +519,85 @@ each of 76 test cases, the log density, its gradient, the parameter
 transforms, and every generated quantity against the 0.2.0 models, with
 predictor reuse on and off and, for the 24 cases with ties, with tied rows
 merged and not.
+
+## Several treatments
+
+The argument applies in the same way to survival data of more than two
+treatments or studies (see `vignette("survival-outcomes")`). There each
+reconstructed curve is one arm, with the integration points of its study, its
+study's (or treatment's) intercept and the baseline shape of its group under
+`aux_by`. Predictor reuse computes the linear predictors of each arm at its
+points once per evaluation of the log density and shares them between the
+arm's pseudo-individuals. Tie aggregation merges pseudo-individuals of one arm
+with the same event indicator and times; rows of different arms are never
+merged, since their likelihood terms differ. The pointwise log-likelihood of
+the model criteria still has one term per pseudo-individual.
+
+The timing study below fits two-treatment data only. The reasoning of the two
+sections above holds arm by arm, so a fit of several reconstructed arms should
+save in proportion to the products and the tied rows it removes, but the study
+does not measure it.
+
+The example fits the myeloma data of `vignette("survival-outcomes")`, three
+studies with patients and two reconstructed curves, under the default and under
+`optimization = "none"`. The first sends one row for each group of tied
+pseudo-individuals, the second every pseudo-individual; the two posteriors are
+the same, so their summaries differ by Monte Carlo error only.
+
+> **Hypothetical single-arm trials.** All five are randomized trials. Their
+> control arms are dropped and the one arm left of each is read as a single-arm
+> trial, with an intercept of its own, only to illustrate. In practice,
+> connected randomized trials should be analyzed with ML-NMR (for example with
+> `multinma`) or another appropriate method.
+
+```{r opt-several-data}
+library(mlumr)
+covs <- c("age", "iss_stage3", "response_cr_vgpr", "male")
+agd <- merge(ndmm_studies_agd, ndmm_studies_agd_covs, by = c("study", "treatment"))
+net_surv <- combine_data(
+  ipd = unname(lapply(split(ndmm_studies_ipd, ndmm_studies_ipd$study), set_ipd,
+                      treatment = "treatment", covariates = covs,
+                      family = "survival", time = "eventtime",
+                      status = "status", study = "study")),
+  agd = unname(lapply(split(agd, agd$study), set_agd_surv,
+                      treatment = "treatment", time = "eventtime",
+                      status = "status", study = "study",
+                      cov_means = c("age_mean", "iss_stage3_prop",
+                                    "response_cr_vgpr_prop", "male_prop"),
+                      cov_sds = c("age_sd", NA, NA, NA),
+                      cov_types = c("continuous", "binary", "binary", "binary"))))
+# 64 points, as in vignette("survival-outcomes"), which checks them.
+net_surv <- suppressWarnings(add_integration(
+  net_surv, n_int = 64,
+  age = distr(qgamma, mean = age_mean, sd = age_sd),
+  iss_stage3 = distr(qbern, prob = iss_stage3_mean),
+  response_cr_vgpr = distr(qbern, prob = response_cr_vgpr_mean),
+  male = distr(qbern, prob = male_mean)))
+```
+
+```{r opt-several-optimization}
+# init = 0.1 keeps the chains from starting far away: age is in years, see
+# vignette("survival-outcomes").
+fit_all <- mlumr(net_surv, model = "spfa", distribution = "weibull",
+                 optimization = "all", init = 0.1,
+                 chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                 refresh = 0)
+fit_none <- mlumr(net_surv, model = "spfa", distribution = "weibull",
+                  optimization = "none", init = 0.1,
+                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                  refresh = 0)
+# Rows of reconstructed data sent to the sampler under each setting.
+c(all = fit_all$stan_data$n_agd, none = fit_none$stan_data$n_agd)
+rmstd <- function(fit) {
+  as.data.frame(marginal_effects(fit, population = "Morgan2012",
+                                 effect = "rmstd"))[, c("contrast", "mean",
+                                                        "sd")]
+}
+knitr::kable(merge(rmstd(fit_all), rmstd(fit_none), by = "contrast",
+                   suffixes = c("_all", "_none")),
+             digits = 3,
+             caption = "RMST differences (months) in the population of Morgan2012 under two settings")
+```
 
 ## Simulation design
 

@@ -14,7 +14,6 @@ knitr::opts_chunk$set(
   # broken chunk, so fail the build instead.
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -30,233 +29,404 @@ options(width = 100, rstan_refresh = 0,
         rmarkdown.html_vignette.check_title = FALSE)
 ```
 
-```{r packages, message = FALSE}
+```{r cont-packages, message = FALSE}
 library(mlumr)
 library(ggplot2)
 options(mc.cores = parallel::detectCores())
 ```
 
-This vignette is a complete worked example of an **unanchored** indirect
-comparison for a **continuous** endpoint, using mlumr's bundled `shoulder_ipd`
-and `shoulder_agd` example data. It is the continuous-outcome analogue of
-`vignette("binary-outcomes")`; for the shared data-preparation machinery see
-`vignette("data-preparation")`, for sampler/prior/diagnostic detail see
-`vignette("fitting-and-diagnostics")`, and for how to choose between methods see
-`vignette("choosing-a-method")`.
+This vignette is a complete worked example of **unanchored** indirect
+comparisons for a **continuous** endpoint: five classes of treatment for chronic
+low back pain, compared on pain intensity in 14 trials, with mlumr's bundled
+`pain_studies_ipd` and `pain_studies_agd` example data. It is the
+continuous-outcome analogue of `vignette("binary-outcomes")`; for the shared
+data-preparation machinery see `vignette("data-preparation")`, for
+sampler/prior/diagnostic detail see `vignette("fitting-and-diagnostics")`, and
+for how to choose between methods see `vignette("choosing-a-method")`. The
+smallest case, one study of patients against one aggregate study, closes the
+article.
 
-> **Simulated data.** `shoulder_ipd` / `shoulder_agd` are *simulated* (not real
-> patient records): they are generated with the `synthpop` package (sequential
-> CART) [@Nowok2016] from the FIMPACT 10-year shoulder trial [@Fimpact2025]
-> (dataset CC BY 4.0), preserving its covariate and covariate-outcome
-> relationships (fidelity validated with the `syntheticdata` package), much as
-> `multinma` builds its own example data. The two trial arms are treated as
-> separate single-arm sources to illustrate an unanchored comparison; in a real
-> ML-UMR application the comparator would come from a different study.
+> **About these data.** The aggregate rows, 15 arms of 12 trials, are typed from
+> the reports of the trials, each cited in `?pain_studies_agd`. The trials were
+> found through a network meta-analysis of conservative treatments
+> [@Belavy2026]. The patients are **simulated**. Two more trials, Saper 2017
+> [@Saper2017] and Vibe Fersum 2013 [@VibeFersum2013], stand in for studies with
+> patient data: every patient of their arms is simulated so that the arm
+> reproduces its reported number of patients and of women, and its means and SDs
+> of pain at follow-up, baseline pain and age. The effects of these covariates
+> on the simulated pain were chosen for this example, the same in every arm. A
+> few SDs of the aggregate rows are derived, not reported; columns of the data
+> mark them. The trials were chosen partly because their reports are free to
+> read, so nothing here is a summary of the evidence on back pain.
 >
-> **Hypothetical single-arm trials.** FIMPACT is a randomized trial. Treating its
-> ASD and exercise therapy arms as two separate sources turns them into
-> hypothetical single-arm trials and leaves fully disconnected evidence; we do
-> this only to illustrate ML-UMR. In practice, randomized trials should never be
-> analyzed this way: the randomized comparison, or ML-NMR or another
-> appropriate method when trials are connected through a common arm, should be
-> used for them. ML-UMR should only be used for fully unanchored, single-arm
-> comparisons.
+> **Hypothetical single-arm trials.** All 14 are randomized trials. Here their
+> arms of usual care, sham treatment, waiting lists and conventional
+> physiotherapy are dropped and each remaining arm is read as a single-arm trial,
+> only to illustrate ML-UMR. The arms of one trial keep its study label, but each
+> arm gets an intercept of its own, so the randomization between them is not
+> used: mlumr has no likelihood for relative effects. In practice, randomized
+> trials should never be analyzed this way: ML-NMR (for example with `multinma`)
+> or another appropriate method should be used for them. ML-UMR should only be
+> used for fully unanchored, single-arm comparisons.
 
 ## The clinical question
 
-We want the relative efficacy of two treatments for subacromial shoulder pain on
-**pain on activity** (a visual analogue scale, VAS 0-100, lower = better) at 24
-months, when:
+We want the relative efficacy of conservative treatments on **pain intensity**,
+on a scale of 0 to 100 (lower is better), 4 to 13 weeks after they begin.
+The treatments are five classes: `Exercise`, `Education`, `Manual` (manual
+therapy), `Psychological` and `Multidisciplinary`.
 
-* **Index (IPD).** We hold individual patient data for **arthroscopic subacromial
-  decompression** (`ASD`).
-* **Comparator (AgD).** Only published aggregate data are available for
-  **exercise therapy** (`ET`): an arm mean, its standard error, and a
-  baseline-characteristics table.
+* **Patient-level data (IPD).** Two studies: Saper 2017 (`Exercise`, a yoga
+  class, and `Education`, a self-care book) and Vibe Fersum 2013 (`Manual` and
+  `Psychological`), one pain score per patient.
+* **Aggregate data (AgD).** 12 studies publish the number of patients, the mean
+  pain with its SD, and a baseline table for each arm. `Multidisciplinary` is
+  known from aggregate data alone.
 
-The two arms come from single-arm sources with no common comparator, so the
-comparison is **unanchored** and relies on the conditional-constancy /
-shared-prognostic-factor assumptions discussed in `vignette("introduction")`.
-ML-UMR adjusts for cross-trial differences in prognostic factors by standardizing
-the IPD model to the comparator population (and vice versa).
+Without the control arms the comparison between studies is **unanchored** and
+relies on the conditional-constancy / shared-prognostic-factor assumptions
+discussed in `vignette("introduction")`. ML-UMR adjusts for differences between
+the study populations in prognostic factors by standardizing every arm's model
+to one named population.
 
 ## The ML-UMR model
 
-On the index IPD, ML-UMR fits a linear (identity-link) model for the mean
-outcome,
-$$\mathbb{E}[y_{ik}\mid x_i]=\mu_k+x_i^\top\beta_k,\qquad y_{ik}\sim\mathrm{N}(\mu_k+x_i^\top\beta_k,\ \sigma^2),$$
-where $\mu_k$ is a treatment-specific intercept and $\beta_k$ the vector of
-prognostic-factor coefficients. The aggregate comparator does not contribute
-patient rows; instead its likelihood is the individual model **integrated over
-the comparator covariate distribution** $f_{\text{AgD}}(x)$ implied by the
-published moments,
-$$\bar\theta_k=\mathbb{E}[Y\mid \text{AgD population}]=\int(\mu_k+x^\top\beta_k)\,f_{\text{AgD}}(x)\,dx,$$
+On the patient-level studies, ML-UMR fits a linear (identity-link) model for the
+mean outcome,
+$$\mathbb{E}[y_{ia}\mid x_i]=\mu_a+x_i^\top\beta_{k(a)},\qquad y_{ia}\sim\mathrm{N}(\mu_a+x_i^\top\beta_{k(a)},\ \sigma^2),$$
+where $\mu_a$ is the intercept of arm $a$, a treatment within a study, and
+$\beta_{k(a)}$ the vector of prognostic-factor coefficients of its treatment
+$k(a)$. An aggregate arm does not contribute patient rows; instead its
+likelihood is the individual model **integrated over the covariate
+distribution** $f_a(x)$ of that arm implied by the published moments,
+$$\bar\theta_a=\int(\mu_a+x^\top\beta_{k(a)})\,f_a(x)\,dx,$$
 which mlumr approximates with quasi-Monte Carlo integration points (see *Setting
-up the ML-UMR data*). This is the same population-adjustment device as ML-NMR
-[@Phillippo2020], specialized to the unanchored two-study case.
+up the ML-UMR data*). The reported mean of the arm is normal around
+$\bar\theta_a$ with its reported standard error. This is the same
+population-adjustment device as ML-NMR [@Phillippo2020], specialized to
+unanchored evidence.
 
 Two variants differ only in how the prognostic effects are shared across
 treatments:
 
-* **SPFA** (shared prognostic factors) assumes $\beta_{\text{index}}=\beta_{\text{comparator}}=\beta$, the conditional-constancy / shared-effect-modifier assumption.
-* **Relaxed** frees them, $\beta_{\text{index}}\neq\beta_{\text{comparator}}$, allowing effect modification at the cost of identifiability (the comparator coefficients are informed only by the single AgD likelihood term).
+* **SPFA** (shared prognostic factors) assumes $\beta_k=\beta$ for every
+  treatment, the conditional-constancy / shared-effect-modifier assumption.
+* **Relaxed** gives treatments, or classes of treatments, slopes of their own,
+  allowing effect modification at the cost of identifiability.
 
 Because the identity link is linear, the mean difference is **collapsible**:
 the integral above passes through the linear predictor unchanged, so under SPFA
-the index- and comparator-population effects *coincide* and differ only under
+the effects in any two populations *coincide*, and they differ only under
 genuine effect modification (the relaxed model). This is the simplest family in
 mlumr precisely because no aggregation bias arises from a nonlinear link
 (contrast the log odds ratio in `vignette("binary-outcomes")`).
 
-```{r data}
-data("shoulder_ipd")     # index IPD (ASD), bundled with mlumr
-data("shoulder_agd")     # comparator AgD (ET)
+## The data
 
-covariates <- c("age", "baseline_vas")   # baseline pain is the key prognostic
+```{r cont-data}
+data("pain_studies_ipd")   # simulated patients of two trials
+data("pain_studies_agd")   # reported arms of 12 trials
+
+covariates <- c("baseline", "female")   # baseline pain is the key prognostic
+treatments <- c("Exercise", "Education", "Manual", "Psychological",
+                "Multidisciplinary")
 ```
 
-A glimpse of the index IPD (one row per patient) and the single aggregate
-comparator row:
+A glimpse of the individual patient data (one row per patient) and the aggregate
+rows, one per arm:
 
-```{r data-head}
-knitr::kable(head(shoulder_ipd), caption = "Index IPD (ASD), first rows")
-knitr::kable(shoulder_agd[, c("treatment", "n", "y_mean", "y_se",
-                              "age_mean", "baseline_vas_mean")],
-   caption = "Comparator AgD (ET)")
+```{r cont-data-head}
+knitr::kable(head(pain_studies_ipd), row.names = FALSE,
+             caption = "Patient-level data (simulated), first rows")
+knitr::kable(pain_studies_agd[, c("study", "treatment", "week", "n",
+                                  "pain_mean", "pain_se", "baseline_mean",
+                                  "baseline_sd", "female_mean")],
+             digits = 2, caption = "Aggregate data, all 15 arms")
 ```
 
-## Covariate balance
-
-Population adjustment is motivated by the fact that the two trial populations differ
-on prognostic factors. Comparing the index sample means against the published
-comparator means shows the imbalance we must adjust for, here baseline pain is
-the key prognostic factor and the outcome we are comparing:
-
-```{r balance}
-balance <- data.frame(
-  Covariate = c("Pain VAS on activity (24m)", "Age (years)", "Baseline pain VAS"),
-  Index_ASD = c(mean(shoulder_ipd$pain_vas_activity), mean(shoulder_ipd$age),
-                mean(shoulder_ipd$baseline_vas)),
-  Comparator_ET = c(shoulder_agd$y_mean, shoulder_agd$age_mean,
-                    shoulder_agd$baseline_vas_mean)
-)
-knitr::kable(balance, caption = "Prognostic-factor balance: index vs comparator population")
-```
+`female_mean` is the proportion of women. The data also carry age, which this
+article leaves out of the models to keep them small; an analysis for a decision
+would decide on the covariates before seeing the outcomes, with clinical
+advice.
 
 ## Setting up the ML-UMR data
 
 For a continuous IPD outcome use `set_ipd()` with `family = "normal"` and the
-outcome column; `set_agd()` takes the comparator arm mean (`outcome_mean`), its
+outcome column; `set_agd()` takes the mean of each arm (`outcome_mean`), its
 standard error (`outcome_se`), the sample size, and the covariate summaries.
-Covariate column suffixes (`_mean`, `_sd`) are stripped to match the IPD names.
+Covariate column suffixes (`_mean`, `_sd`) are stripped to match the IPD names. A
+binary covariate needs no SD (`NA`), since its proportion gives it.
+`combine_data()` says in a message how it reads the arms of a trial that has
+several.
 
-```{r setup-data}
-ipd <- set_ipd(shoulder_ipd, treatment = "treatment", outcome = "pain_vas_activity",
-               family = "normal", covariates = covariates)
-agd <- set_agd(shoulder_agd, treatment = "treatment", family = "normal",
-               outcome_n = "n", outcome_mean = "y_mean", outcome_se = "y_se",
-               cov_means = c("age_mean", "baseline_vas_mean"),
-               cov_sds   = c("age_sd", "baseline_vas_sd"),
-               cov_types = c("continuous", "continuous"))
-dat <- combine_data(ipd, agd)
-dat
+```{r cont-setup-data, message = TRUE}
+ipd_sources <- lapply(
+  split(pain_studies_ipd, pain_studies_ipd$study),
+  set_ipd, treatment = "treatment", outcome = "pain", family = "normal",
+  covariates = covariates, study = "study")
+agd_source <- set_agd(
+  pain_studies_agd, treatment = "treatment", study = "study",
+  family = "normal", outcome_n = "n",
+  outcome_mean = "pain_mean", outcome_se = "pain_se",
+  cov_means = c("baseline_mean", "female_mean"),
+  cov_sds   = c("baseline_sd", NA),
+  cov_types = c("continuous", "binary"))
+net <- combine_data(ipd = unname(ipd_sources), agd = agd_source)
 ```
 
-The comparator covariate distribution is represented by quasi-Monte Carlo
-integration points drawn from each covariate's marginal (here normals for age and
-baseline VAS), correlated via a Gaussian copula calibrated from the IPD. We use a
-modest `n_int = 64` here so the vignette builds quickly; a real analysis would use
-several hundred or more (see `vignette("data-preparation")`).
+The covariate distribution of each aggregate arm is represented by quasi-Monte
+Carlo integration points drawn from each covariate's marginal (here a normal for
+baseline pain and a Bernoulli for sex), correlated via a Gaussian copula
+calibrated from the IPD. The example uses the default number of points, 256 for
+this outcome (see `vignette("data-preparation")`).
 
-The normal marginal for `baseline_vas` is an approximation. A visual analog
-scale is bounded at 100, and the published mean of 74.6 with SD 19.2 puts about
-9% of a normal's mass above that ceiling, so some integration points describe
-scores the instrument cannot record. It is kept here because the aggregate data
-report only a mean and an SD, which is the usual situation, and because the
-comparison this vignette makes is insensitive to it. Where a bounded marginal
+The normal marginal for `baseline` is an approximation. The scale is bounded at
+0 and 100, and a normal with the largest SDs in these data puts some patients
+beyond the ends:
+
+```{r cont-bounds}
+outside <- with(pain_studies_agd, pnorm(0, baseline_mean, baseline_sd) +
+                  pnorm(100, baseline_mean, baseline_sd, lower.tail = FALSE))
+round(100 * range(outside), 1)   # percent of an arm beyond 0 or 100
+```
+
+It is kept here because the aggregate data report only a mean and an SD, which
+is the usual situation, and because under the identity link an arm's mean
+depends on the covariate through its mean alone. Where a bounded marginal
 matters, rescale the covariate to a proportion and use `qlogitnorm`, as
 `vignette("binary-outcomes")` does for body-surface area.
 
-```{r integration}
-dat <- add_integration(dat, n_int = 64,
-                       age          = distr(qnorm, mean = age_mean, sd = age_sd),
-                       baseline_vas = distr(qnorm, mean = baseline_vas_mean,
-                                            sd = baseline_vas_sd))
+```{r cont-integration}
+net <- add_integration(net,
+                       baseline = distr(qnorm, mean = baseline_mean,
+                                        sd = baseline_sd),
+                       female   = distr(qbern, prob = female_mean))
+net
 ```
 
-`check_integration()` confirms the quasi-Monte Carlo points reproduce the
-requested covariate moments, run it whenever covariates are correlated or
-`n_int` is small:
+`check_integration()` checks whether the quasi-Monte Carlo points reproduce
+the declared covariate distributions, whether those distributions match the
+reported summaries, and how far the points move at twice their number; run it
+whenever covariates are correlated or `n_int` is small. For data of several
+treatments or studies it judges every aggregate row, and needs no arguments,
+since the points carry their declarations:
 
-```{r check-int}
-check_integration(
-  dat,
-  age          = distr(qnorm, mean = age_mean, sd = age_sd),
-  baseline_vas = distr(qnorm, mean = baseline_vas_mean, sd = baseline_vas_sd)
-)
+```{r cont-check-int}
+int_check <- check_integration(net, verbose = FALSE)
+worst <- order(int_check$rows$worst, decreasing = TRUE)[1:5]
+knitr::kable(int_check$rows[worst, c("study", "treatment", "target_moments",
+                                     "target_correlation",
+                                     "resolution_correlation", "worst",
+                                     "status")],
+             digits = 2, row.names = FALSE,
+             caption = "Integration check, the five arms with the largest error")
+```
+
+The errors are in units of their budget, so a value at or below 1 is within it.
+One row is marked for review: Dougherty 2014 enrolled veterans, one woman among
+69 patients. The correlation of baseline pain with a covariate that hardly
+varies rests on a few points and moves when their number doubles. The means of
+that row are within budget, and under the identity link they are all that its
+likelihood uses.
+
+## Covariate balance and identification
+
+Population adjustment is motivated by the fact that the study populations
+differ on prognostic factors. Baseline pain is the key one, and the treatments
+were not all studied in patients with the same pain to begin with:
+
+```{r cont-balance}
+arms <- split(pain_studies_ipd,
+              factor(pain_studies_ipd$treatment, treatments), drop = TRUE)
+arm_covariates <- rbind(
+  do.call(rbind, lapply(arms, function(d) {
+    data.frame(study = d$study[1], treatment = d$treatment[1], n = nrow(d),
+               pain = mean(d$pain), baseline = mean(d$baseline),
+               female = mean(d$female))
+  })),
+  with(pain_studies_agd,
+       data.frame(study, treatment, n, pain = pain_mean,
+                  baseline = baseline_mean, female = female_mean)))
+balance <- do.call(rbind, lapply(treatments, function(k) {
+  d <- arm_covariates[arm_covariates$treatment == k, ]
+  span <- function(x) paste(round(range(x)), collapse = " to ")
+  data.frame(Treatment = k, arms = nrow(d), patients = sum(d$n),
+             pain = weighted.mean(d$pain, d$n),
+             baseline = weighted.mean(d$baseline, d$n),
+             baseline_range = span(d$baseline),
+             women = 100 * weighted.mean(d$female, d$n),
+             women_range = span(100 * d$female))
+}))
+knitr::kable(balance, digits = 0,
+             caption = "Pain at follow-up, baseline pain and women (%) by treatment, with the range of the arm means")
+```
+
+`compare_populations()` measures how far apart the study populations are, before
+anything is fitted. The standardized mean differences show where they differ,
+covariate by covariate. Two target populations are used below, the patients of
+Saper 2017 (patient-level) and of Schulz 2019, an aggregate trial of older
+adults with less pain:
+
+```{r cont-populations}
+smd <- as.data.frame(compare_populations(net, method = "smd"))
+smd <- smd[smd$study1 == "Saper 2017", ]
+knitr::kable(reshape(smd[, c("study2", "covariate", "smd")], direction = "wide",
+                     idvar = "study2", timevar = "covariate"),
+             digits = 2, row.names = FALSE,
+             col.names = c("Study", "Baseline pain", "Women"),
+             caption = "Standardized mean differences, Saper 2017 minus each study")
+overlap <- as.data.frame(compare_populations(net))
+overlap <- overlap[overlap$study1 == "Saper 2017", ]
+knitr::kable(overlap[order(overlap$ess_percent),
+                     c("study2", "ess_percent", "c_statistic")],
+             digits = 2, row.names = FALSE,
+             caption = "Overlap of each study with Saper 2017")
+```
+
+The patients of Saper 2017 had more pain at baseline than those of any other
+study, and an effective sample size far below 100 percent says that little of
+such a study resembles them. Standardizing it to Saper 2017 is extrapolation
+along the slope of baseline pain, which only the outcome model supports.
+
+`check_identification()` reports, for a planned layout, which studies inform
+each slope. With shared slopes both patient-level studies inform them:
+
+```{r cont-identification}
+check_identification(net, model = "spfa")
+```
+
+With a slope group for every treatment, `Multidisciplinary`, which has no
+patients, would have slopes of its own resting on two aggregate means. With an
+intercept per arm each mean is absorbed by its own intercept, so nothing is left
+for the slopes:
+
+```{r cont-identification-relaxed}
+slope_table <- function(...) {
+  x <- check_identification(net, model = "relaxed", ..., verbose = FALSE)
+  knitr::kable(x$parameters[, c("label", "covariate", "n_ipd", "n_agd",
+                                "identified")], row.names = FALSE)
+}
+slope_table()
+```
+
+There are two ways out. With one intercept for each treatment
+(`intercepts = "treatment"`) and only the baseline slope relaxed, the two means
+can separate one intercept and one slope, because the two studies differ in mean
+baseline pain; but that slope is then learned from the difference between two
+studies, an ecological comparison that assumes the studies differ in nothing
+else that matters (the row without a label is the slope all treatments share):
+
+```{r cont-identification-ecological}
+slope_table(relax = "baseline", intercepts = "treatment")
+```
+
+Here the two studies differ by 5 points of baseline pain, so such a slope would
+be all but unknown. The relaxed model below takes the other way:
+`Multidisciplinary` shares its slopes with `Psychological`, whose methods it
+includes, and every other treatment has its own:
+
+```{r cont-classes}
+classes <- c(Exercise = "exercise", Education = "education", Manual = "manual",
+             Psychological = "psychological",
+             Multidisciplinary = "psychological")
+slope_table(slope_class = classes)
 ```
 
 ## Frequentist benchmarks
 
 The unadjusted (naive) comparison ignores the covariate imbalance; STC adjusts
 for it by parametric G-computation. Both are fast and serve as reference points.
+`naive()` contrasts the crude means, here with the arms of each treatment pooled
+by their patients. `stc()` fits an outcome model to each patient-level arm and
+standardizes it to a target. An aggregate arm is known only in its own
+population, so in the population of Schulz 2019 the adjusted contrasts are those
+of the patient-level arms with one another and with the arms of Schulz 2019
+itself; the other rows are marked "not available", "unadjusted" or "observed".
+
+```{r cont-benchmarks}
+res_naive <- naive(net, pool = "treatment", weights = "n")
+naive_table <- as.data.frame(res_naive)
+knitr::kable(naive_table[, c("contrast", "estimate", "lower", "upper")],
+             digits = 1, row.names = FALSE,
+             caption = "Naive mean differences, arms pooled by their patients")
+res_stc <- stc(net, population = "Schulz 2019")
+stc_table <- as.data.frame(res_stc)
+stc_table <- stc_table[stc_table$adjustment == "adjusted", ]
+knitr::kable(stc_table[, c("contrast", "estimate", "lower", "upper")],
+             digits = 1, row.names = FALSE,
+             caption = "STC mean differences, population of Schulz 2019")
+```
+
 For the identity link STC and the naive mean difference share the outcome scale.
 Their gap reflects standardization plus outcome-model assumptions; it is not by
 itself an estimate of bias removed by adjustment.
 
-```{r benchmarks}
-res_naive <- naive(dat)
-res_stc   <- stc(dat)
-res_naive
-res_stc
-```
+Look at the contrast of the exercise arm of Schulz 2019 with the education arm of
+Saper 2017, and then at that of the exercise arm of Saper 2017 with the same
+education arm. Both compare exercise with education in one population, after
+adjustment for baseline pain and sex, and they differ by more than 10 points. The
+two trials differ in much that is not among the covariates: the exercise was a
+yoga class in one and supervised or home training in the other, the patients were
+45 years old on average in one and 74 in the other, and the first recruited in a
+hospital and health centers for patients of little means. This is the weakness of every unanchored comparison, and *Variation between
+studies* returns to it.
 
 ## Fitting the ML-UMR models
 
 For the normal family the canonical link is `identity`, so coefficients are on
 the outcome scale. We fit both the shared-prognostic-factor model (**SPFA**) and
-the **relaxed** model (treatment-specific prognostic effects). A weakly
-informative, **autoscaled** coefficient prior keeps the prior comparable across
-covariates of different magnitudes (age in years vs VAS in points): each scale
-is divided by the covariate's SD and, because the identity-link coefficients
-are in outcome units, multiplied by the outcome's SD, so `prior_normal(0, 1,
-autoscale = TRUE)` allows about one outcome SD per covariate SD. The relaxed
-model uses a slightly tighter prior and a higher `adapt_delta` because its
-comparator-specific coefficients lean on one aggregate row.
+the **relaxed** model with the slope classes above. Every arm has an intercept of
+its own (`intercepts = "study"`, the default). A weakly informative,
+**autoscaled** coefficient prior keeps the prior comparable across covariates of
+different magnitudes (a point of pain vs a woman or a man): each scale is divided
+by the covariate's SD and, because the identity-link coefficients are in outcome
+units, multiplied by the outcome's SD, so `prior_normal(0, 1, autoscale = TRUE)`
+allows about one outcome SD per covariate SD.
 
-```{r fit}
-fit_spfa <- mlumr(dat, model = "spfa", link = "identity",
+```{r cont-fit}
+fit_spfa <- mlumr(net, model = "spfa", link = "identity",
                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
-fit_relaxed <- mlumr(dat, model = "relaxed", link = "identity",
-                     prior_beta = prior_normal(0, 0.75, autoscale = TRUE),
-                     chains = 4, iter = 2000, warmup = 1000,
-                     adapt_delta = 0.95, seed = 2026, refresh = 0)
-summary(fit_spfa)
+fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes,
+                     link = "identity",
+                     prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                     chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+estimates <- function(fit, pattern) {
+  x <- fit$summary
+  x <- x[grepl(pattern, x$variable), ]
+  knitr::kable(x[, c("variable", "mean", "sd", "2.5%", "97.5%", "Rhat", "n_eff")],
+               digits = 2, row.names = FALSE)
+}
+estimates(fit_spfa, "^(beta\\[|sigma)")
+estimates(fit_relaxed, "^(beta\\[|sigma)")
 ```
+
+The slopes are points of pain at follow-up per point of baseline pain, and the
+difference between women and men. `summary(fit_spfa)` prints the whole fit, with
+one intercept for each of the 19 arms.
 
 ### Priors
 
 The intercepts and the residual SD of a normal model are in the outcome's
 units too, so the package defaults are read in units of the IPD outcome SD
-$s_y$: these fits use $\mu_k\sim\mathrm{N}(0,(10\,s_y)^2)$ for the
+$s_y$: these fits use $\mu_a\sim\mathrm{N}(0,(10\,s_y)^2)$ for the
 intercepts, the autoscaled $\beta_j\sim\mathrm{N}(0,(s_y/s_{x_j})^2)$ for the
 coefficients, and a half-normal prior with scale $2.5\,s_y$ on the residual
 standard deviation $\sigma$ (a `normal()` prior truncated at zero by the
-`<lower=0>` constraint). A fixed $\mathrm{N}(0,10^2)$ on an intercept near 25
-VAS points would pull it toward zero, and the comparator intercept, which rests
-on one aggregate mean, the most. `prior_summary()` shows exactly what was
+`<lower=0>` constraint). A fixed $\mathrm{N}(0,10^2)$ on an intercept near 40
+points would pull it toward zero, and the intercept of an aggregate arm, which
+rests on one mean, the most. `prior_summary()` shows exactly what was
 passed to Stan, including the autoscaled coefficient scales:
 
-```{r priors}
+```{r cont-priors}
 prior_summary(fit_spfa)
 ```
 
-The data are substantially more informative than the priors, the posterior intercepts are
-much tighter than their $\mathrm{N}(0,(10\,s_y)^2)$ prior:
+The data are substantially more informative than the priors; the posterior
+intercepts are much tighter than their $\mathrm{N}(0,(10\,s_y)^2)$ prior:
 
-```{r prior-post, fig.height = 2.6}
-plot_prior_posterior(fit_spfa, pars = c("mu_index", "mu_comparator"))
+```{r cont-prior-post, fig.height = 2.6}
+plot_prior_posterior(fit_spfa, pars = c("mu[1]", "mu[5]"))
 ```
 
 ### Aggregate-data scale conventions
@@ -285,142 +455,443 @@ namely sensitivity to the coefficient prior.
 ### Convergence
 
 `mlumr()` warns automatically about divergences, treedepth saturation, high
-$\hat R$, and low effective sample size. They are clean here:
+$\hat R$, and low effective sample size. The numbers behind those checks:
 
-```{r diagnostics}
-data.frame(
-  n_divergent  = fit_spfa$diagnostics$n_divergent,
-  max_treedepth = fit_spfa$diagnostics$n_max_treedepth,
-  max_Rhat     = round(max(fit_spfa$summary$Rhat, na.rm = TRUE), 3),
-  min_ESS      = round(min(fit_spfa$summary$n_eff, na.rm = TRUE))
-)
+```{r cont-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_spfa)   # no warning when every check passes
+convergence <- function(fit) {
+  data.frame(n_divergent   = fit$diagnostics$n_divergent,
+             max_treedepth = fit$diagnostics$n_max_treedepth,
+             max_Rhat      = round(max(fit$summary$Rhat, na.rm = TRUE), 3),
+             min_ESS       = round(min(fit$summary$n_eff, na.rm = TRUE)))
+}
+rbind(SPFA = convergence(fit_spfa), Relaxed = convergence(fit_relaxed))
 ```
 
 ## Treatment effects
 
 For a continuous outcome the population-standardized effect is the **mean
-difference** (MD), reported in both populations. Because the MD is collapsible
-and SPFA shares one $\beta$ across treatments, the standardized contrast reduces
-to $\mu_{\text{index}}-\mu_{\text{comparator}}$, which contains no covariates at
-all. The index- and comparator-population values are therefore **identical**,
-draw for draw, not merely close:
+difference** (MD; null = 0). The target is named in `population`: a study, every
+patient-level study (`".ipd"`), every aggregate one (`".agd"`), or every study
+(`".all"`). Most treatments have arms in several studies, so there are many
+contrasts of arms; `pool = "treatment"` averages the arms of each treatment with
+stated weights, here the patients of each arm.
 
-```{r effects}
-knitr::kable(marginal_effects(fit_spfa), caption = "SPFA standardized mean difference (ASD vs ET)")
+```{r cont-effects}
+md <- function(fit, population = "Saper 2017", ...) {
+  as.data.frame(marginal_effects(fit, population = population, effect = "md",
+                                 pool = "treatment", weights = "n", ...))
+}
+columns <- c("contrast", "mean", "q2.5", "q97.5")
+knitr::kable(md(fit_spfa)[, columns], digits = 1, row.names = FALSE,
+             caption = "SPFA standardized mean differences, population of Saper 2017")
 ```
 
-A forest plot makes the value of adjustment visible, on the **mean
-difference**. ML-UMR is shown in **both** target populations. The **index**
-population is normally the decision-relevant one for HTA, since
-cost-effectiveness models are built for the population a reimbursement decision
-is about, which is usually the index trial's [@ChandlerIshakTransport]; the
-STC is standardized to the comparator population. The naive contrast is not
-standardized to either population.
-The two SPFA rows coincide exactly, for the algebraic reason just given; the
-**relaxed** rows do separate, because freeing $\beta$ by treatment puts the
-covariate distribution back into the contrast. That gap is effect modification,
-not aggregation bias.
+A contrast is the first treatment minus the second, so a value **above 0** says
+that the patients had less pain with the **second**.
 
-```{r forest, fig.height = 3.6}
-md_spfa <- marginal_effects(fit_spfa, population = "both")
-md_rel  <- marginal_effects(fit_relaxed, population = "both")
-# One row per (model, population); `pop()` pulls the requested one.
-pop <- function(d, which) d[d$population == which, ]
-forest_df <- data.frame(
-  label = c("Naive (unstandardized)", "STC (comparator)",
-            "ML-UMR SPFA (index)", "ML-UMR SPFA (comparator)",
-            "ML-UMR relaxed (index)", "ML-UMR relaxed (comparator)"),
-  est = c(res_naive$estimate, res_stc$estimate,
-          pop(md_spfa, "Index")$mean, pop(md_spfa, "Comparator")$mean,
-          pop(md_rel, "Index")$mean, pop(md_rel, "Comparator")$mean),
-  lo  = c(res_naive$ci_lower, res_stc$ci_lower,
-          pop(md_spfa, "Index")$q2.5, pop(md_spfa, "Comparator")$q2.5,
-          pop(md_rel, "Index")$q2.5, pop(md_rel, "Comparator")$q2.5),
-  hi  = c(res_naive$ci_upper, res_stc$ci_upper,
-          pop(md_spfa, "Index")$q97.5, pop(md_spfa, "Comparator")$q97.5,
-          pop(md_rel, "Index")$q97.5, pop(md_rel, "Comparator")$q97.5)
-)
+Because the MD is collapsible and SPFA shares one $\beta$ across treatments, the
+standardized contrast of two arms reduces to $\mu_a-\mu_b$, which contains no
+covariates at all. The values in two populations are therefore **identical**, draw
+for draw, not merely close; the pooled contrasts are too, since the weights of
+each treatment sum to one.
+
+A forest plot of the contrasts with exercise makes the value of adjustment
+visible. ML-UMR is shown in **two** target populations, Saper 2017 (patients)
+and Schulz 2019 (aggregate). Which one is decision-relevant is a question about
+the application: cost-effectiveness models are built for the population a
+reimbursement decision is about, often close to that of the trial with patient
+data [@ChandlerIshakTransport]. The naive contrast is not standardized to either
+population. The two SPFA rows coincide exactly, for the algebraic reason just
+given; the **relaxed** rows do separate, because freeing $\beta$ by treatment
+puts the covariate distribution back into the contrast. That gap is effect
+modification as the relaxed model estimates it, not aggregation bias.
+
+```{r cont-forest, fig.height = 6}
+vs_exercise <- function(x) x[grepl("^Exercise vs", x$contrast), ]
+forest_rows <- function(x, label, est = "mean", lo = "q2.5", hi = "q97.5") {
+  x <- vs_exercise(x)
+  data.frame(label = paste0(x$contrast, ": ", label), est = x[[est]],
+             lo = x[[lo]], hi = x[[hi]])
+}
+forest_df <- rbind(
+  forest_rows(naive_table, "naive", "estimate", "lower", "upper"),
+  forest_rows(md(fit_spfa), "SPFA (Saper 2017)"),
+  forest_rows(md(fit_spfa, "Schulz 2019"), "SPFA (Schulz 2019)"),
+  forest_rows(md(fit_relaxed), "relaxed (Saper 2017)"),
+  forest_rows(md(fit_relaxed, "Schulz 2019"), "relaxed (Schulz 2019)"))
+forest_df <- forest_df[order(match(sub(":.*", "", forest_df$label),
+                                   vs_exercise(naive_table)$contrast)), ]
 mlumr_forest(forest_df, ref_line = 0,
-             x = "Mean difference in pain VAS on activity",
-             title = "Shoulder pain on activity: ASD vs ET",
-             subtitle = "Unadjusted vs population-adjusted, in both target populations")
+             x = "Mean difference in pain (above 0: less pain without exercise)",
+             title = "Pain intensity: exercise vs the other treatments",
+             subtitle = "Unadjusted and adjusted, two target populations")
 ```
+
+Exercise was studied largely in the patients with the most pain at baseline.
+Taking out what baseline pain explains narrows its deficit against manual
+therapy, the psychological treatments and the multidisciplinary ones by 2 to 4
+points, and leaves the contrast with education, whose patients had as much pain,
+about where it was.
 
 Both models' standardized mean differences in both populations, as a table:
 
-```{r effects-both}
-knitr::kable(rbind(cbind(Model = "SPFA", md_spfa),
-                   cbind(Model = "Relaxed", md_rel)),
-   caption = "Standardized mean difference (ASD vs ET), both models and both populations")
+```{r cont-effects-both}
+both <- rbind(
+  cbind(Model = "SPFA", md(fit_spfa, c("Saper 2017", "Schulz 2019"))),
+  cbind(Model = "Relaxed", md(fit_relaxed, c("Saper 2017", "Schulz 2019"))))
+knitr::kable(vs_exercise(both)[, c("Model", "population", columns)],
+             digits = 1, row.names = FALSE,
+             caption = "Mean differences against exercise, both models and both populations")
 ```
 
-The standardized mean difference in both populations, plotted straight from
-`marginal_effects()` with its `plot()` method:
+The standardized mean differences, plotted straight from `marginal_effects()`
+with its `plot()` method:
 
-```{r posterior-areas, fig.height = 2.6}
-plot(marginal_effects(fit_spfa))
+```{r cont-posterior-areas, fig.height = 4}
+plot(marginal_effects(fit_spfa, population = "Saper 2017", effect = "md",
+                      pool = "treatment", weights = "n"))
 ```
+
+The standardized mean difference in the other sense of the term, the effect
+size, divides the same mean difference by an outcome SD. With
+`standardize_by = "residual"` the divisor is the residual SD, common to every
+pair, so it can be pooled:
+
+```{r cont-smd}
+knitr::kable(as.data.frame(
+  marginal_effects(fit_spfa, population = "Saper 2017", effect = "smd",
+                   standardize_by = "residual", pool = "treatment",
+                   weights = "n"))[, columns],
+  digits = 2, row.names = FALSE,
+  caption = "Pooled standardized mean differences (residual SD)")
+```
+
+### What the randomized comparisons say
+
+These trials are randomized, so for once an unanchored analysis can be set
+beside the evidence it gave up. Five trials compared two of the classes directly.
+Their mean differences, each formed within a trial and pooled with
+inverse-variance weights:
+
+```{r cont-randomized}
+trial_arms <- rbind(
+  do.call(rbind, lapply(arms, function(d) {
+    data.frame(study = d$study[1], treatment = d$treatment[1],
+               mean = mean(d$pain), se = sd(d$pain) / sqrt(nrow(d)))
+  })),
+  with(pain_studies_agd,
+       data.frame(study, treatment, mean = pain_mean, se = pain_se)))
+pairs <- merge(trial_arms, trial_arms, by = "study")
+pairs <- pairs[match(pairs$treatment.x, treatments) <
+                 match(pairs$treatment.y, treatments), ]
+pairs$contrast <- paste(pairs$treatment.x, "vs", pairs$treatment.y)
+pairs$md <- pairs$mean.x - pairs$mean.y
+pairs$weight <- 1 / (pairs$se.x^2 + pairs$se.y^2)
+randomized <- do.call(rbind, lapply(split(pairs, pairs$contrast), function(d) {
+  est <- weighted.mean(d$md, d$weight)
+  half <- qnorm(0.975) / sqrt(sum(d$weight))
+  data.frame(contrast = d$contrast[1], trials = nrow(d), estimate = est,
+             lower = est - half, upper = est + half)
+}))
+beside <- merge(randomized, md(fit_spfa)[, columns], by = "contrast")
+names(beside) <- c("contrast", "trials", "randomized", "lower", "upper",
+                   "ML-UMR SPFA", "q2.5", "q97.5")
+knitr::kable(beside, digits = 1, row.names = FALSE,
+             caption = "Within-trial mean differences beside the unanchored estimates")
+```
+
+Only the contrast of exercise with manual therapy agrees, and it rests on one
+trial. Within the three trials that compared exercise with education there was no
+difference, while the unanchored estimate favors exercise with an interval that
+excludes zero. Within Vibe Fersum 2013 the psychological treatment did about 20
+points better than manual therapy, far more than the unanchored estimate, which
+averages that trial's arms with six arms of other studies. Neither interval of
+the unanchored analysis warns of this: it carries the sampling error of the arms
+and nothing for the differences between their studies.
+
+## Variation between studies
+
+With an intercept per arm, a pooled contrast averages the arms that happen to
+be in the data, and its interval carries only their sampling error. Two arms of
+one treatment in different studies differ by more than that, as the benchmarks
+showed. With `intercepts = "hierarchical"` the intercepts of one treatment's arms
+are draws from a normal distribution with a mean for the treatment (`d_trt`,
+against the reference treatment) and a common SD, `tau`, the variation between
+studies that the covariates leave unexplained. `prior_het` is its prior, here a
+half-normal with a scale of 10 points of pain. The contrast is then between the
+typical studies of two treatments, and its interval includes that variation:
+
+```{r cont-hierarchical}
+fit_hier <- mlumr(net, model = "spfa", link = "identity",
+                  intercepts = "hierarchical",
+                  prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                  prior_het = prior_normal(0, 10),
+                  chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+estimates(fit_hier, "^(beta\\[|sigma|tau|d_trt)")
+```
+
+```{r cont-hierarchical-effects}
+hier <- as.data.frame(marginal_effects(fit_hier, population = "Saper 2017",
+                                       effect = "md"))
+hier_columns <- rbind(
+  cbind(Intercepts = "study", vs_exercise(md(fit_spfa))[, columns]),
+  cbind(Intercepts = "hierarchical", vs_exercise(hier)[, columns]))
+knitr::kable(hier_columns[order(hier_columns$contrast), ],
+             digits = 1, row.names = FALSE,
+             caption = "Mean differences against exercise: pooled arms, and typical studies")
+convergence(fit_hier)
+```
+
+`tau` is about 9 points: two studies of the same treatment, in patients alike in
+baseline pain and sex, are expected to differ by about that much and often more.
+The intervals become three to four times as wide, and none of the contrasts with
+exercise excludes zero any longer. The estimates move too, because every study
+now counts almost equally, where the pooled contrasts weigh the arms by their
+patients. The five treatments have two to five studies each, so `tau` also leans on
+its prior; `prior_sensitivity()` and a second `prior_het` show how much. This is
+the analysis to report from evidence of this kind.
 
 ## Absolute predictions
 
-Absolute predicted mean outcomes for each treatment in each population, as a
-table and as a plot (the two populations distinguished by color):
+`predict()` gives the mean pain of every arm standardized to the target. Under
+shared slopes a contrast does not depend on the target, but the means themselves
+move with it, which is why the population still has to be named. The arms of the
+two patient-level studies and of Schulz 2019, in two targets:
 
-```{r predict}
-knitr::kable(predict(fit_spfa, population = "both", type = "response"),
-   caption = "Standardized mean pain VAS by treatment")
+```{r cont-predict}
+means <- as.data.frame(predict(fit_spfa,
+                               population = c("Saper 2017", "Schulz 2019"),
+                               type = "response"))
+shown <- means[means$study %in% c("Saper 2017", "Vibe Fersum 2013",
+                                  "Schulz 2019"), ]
+knitr::kable(shown[, c("population", "study", "treatment", "mean", "q2.5",
+                       "q97.5")],
+             digits = 1, row.names = FALSE,
+             caption = "Standardized mean pain by arm")
 ```
 
-```{r predict-plot, fig.height = 3}
-plot(predict(fit_spfa, population = "both", type = "response"))
+All 19 arms in the population of Saper 2017, by treatment:
+
+```{r cont-predict-plot, fig.height = 4}
+in_saper <- means[means$population == "Saper 2017", ]
+in_saper$treatment <- factor(in_saper$treatment, treatments)
+ggplot(in_saper, aes(treatment, mean)) +
+  geom_pointrange(aes(ymin = q2.5, ymax = q97.5),
+                  position = position_jitter(width = 0.25, height = 0, seed = 2026),
+                  alpha = 0.6, size = 0.3) +
+  labs(x = NULL, y = "Mean pain (0 to 100)",
+       title = "Standardized mean pain of every arm, population of Saper 2017") +
+  theme_minimal()
 ```
+
+`plot(predict(fit_spfa, population = "Saper 2017"))` draws the same means arm by
+arm. The spread within a treatment is what the covariates leave unexplained.
+
+## Ranks
+
+A lower score is better (`lower_better = TRUE`). `posterior_ranks()` ranks the
+treatments within each draw on their standardized means in one target; the arms
+of each treatment are pooled on the mean difference scale (`effect = "md"`) with
+the same weights as the pooled contrasts. Here the ranks of the pooled arms stand
+beside those of the typical studies of the hierarchical fit:
+
+```{r cont-ranks}
+posterior_ranks(fit_spfa, lower_better = TRUE, population = "Saper 2017",
+                effect = "md", weights = "n")
+ranks_hier <- posterior_ranks(fit_hier, lower_better = TRUE,
+                              population = "Saper 2017", effect = "md")
+ranks_hier
+```
+
+```{r cont-ranks-plot, fig.height = 3}
+plot(ranks_hier, quantity = "sucra")
+```
+
+Ranks summarize the contrasts; they do not replace them, and they inherit
+whatever uncertainty the fit left out. Report the ranks of a fit that admits
+the variation between studies.
 
 ## Conditional effects
 
 Conditional effects evaluate the contrast at specific covariate profiles rather
 than averaging over a population, useful for checking whether the effect is
 plausibly constant across the prognostic range (the SPFA assumption) or varies
-with baseline pain:
+with baseline pain. Under SPFA every profile gives the same mean difference;
+under the relaxed model it changes from profile to profile:
 
-```{r conditional}
-profiles <- data.frame(age = c(45, 55, 65), baseline_vas = c(50, 70, 90))
-knitr::kable(conditional_effects(fit_spfa, newdata = profiles),
-   caption = "Conditional mean differences at three covariate profiles")
+```{r cont-conditional}
+profiles <- data.frame(baseline = c(40, 55, 70), female = c(1, 1, 0))
+ce <- function(fit) {
+  x <- as.data.frame(conditional_effects(fit, newdata = profiles,
+                                         pool = "treatment", weights = "n"))
+  x[x$contrast == "Exercise vs Psychological", ]
+}
+knitr::kable(rbind(cbind(Model = "SPFA", ce(fit_spfa)),
+                   cbind(Model = "Relaxed", ce(fit_relaxed)))[
+                     , c("Model", "profile", columns)],
+             digits = 1, row.names = FALSE,
+             caption = "Conditional mean differences, exercise vs psychological, at three covariate profiles")
 ```
 
 ## Model comparison
 
 Compare SPFA against the relaxed model with leave-one-out cross-validation and
-DIC. A markedly better relaxed fit would *suggest* effect modification, but the
-comparator coefficients are weakly identified from a single AgD row, so treat it
-as suggestive and check `prior_sensitivity()` (see
-`vignette("fitting-and-diagnostics")`).
+DIC. A markedly better relaxed fit would *suggest* effect modification; check
+`prior_sensitivity()` too (see `vignette("fitting-and-diagnostics")`).
 
-```{r compare}
+```{r cont-compare}
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 ```
 
+The note on Pareto k comes from the aggregate rows. Each is the only row that
+informs its arm's intercept, so leaving it out is a large change; see
+`vignette("fitting-and-diagnostics")`.
+
+The patients were simulated with the same slopes in every arm, so there is no
+effect modification to find among them, with one reservation. The scale ends at
+0, and more than a quarter of the `Psychological` arm of Vibe Fersum 2013 sits
+there. A patient at the floor cannot improve further, whatever the baseline, so
+the slope in that arm is flatter than the one the simulation used. A linear
+model reads this as effect modification. With a real outcome near the end of its
+scale, look for this before interpreting a relaxed slope.
+
+## Two treatments: one study of patients against one aggregate study
+
+Often the evidence is the smallest case: one study with patient data on one
+treatment, the **index**, and one published study of another, the
+**comparator**. `combine_data()` then returns data of two treatments, and the
+two target populations have names of their own, `"index"` and `"comparator"`.
+The example is `shoulder_ipd` and `shoulder_agd`: **pain on activity** (a visual
+analogue scale, VAS 0-100, lower = better) at 24 months in subacromial shoulder
+pain, after **arthroscopic subacromial decompression** (`ASD`, patients) or
+**exercise therapy** (`ET`, aggregate).
+
+> **Simulated data.** `shoulder_ipd` / `shoulder_agd` are *simulated* (not real
+> patient records): they are generated with the `synthpop` package (sequential
+> CART) [@Nowok2016] from the FIMPACT 10-year shoulder trial [@Fimpact2025]
+> (dataset CC BY 4.0), preserving its covariate and covariate-outcome
+> relationships (fidelity validated with the `syntheticdata` package), much as
+> `multinma` builds its own example data. FIMPACT is a randomized trial; reading
+> its two arms as hypothetical single-arm trials is again for illustration only.
+
+```{r cont-pair-data}
+data("shoulder_ipd")     # index IPD (ASD)
+data("shoulder_agd")     # comparator AgD (ET)
+knitr::kable(data.frame(
+  Arm = c("Index (ASD, IPD)", "Comparator (ET, AgD)"),
+  Patients = c(nrow(shoulder_ipd), shoulder_agd$n),
+  Pain_24m = c(mean(shoulder_ipd$pain_vas_activity), shoulder_agd$y_mean),
+  Age = c(mean(shoulder_ipd$age), shoulder_agd$age_mean),
+  Baseline_pain = c(mean(shoulder_ipd$baseline_vas),
+                    shoulder_agd$baseline_vas_mean)
+), digits = 1, caption = "Outcome and prognostic factors, index vs comparator")
+
+pair <- combine_data(
+  set_ipd(shoulder_ipd, treatment = "treatment", outcome = "pain_vas_activity",
+          family = "normal", covariates = c("age", "baseline_vas")),
+  set_agd(shoulder_agd, treatment = "treatment", family = "normal",
+          outcome_n = "n", outcome_mean = "y_mean", outcome_se = "y_se",
+          cov_means = c("age_mean", "baseline_vas_mean"),
+          cov_sds   = c("age_sd", "baseline_vas_sd"),
+          cov_types = c("continuous", "continuous")))
+pair <- add_integration(
+  pair, n_int = 64,
+  age          = distr(qnorm, mean = age_mean, sd = age_sd),
+  baseline_vas = distr(qnorm, mean = baseline_vas_mean, sd = baseline_vas_sd))
+check_integration(
+  pair,
+  age          = distr(qnorm, mean = age_mean, sd = age_sd),
+  baseline_vas = distr(qnorm, mean = baseline_vas_mean, sd = baseline_vas_sd))
+```
+
+With two normal margins 64 points are within every budget. The normal marginal
+for baseline pain is a coarser approximation here than above: a mean of 74.6 with
+SD 19.2 puts about 9% of a normal's mass above 100.
+
+For data of two treatments `naive()` and `stc()` return one estimate each. STC is
+standardized to the comparator population. The relaxed model needs no slope
+classes; it uses a slightly tighter prior and a higher `adapt_delta` because its
+comparator-specific coefficients lean on one aggregate row.
+
+```{r cont-pair-fit}
+pair_naive <- naive(pair)
+pair_stc   <- stc(pair)
+pair_spfa <- mlumr(pair, model = "spfa", link = "identity",
+                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+pair_relaxed <- mlumr(pair, model = "relaxed", link = "identity",
+                      prior_beta = prior_normal(0, 0.75, autoscale = TRUE),
+                      chains = 4, iter = 2000, warmup = 1000,
+                      adapt_delta = 0.95, seed = 2026, refresh = 0)
+```
+
+```{r cont-pair-forest, fig.height = 3.6}
+pair_rows <- function(fit, label) {
+  d <- as.data.frame(marginal_effects(fit, population = "both"))
+  data.frame(label = paste0("ML-UMR ", label, " (", tolower(d$population), ")"),
+             est = d$mean, lo = d$q2.5, hi = d$q97.5)
+}
+pair_table <- rbind(
+  data.frame(label = c("Naive (unstandardized)", "STC (comparator)"),
+             est = c(pair_naive$estimate, pair_stc$estimate),
+             lo  = c(pair_naive$ci_lower, pair_stc$ci_lower),
+             hi  = c(pair_naive$ci_upper, pair_stc$ci_upper)),
+  pair_rows(pair_spfa, "SPFA"), pair_rows(pair_relaxed, "relaxed"))
+mlumr_forest(pair_table, ref_line = 0,
+             x = "Mean difference in pain VAS on activity",
+             title = "Shoulder pain on activity: ASD vs ET",
+             subtitle = "Unadjusted vs population-adjusted, in both target populations")
+```
+
+A mean difference below 0 favors ASD (less pain) here. The mean pain with each
+treatment in each population, and the contrast at three covariate profiles:
+
+```{r cont-pair-predict, fig.height = 3}
+knitr::kable(predict(pair_spfa, population = "both", type = "response"),
+             digits = 1, caption = "Standardized mean pain VAS by treatment")
+plot(predict(pair_spfa, population = "both", type = "response"))
+knitr::kable(
+  conditional_effects(pair_relaxed,
+                      newdata = data.frame(age = c(45, 55, 65),
+                                           baseline_vas = c(50, 70, 90))),
+  digits = 1, caption = "Relaxed model: conditional mean differences at three covariate profiles")
+```
+
+Two things differ from the larger analysis. The relaxed model gives the
+comparator slopes of its own, which one aggregate row cannot identify; its
+interval in the index population, where those slopes must be extrapolated over
+the patients, says more about the prior than about effect modification. And one
+arm per treatment leaves nothing to say about the variation between studies: the
+contrast is that of the two arms, whatever other studies of the same treatments
+would have shown. The back pain trials show how much that can be.
+
 ## Interpretation
 
-* The **naive** mean difference mixes the treatment contrast with between-study
-  differences, including the baseline-pain imbalance.
-* In this example **STC** and **ML-UMR SPFA** both standardize over the named
-  covariates and broadly agree. ML-UMR reports posterior uncertainty and effects
-  in *both* populations, which matters when the decision population is not the
-  comparator's.
-* The **relaxed** model frees the shared-effect assumption but pays for it in
-  precision here, because the comparator-specific coefficients lean on one
-  aggregate row.
-* Lower pain favors ASD here, but the explicit cost of the unanchored regime is
-  wider intervals, since within-trial randomization is discarded. When the
-  evidence network is connected (a shared comparator exists), prefer an anchored
-  network meta-analysis; reserve ML-UMR for genuinely unanchored evidence.
+* The **naive** mean differences mix the treatment contrasts with differences
+  between the studies, including the imbalance in baseline pain.
+* **STC** and **ML-UMR SPFA** both standardize over the named covariates. STC
+  reaches only the arms with patients and those of the target study. ML-UMR
+  gives every contrast, in any of the 14 populations, with posterior
+  uncertainty.
+* The **relaxed** model frees the shared-effect assumption and pays for it in
+  precision: most of its intervals are wider, and neither criterion prefers it.
+* What baseline pain and sex do not explain is larger than most of the
+  differences between treatments. The fit with hierarchical intercepts says so in
+  its intervals; the fit with an intercept per arm does not.
+* The explicit cost of the unanchored regime is that within-trial randomization
+  is discarded, and the randomized comparisons above show what is lost with it.
+  When the evidence network is connected (a shared comparator exists), prefer an
+  anchored network meta-analysis; reserve ML-UMR for genuinely unanchored
+  evidence.
 
-> **Data provenance.** `shoulder_ipd` / `shoulder_agd` are simulated (mlumr's own
-> work, GPL-3), generated with `synthpop` (sequential CART) [@Nowok2016] from the
-> FIMPACT 10-year shoulder trial [@Fimpact2025] (dataset CC BY 4.0) while
-> preserving its covariate-outcome relationships; they are not real patient data.
-> See `data-raw/simulate_external_data.R`.
+> **Data provenance.** `pain_studies_agd` is typed from the reports of 12 trials
+> and `pain_studies_ipd` is simulated from the summaries of @Saper2017 and
+> @VibeFersum2013 with seed 2026; the trials were found through @Belavy2026. See
+> `data-raw/prepare_pain_studies.R`, which holds every number, and the help pages
+> for the rules behind the derived ones. `shoulder_ipd` / `shoulder_agd` are
+> simulated (mlumr's own work, GPL-3) from the trial of @Fimpact2025; see
+> `data-raw/simulate_external_data.R`.
 
 ## References

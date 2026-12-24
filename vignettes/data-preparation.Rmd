@@ -77,10 +77,11 @@ integration) is identical. Each family has a complete worked example.
 | poisson | `outcome`, `exposure`, `family = "poisson"` | `outcome_r`, `outcome_E` (+ `outcome_n` for several rows of one population), `family = "poisson"` | `vignette("count-outcomes")` |
 | negbinomial | `outcome`, `exposure`, `family = "negbinomial"` | `outcome_n`, `outcome_r`, `outcome_E`, `family = "negbinomial"` | `vignette("count-outcomes")` |
 | survival | `Surv`/`time`/`status`, `family = "survival"` | `set_agd_surv()`: pseudo-IPD `time`/`status` | `vignette("survival-outcomes")` |
+| ordered | `outcome`, `categories` (or an ordered factor), `family = "ordered"` | `outcome_r` (one count column per category, `NA` where a report merges two), `categories`, `ordered_counts`, `family = "ordered"` | `vignette("binary-outcomes")` |
 
 `set_ipd()` validates that the outcome matches the family (binary 0/1; numeric
 for normal; non-negative integer counts for Poisson; positive times for
-survival) and drops rows with missing values (with a warning).
+survival; one of the declared categories for ordered) and drops rows with missing values (with a warning).
 
 ### Covariate naming and types
 
@@ -135,9 +136,16 @@ dat <- add_integration(
 )
 ```
 
-- **`n_int`**, number of points (powers of 2: 32, 64, 128, …). More points give
-  better accuracy at the cost of slower fitting; check adequacy with
-  `check_integration()` (below).
+The example uses 64 points, fewer than the default of 256 for binary data,
+because its two binary covariates are reproduced within every budget at that
+number, as `check_integration()` below shows.
+
+- **`n_int`**, number of points. Left out (`NULL`, the default), it is 256 for
+  binomial, normal and count data and 64 for survival data, whose fits cost
+  far more per point; a power of two (32, 64, 128, …) is recommended. More
+  points give better accuracy at the cost of slower fitting; check adequacy
+  with `check_integration()` (below). Where an example in these articles uses
+  fewer points than the default, it says why.
 - **`distr()`**, wraps a quantile function whose parameters reference AgD
   summary columns. Use `qbern` (Bernoulli, supplied by mlumr) for binary
   covariates, `qnorm` for normal, `qgamma` for skewed positive covariates, and
@@ -159,7 +167,194 @@ need not match the declared proportions; a covariate that is a function of
 another (`x^2` beside `x`) is not kept equal to it. `check_integration()` can
 report stable moments and correlations for such points, and more points do not
 remove them; inspect the points with `unnest_integration()` when the
-covariates include such columns.
+covariates include such columns. For the indicators of one categorical
+variable the remedy is to declare them as one group, as the next section
+shows.
+
+### A categorical covariate
+
+A categorical covariate of three or more levels enters the model as indicator
+columns, one per level other than the reference. None of the bundled data sets
+has one (the NDMM data keep only an indicator of ISS stage III), so the example
+simulates a disease stage with three levels, I, II and III, stage I the
+reference, beside age; the patient-level study holds the indicators `stage2`
+and `stage3`, and the aggregate study reports the shares of stages II and III.
+
+```{r cat-data, eval = TRUE}
+set.seed(2026)
+n_pat <- 300
+stage <- sample(c("I", "II", "III"), n_pat, replace = TRUE,
+                prob = c(0.5, 0.3, 0.2))
+cat_ipd <- data.frame(treatment = "Drug_A",
+                      age = rnorm(n_pat, 60 + 4 * (stage == "III"), 8),
+                      stage2 = as.numeric(stage == "II"),
+                      stage3 = as.numeric(stage == "III"))
+cat_ipd$response <- rbinom(n_pat, 1, plogis(0.3 - 0.03 * (cat_ipd$age - 60) -
+                                              0.5 * cat_ipd$stage2 -
+                                              cat_ipd$stage3))
+cat_agd <- data.frame(treatment = "Drug_B", n = 250, r = 110,
+                      age_mean = 63, age_sd = 9,
+                      stage2_prop = 0.35, stage3_prop = 0.30)
+cat_dat <- combine_data(
+  set_ipd(cat_ipd, treatment = "treatment", outcome = "response",
+          covariates = c("age", "stage2", "stage3")),
+  set_agd(cat_agd, treatment = "treatment", outcome_n = "n", outcome_r = "r",
+          cov_means = c("age_mean", "stage2_prop", "stage3_prop"),
+          cov_sds = c("age_sd", NA, NA),
+          cov_types = c("continuous", "binary", "binary"))
+)
+```
+
+Declared one by one with `distr()`, the two indicators are two margins.
+`add_integration()` notices that they are never 1 together in the patients and
+share a stem, and suggests the declaration in a message; it then stops, because
+two indicators that are never 1 together put their copula correlation at its
+bound, where it is not identified. The error names the remedies:
+
+```{r cat-separate, eval = TRUE, message = TRUE}
+tryCatch(
+  add_integration(cat_dat,
+                  age = distr(qnorm, mean = age_mean, sd = age_sd),
+                  stage2 = distr(qbern, prob = stage2_mean),
+                  stage3 = distr(qbern, prob = stage3_mean)),
+  error = function(e) conditionMessage(e)
+)
+```
+
+Forcing the separate declaration through with `cor_repair = "regularize"`
+builds points, and they show what goes wrong. Some points hold both indicators
+at 1, a profile no patient has, and the share of points at stage I is not the
+remainder the aggregate row implies (1 minus 0.35 minus 0.30, that is 0.35).
+`check_integration()`, given the group declaration, refuses such points by
+name:
+
+```{r cat-separate-points, eval = TRUE}
+cat_sep <- suppressWarnings(
+  add_integration(cat_dat, cor_repair = "regularize",
+                  age = distr(qnorm, mean = age_mean, sd = age_sd),
+                  stage2 = distr(qbern, prob = stage2_mean),
+                  stage3 = distr(qbern, prob = stage3_mean))
+)
+sep_points <- unnest_integration(cat_sep)
+c(both_at_1 = sum(sep_points$stage2 == 1 & sep_points$stage3 == 1),
+  share_stage_I = mean(sep_points$stage2 == 0 & sep_points$stage3 == 0))
+tryCatch(
+  check_integration(cat_sep,
+                    age = distr(qnorm, mean = age_mean, sd = age_sd),
+                    stage = categorical(stage2 = stage2_mean,
+                                        stage3 = stage3_mean)),
+  error = function(e) conditionMessage(e)
+)
+```
+
+`categorical()` declares the indicators as one group, named here `stage`
+(a label, not a covariate of the model). Each point then holds one level,
+coded in the order of the levels, and the indicators are derived from it, so
+no point has two at 1. An ordered group (`ordered = TRUE`, the default) is one
+latent normal score cut at the cumulative probabilities, with the reference
+level first unless `reference = "last"`; its correlation with the other
+covariates is estimated from the level code of the patients and applied to
+that score, so older patients can still be more often at stage III at the
+points. `reference_label` names the reference level in messages, in subgroup
+conditions and in the level shares. The example uses the default number of
+points, 256 for binary data, at which `check_integration()` finds every
+margin and correlation within its budget:
+
+```{r cat-ordered, eval = TRUE}
+cat_ord <- add_integration(
+  cat_dat,
+  age = distr(qnorm, mean = age_mean, sd = age_sd),
+  stage = categorical(stage2 = stage2_mean, stage3 = stage3_mean,
+                      reference_label = "stage1")
+)
+ord_points <- unnest_integration(cat_ord)
+c(both_at_1 = sum(ord_points$stage2 == 1 & ord_points$stage3 == 1),
+  share_stage_I = mean(ord_points$stage2 == 0 & ord_points$stage3 == 0))
+check_integration(cat_ord,
+                  age = distr(qnorm, mean = age_mean, sd = age_sd),
+                  stage = categorical(stage2 = stage2_mean,
+                                      stage3 = stage3_mean,
+                                      reference_label = "stage1"))
+```
+
+A declared group is judged on its level code: each cumulative probability
+against `1 / (2 n_int)`. `compare_populations()` reports the share of each
+level in each study, the reference under its label, in the attribute
+`category_levels`; for the aggregate study the shares are those of the points,
+which reproduce the declaration:
+
+```{r cat-levels, eval = TRUE}
+attr(compare_populations(cat_ord), "category_levels")
+```
+
+A nominal group (`ordered = FALSE`) has no order of its levels, and one latent
+score would impose one. Its level is therefore drawn independently of every
+other covariate, from a dimension of the generator of its own, and its
+association with them in the patient-level data is set aside, which
+`add_integration()` says in a message. That independence is an assumption
+about the aggregate study's population, which no data here can test. What can be
+tested is whether it holds in the patients: `add_integration()` tests the
+association of the group with every other covariate within each patient-level
+study and warns when it is clear and not negligible, `check_integration()`
+reports the same test, and `nominal_independence()` gives its table. In this
+simulation the mean age rises with the stage, so the declaration is wrong and
+the warning says so:
+
+```{r cat-nominal, eval = TRUE, message = TRUE, warning = TRUE}
+cat_nom <- add_integration(
+  cat_dat,
+  age = distr(qnorm, mean = age_mean, sd = age_sd),
+  stage = categorical(stage2 = stage2_mean, stage3 = stage3_mean,
+                      ordered = FALSE, reference_label = "stage1")
+)
+aggregate(age ~ stage2 + stage3, data = cat_ipd, FUN = mean)
+nominal_independence(cat_nom)
+```
+
+Declare a variable nominal only when its levels have no natural order; where
+they do, as for a disease stage, the ordered declaration keeps the association
+with the other covariates. A table of outcomes by the levels of a declared
+group is taken by `set_agd(subgroup_categorical = )`; see
+`vignette("subgroup-identification")`.
+
+### How the points are built
+
+The points start from one complete block of the Sobol sequence, its first
+`n_int` points with the origin included, each coordinate moved to the center
+of its bin. The copula correlates their normal scores, and every column is
+then read at the midpoint quantiles of its own margin, `Q((r - 1/2) / n_int)`
+with `r` the point's rank in its correlated column. Each margin is therefore
+reproduced as closely as `n_int` points allow whatever the correlation: a
+binary prevalence is within `1 / (2 n_int)` of its declared value, and exact
+when `n_int` times the prevalence is a whole number. Only the pairing of the
+columns comes from the copula. The generator's dimensions follow the
+covariates' names in sorted order, so listing the same covariates in another
+order gives the same points.
+
+Midpoint quantiles represent the outer `1 / n_int` of each margin by the
+median of that bin, so a margin with a heavy tail (a lognormal with a large log SD, for example) has
+its mean and SD understated at any number of points. `add_integration()`
+warns when a grid's mean departs from the declared distribution's by more
+than 0.01 of its SD, its SD by more than 0.02 of it, or a prevalence or a
+cumulative probability of a count by more than `1 / (2 n_int)`; the remedies
+are more points or a covariate declared on a scale where its tail is not
+heavy, such as its logarithm. It warns separately when a declared
+distribution's own mean or SD departs from the summaries the aggregate row
+reports, which is an error of the declaration rather than of the points.
+
+`construction = "legacy"` builds the points of mlumr 0.2.2 instead (the Sobol
+points as the generator gives them, each margin read through the copula score
+directly); with `cor_mapping = "legacy"` and `n_int = 64` it reproduces them,
+except for a margin declared with `lower.tail = FALSE`, which is now read on its
+lower tail.
+Data and fits stored by earlier versions keep their points.
+
+`add_integration()` stores the specification the points are built from. Each
+`distr()` argument is stored as its value, or, where it reads a column of the
+aggregate data, as its expression with the values of the other names it reads,
+so the points can be rebuilt from the data or the fit alone: `integration_sensitivity()` and
+`check_integration()` rebuild them, and `compare_populations()` reads them,
+in a later session too.
 
 ```{r}
 add_integration(
@@ -227,13 +422,76 @@ check_integration(
 
 `check_integration()` compares the realized integration points against the
 requested marginals and correlations and flags when `n_int` is too small, run
-it whenever there are several or strongly correlated covariates.
+it whenever there are several or strongly correlated covariates. It makes
+three comparisons, each in units of the accuracy budget above (a value at or
+below 1 is within it): the points against the distributions declared for them,
+those distributions against the summaries each aggregate row reports, and the
+points against those built at twice the number. The doubled grid is a new
+block of the Sobol sequence, so the difference between the two is a
+convergence heuristic, not an error bound. The correlations are judged by this
+check only, against a budget of 0.02: the realized correlation of a discrete
+and a continuous covariate approaches its target slowly as `n_int` grows, and
+a pair outside the budget needs more points.
+
+After a fit, `integration_sensitivity()` refits the model under other
+correlations of the covariates (by default independence and half the
+correlation used) and reports the estimates under each; its `correlations`
+attribute gives the correlation each scenario requested and realized in each
+aggregate row.
+
+### After the fit: the resolution of the points
+
+`check_integration()` judges the points against their declared distributions
+before anything is fitted; it does not say whether the estimands of a fit
+would move with more points. Every fit of data with integration points ends
+with one status line about that, printed by `mlumr()` (unless
+`verbose = FALSE`) and again by `check_diagnostics()`:
+
+```
+The resolution of the integration points (n_int = 256) has not been checked; check_resolution(fit) checks it.
+```
+
+The line reports a check that has not been run; it is not a warning that the
+points are too few. `check_resolution()` runs it. It rebuilds the fit's data at
+twice the number of points (`factor = 2`), under the construction the points
+were built with, evaluates the fit's own Stan program at every stored draw on
+both sets of points, reweights the draws by the change of the aggregate
+likelihood, and reports for each watched estimand how far it moves, in
+posterior standard deviations. By default it watches the effects and
+predictions that `marginal_effects()` and `predict()` give with their own
+defaults (every study population for data with more than two treatments or
+studies), and the tolerance is 0.05 posterior SD:
+
+```{r}
+res <- check_resolution(fit)
+res              # the largest shifts, the weights and the verdict
+res$estimands    # one row per watched estimand
+```
+
+The verdict is "within tolerance", "beyond tolerance" or "not assessed", and
+the printed result says what to do. A shift counts only when it is clear of
+the tolerance by twice its Monte Carlo error; an estimand is not assessed when
+that error does not place it, when the fit's chains have not converged, or
+when the reweighting cannot be trusted (a Pareto k above its threshold or too
+few effective draws), which itself means that the posterior moves too far to be
+reweighted. When the verdict is beyond tolerance, or not assessed because the
+weights are not trusted, refit with more points: `check_resolution(fit,
+refit = TRUE)` refits at the finer number of points with the fit's own
+arguments and seed, checks again, and stops when the verdict is within tolerance or the next
+refit would pass `max_n_int`; the last fit is in `res$fit`. A fit checked
+within tolerance at its own number of points carries the result, and its
+status line is then silent. The default number of points (256, or 64 for
+survival data) is a starting value set for speed against accuracy, not a
+guarantee that a given fit's estimands are resolved; only this check says that.
+`vignette("fitting-and-diagnostics")` runs it on a fit.
 
 ### Visualizing the integration points
 
 For a continuous covariate the quasi-Monte Carlo points should reproduce the
 requested marginal. Here we build a small example with a continuous `age` and
-overlay the integration points on the requested Normal density:
+overlay the integration points on the requested Normal density. It uses 128
+points, at which `check_integration()` finds the one margin within its
+budgets:
 
 ```{r viz-int, eval = TRUE, fig.width = 7, fig.height = 4, fig.align = "center"}
 set.seed(2026)
@@ -277,3 +535,169 @@ dat_no_int <- combine_data(ipd, agd)
 naive(dat_no_int)
 stc(dat)
 ```
+
+## Data with more than two treatments or studies
+
+The same four steps build data of more than two treatments, or of several
+studies of one treatment. Pass lists of sources to `combine_data()`: one
+`set_ipd()` source per patient-level study and one or more `set_agd()` sources
+for the aggregate studies, each row carrying its study label in a `study`
+column. The result is data of a second shape, with a table of treatments, of
+studies and of arms, an arm being one treatment in one study. `mlumr()` fits it
+for the binomial, normal, Poisson, negative binomial, survival and ordered
+families when it holds two or more treatments and aggregate data. Patient-level
+data are not required, except for ordered data with covariates;
+`vignette("choosing-a-method")` shows a fit of aggregate data alone.
+`naive()` and `stc()` compare its arms.
+
+Two conventions decide how the results read. Treatments are numbered in the
+order they first appear, patient-level sources first and then the aggregate
+sources, each in the order given; labels are never sorted. Every contrast
+compares the earlier treatment with the later one, and under hierarchical
+intercepts the treatment differences are measured from the first treatment, so
+order the sources so that the treatment you want as the reference comes first.
+And the packaging decides the intercepts: a study supplied as its own source,
+or with its own `study` label in a source of several treatments, gets an
+intercept of its own under the default `intercepts = "study"` of `mlumr()`.
+
+### Building the data
+
+The example below simulates six single-arm studies of three treatments with a
+binary response and two covariates, age and a binary indicator of severe
+disease. Two studies (one on treatment A, one on B) supply patient-level data;
+the other four publish only an event count, a sample size and a baseline
+table. Every treatment has two studies, and the study populations differ in age
+and severity.
+
+```{r prep-several-simulate, eval = TRUE}
+set.seed(2026)
+design <- data.frame(
+  study     = c("A-101", "B-201", "A-102", "B-202", "C-301", "C-302"),
+  treatment = c("A", "B", "A", "B", "C", "C"),
+  ipd       = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+  n         = c(240, 220, 300, 260, 280, 250),
+  age_mean  = c(55, 58, 53, 60, 61, 57),
+  severe_p  = c(0.35, 0.45, 0.30, 0.50, 0.55, 0.40)
+)
+logit_trt <- c(A = 0.2, B = 0.6, C = -0.1)
+
+patients <- lapply(seq_len(nrow(design)), function(s) {
+  d <- design[s, ]
+  age <- rnorm(d$n, d$age_mean, 9)
+  severe <- rbinom(d$n, 1, d$severe_p)
+  p <- plogis(logit_trt[[d$treatment]] + rnorm(1, 0, 0.15) -
+                0.03 * (age - 55) - 0.6 * severe)
+  data.frame(study = d$study, treatment = d$treatment,
+             response = rbinom(d$n, 1, p), age = age, severe = severe)
+})
+names(patients) <- design$study
+
+# The aggregate studies publish only their totals and a baseline table.
+summarize_study <- function(x) {
+  data.frame(study = x$study[1], treatment = x$treatment[1], n = nrow(x),
+             r = sum(x$response), age_mean = mean(x$age), age_sd = sd(x$age),
+             severe_prop = mean(x$severe))
+}
+agd_table <- do.call(rbind, lapply(patients[!design$ipd], summarize_study))
+agd_table
+```
+
+Each patient-level study becomes its own `set_ipd()` source. The four aggregate
+studies can share one `set_agd()` source, since each row names its study; one
+data frame may hold several treatments as long as `study` is given.
+
+```{r prep-several-combine, eval = TRUE}
+ipd_sources <- lapply(patients[design$ipd], set_ipd,
+                      treatment = "treatment", outcome = "response",
+                      covariates = c("age", "severe"), study = "study")
+agd_source <- set_agd(agd_table, treatment = "treatment", study = "study",
+                      outcome_n = "n", outcome_r = "r",
+                      cov_means = c("age_mean", "severe_prop"),
+                      cov_sds = c("age_sd", NA),
+                      cov_types = c("continuous", "binary"))
+net <- combine_data(ipd = unname(ipd_sources), agd = agd_source)
+summary(net)
+```
+
+Integration points are added as before; each aggregate study gets its own set,
+drawn from its own covariate summaries, with the copula correlation estimated
+within the patient-level studies. The example uses 64 points per aggregate study,
+fewer than the default of 256, so that it builds quickly.
+
+```{r prep-several-integration, eval = TRUE}
+net <- add_integration(net, n_int = 64,
+                       age = distr(qnorm, mean = age_mean, sd = age_sd),
+                       severe = distr(qbern, prob = severe_mean))
+```
+
+`check_integration(net)` judges these points too, one verdict for each
+aggregate row. It needs no distributions, since the points carry the ones they
+were declared with:
+
+```{r prep-several-check}
+check_integration(net)
+```
+
+At 64 points the margins of every row are within budget, but the correlation of
+age with the binary covariate is not in every row, so the check asks for more
+points; at the default 256 every row passes. `vignette("binary-outcomes")` runs
+the check on real data.
+
+### Comparing the study populations
+
+With several studies there is no single pair of populations to compare.
+`compare_populations()` measures every pair before any model is fitted: by
+default the overlap effective sample size of a propensity score, with
+`method = "smd"` the standardized mean difference of each covariate. An
+aggregate study enters through its integration points. A pair with little
+overlap is one whose comparison rests on extrapolation by the outcome model;
+look for the pairs whose populations are furthest apart, since those are the
+contrasts the covariate adjustment has the most work to do for.
+
+```{r prep-several-populations, eval = TRUE}
+compare_populations(net)
+compare_populations(net, method = "smd")
+```
+
+### Checking that the slopes are identified
+
+`check_identification()` takes the layout planned for `mlumr()` and reports,
+for every slope, which studies inform it and which only borrow it. Under shared
+slopes (`model = "spfa"`) the two patient-level studies inform both slopes.
+Under `model = "relaxed"` every treatment gets slopes of its own, and treatment
+C has aggregate studies only, each a single row that its own intercept absorbs:
+its slopes are not identified, and `mlumr()` would refuse that layout. Giving C
+the slopes of A through `slope_class` gives a layout every slope of which is
+informed by patients. Relaxing fewer covariates with `relax` does not help C
+here: any slope of its own, even a single one, is absorbed by its intercepts.
+
+```{r prep-several-identification, eval = TRUE}
+check_identification(net, model = "spfa")
+check_identification(net, model = "relaxed")
+check_identification(net, model = "relaxed",
+                     slope_class = c(A = "A and C", B = "B", C = "A and C"))
+```
+
+### Benchmarks before fitting
+
+`naive()` and `stc()` take the same data. With several arms per treatment,
+`pool = "treatment"` pools them with stated weights (`weights = "n"`, the
+patients of each arm). The naive contrasts have no common target population.
+`stc()` standardizes each patient-level arm's outcome model to a named target
+population; an aggregate arm is observed in its own population only, so the
+rows it cannot enter are marked "not available". The rows that can be formed
+are those of the patient-level arms with one another and with the arms of the
+target's own study. Here the target is the population of study C-301.
+
+```{r prep-several-benchmarks, eval = TRUE}
+naive(net, pool = "treatment", weights = "n")
+res_stc_net <- as.data.frame(stc(net, population = "C-301"))
+res_stc_net[res_stc_net$adjustment == "adjusted" & res_stc_net$effect == "LOR",
+            c("contrast", "population", "estimate", "lower", "upper")]
+```
+
+A fit of data of this shape, with nine studies of six treatments, its estimands
+in each population, the ranks of the treatments and the checks that follow are
+worked through in `vignette("binary-outcomes")`, for a binary and for an
+ordered outcome; the choices of intercepts and slopes are set out in
+`vignette("choosing-a-method")`.

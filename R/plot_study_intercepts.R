@@ -182,14 +182,19 @@ plot_study_intercepts <- function(fit, by = NULL, data = NULL, study = "study",
     ggplot2::labs(
       x = if (is.null(by_values)) "Study" else by_values$label,
       y = y_label, color = "Treatment", fill = "Treatment",
-      caption = sprintf(paste0(
+      caption = paste(strwrap(sprintf(paste0(
         "Points and bars: posterior median and %s%% interval of each ",
         "study's intercept. Dashed: the treatment's mean intercept. Band: ",
         "%s%% predictive interval of a new study's intercept (tau)."
-      ), format(100 * diff(probs)), format(100 * diff(probs)))
+      ), format(100 * diff(probs)), format(100 * diff(probs))), 80L),
+      collapse = "\n")
     ) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank())
+  if (is.null(by_values)) {
+    # Study names are long, and side by side they run into each other.
+    p <- p + ggplot2::scale_x_discrete(guide = ggplot2::guide_axis(angle = 45))
+  }
   attr(p, "treatments") <- trt
   p
 }

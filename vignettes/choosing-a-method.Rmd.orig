@@ -14,7 +14,6 @@ knitr::opts_chunk$set(
   # broken chunk, so fail the build instead.
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -38,7 +37,7 @@ options(mc.cores = parallel::detectCores())
 
 Every method in this vignette is a method for **single-arm indirect
 comparisons**: fully unanchored comparisons of fully disconnected evidence, where
-IPD for one treatment and AgD for the other share no common reference arm. If
+the studies of the treatments share no common reference arm. If
 the evidence is connected through a common arm, none of them is the right tool;
 see the decision guide below. Single-arm indirect comparisons rest on strong,
 partly untestable assumptions, so running several methods and comparing them is
@@ -46,72 +45,82 @@ itself a sensitivity analysis. mlumr offers four estimators for this setting
 behind one data interface; this vignette explains what each assumes, how to
 compare them, and which to report. For the mechanics of
 fitting see `vignette("fitting-and-diagnostics")`; for family-specific worked
-examples see the per-outcome vignettes. We illustrate with the real
-plaque-psoriasis binary endpoint (PASI 75; UNCOVER-2 ixekizumab vs FIXTURE
-secukinumab) [@Griffiths2015; @Langley2014].
+examples see the per-outcome vignettes. We illustrate with the
+plaque-psoriasis binary endpoint of `vignette("binary-outcomes")`: PASI 75
+response on six active treatments in nine studies, four with patient-level data
+(IPD) and five with aggregate data (AgD).
 
 | Method | Adjustment | Framework | Key assumption | Target population |
 |--------|-----------|-----------|----------------|-------------------|
 | Naive | none | frequentist | populations exchangeable | none (unstandardized contrast) |
-| STC | unanchored outcome regression (G-computation) | frequentist | correct, applicable IPD outcome model | comparator |
-| ML-UMR SPFA | joint Bayesian model | Bayesian | shared prognostic effects (SPFA) | index *and* comparator |
-| ML-UMR relaxed | joint Bayesian model | Bayesian | correct + identified treatment-specific effects | index *and* comparator |
+| STC | unanchored outcome regression (G-computation) | frequentist | correct, applicable IPD outcome model | that of an aggregate study (any, between arms with IPD) |
+| ML-UMR SPFA | joint Bayesian model | Bayesian | shared prognostic effects (SPFA) | any |
+| ML-UMR relaxed | joint Bayesian model | Bayesian | correct + identified treatment-specific effects | any |
 
 The naive estimate is an unadjusted contrast of two samples rather than an
-effect standardized to any population. `stc()` standardizes the index-treatment
-outcome to the comparator population and contrasts it with the observed
-comparator outcome there. It does not standardize either treatment to the index
-population. Treating that comparator-population effect as the index or decision
-target requires a separate effect-equality assumption [@TSD18;
-@ChandlerIshakTransport]. ML-UMR explicitly standardizes both treatment models
-to each reported target. Its validity still depends on the fitted outcome model,
-overlap, and the stated cross-treatment assumptions.
+effect standardized to any population. `stc()` standardizes the outcome of an
+arm with patient data to a target population. An arm with aggregate data has no
+outcome model, so it is known only in its own population, and that is the
+population in which `stc()` can contrast the two. Treating that effect as the
+one in another study's population, or in the decision population, requires a
+separate effect-equality assumption [@TSD18; @ChandlerIshakTransport]. ML-UMR
+explicitly standardizes the models of every arm to each reported target. Its
+validity still depends on the fitted outcome model, overlap, and the stated
+cross-treatment assumptions.
 
 ## A shared dataset
 
-All four estimators run from the same `mlumr_data` object, so we build it once,
-the plaque-psoriasis PASI 75 endpoint (UNCOVER-2 ixekizumab vs FIXTURE
-secukinumab) with three prognostic covariates.
+All four estimators run from the same `mlumr_data` object, so we build it once:
+the plaque-psoriasis PASI 75 endpoint with three prognostic covariates, from
+UNCOVER-1, -2, -3 and IXORA-S (patients) and CLEAR, ERASURE, FEATURE, FIXTURE
+and JUNCTURE (aggregates) [@Griffiths2015; @Langley2014].
 
-> **Hypothetical single-arm trials.** UNCOVER-2 and FIXTURE are randomized
-> trials. Dropping their common reference arms (placebo and etanercept) turns
-> them into hypothetical single-arm trials and leaves fully disconnected
-> evidence; we do this only to illustrate ML-UMR. In practice, randomized
-> trials should never be analyzed this way: ML-NMR (for example with
-> `multinma`) or another appropriate method should be used for them. ML-UMR
-> should only be used for fully unanchored, single-arm comparisons.
-
-The single-arm IPD and AgD for this comparison:
+> **Hypothetical single-arm trials.** All nine studies are randomized trials.
+> Their placebo arms are dropped here and each active arm is read as a
+> single-arm trial, only to illustrate the methods. The arms of one trial keep
+> its study label, but each gets an intercept of its own, so the randomization
+> between them is not used: none of the methods here has a likelihood for
+> relative effects. In practice, connected randomized trials should never be
+> analyzed this way: ML-NMR (for example with `multinma`) or another
+> appropriate method should be used for them. ML-UMR should only be used for
+> fully unanchored, single-arm comparisons.
 
 ```{r data}
-data("psoriasis_ipd")   # bundled with mlumr (from multinma, GPL-3)
-data("psoriasis_agd")
+data("psoriasis_studies_ipd")   # bundled with mlumr (from multinma, GPL-3)
+data("psoriasis_studies_agd")
 
 covs <- c("age", "bsa", "weight")
-ipd <- psoriasis_ipd
+ipd <- psoriasis_studies_ipd
 ipd$bsa <- ipd$bsa / 100; ipd$weight <- ipd$weight / 10
-ipd <- ipd[ipd$study == "UNCOVER-2" & ipd$treatment == "IXE_Q4W", ]
-ipd <- ipd[stats::complete.cases(ipd[, c("pasi75", covs)]), ]
+ipd <- ipd[stats::complete.cases(ipd[, covs]), ]   # 4 patients have no weight
 
-agd <- psoriasis_agd
+agd <- psoriasis_studies_agd
 agd$bsa_mean <- agd$bsa_mean / 100; agd$bsa_sd <- agd$bsa_sd / 100
 agd$weight_mean <- agd$weight_mean / 10; agd$weight_sd <- agd$weight_sd / 10
-agd <- agd[agd$study == "FIXTURE" & agd$treatment == "SEC_300", ]
 
-dat <- combine_data(
-  set_ipd(ipd, treatment = "treatment", outcome = "pasi75", covariates = covs),
-  set_agd(agd, treatment = "treatment", outcome_n = "pasi75_n", outcome_r = "pasi75_r",
+# One patient-level source per study, one aggregate source with a row per arm.
+ipd_sources <- lapply(split(ipd, ipd$study), set_ipd,
+                      treatment = "treatment", outcome = "pasi75",
+                      covariates = covs, study = "study")
+set_rows <- function(rows) {
+  set_agd(rows, treatment = "treatment", study = "study",
+          outcome_n = "pasi75_n", outcome_r = "pasi75_r",
           cov_means = c("age_mean", "bsa_mean", "weight_mean"),
           cov_sds   = c("age_sd", "bsa_sd", "weight_sd"),
-          cov_types = c("continuous", "continuous", "continuous")))
+          cov_types = c("continuous", "continuous", "continuous"))
+}
 # `bsa` was rescaled to a proportion above, so its marginal has to respect
 # (0, 1). A normal marginal puts integration points outside that range;
 # `vignette("binary-outcomes")` uses the logit-normal for the same reason.
-dat <- add_integration(dat, n_int = 64,
-  age    = distr(qnorm,      mean = age_mean, sd = age_sd),
-  bsa    = distr(qlogitnorm, mean = bsa_mean, sd = bsa_sd),
-  weight = distr(qgamma, shape = weight_mean^2 / weight_sd^2,
-                 rate = weight_mean / weight_sd^2))
+add_points <- function(data, ...) {
+  add_integration(data, ...,
+    age    = distr(qnorm,      mean = age_mean, sd = age_sd),
+    bsa    = distr(qlogitnorm, mean = bsa_mean, sd = bsa_sd),
+    weight = distr(qgamma, shape = weight_mean^2 / weight_sd^2,
+                   rate = weight_mean / weight_sd^2))
+}
+net <- add_points(combine_data(ipd = unname(ipd_sources), agd = set_rows(agd)))
+net
 ```
 
 ## Naive and STC
@@ -121,8 +130,8 @@ serves as a benchmark, and it is biased when the two studies differ on
 prognostic covariates or on other determinants of the outcome; a difference in
 the distribution of a variable unrelated to the outcome does not by itself
 induce bias. **STC** fits an
-outcome regression on the IPD and predicts outcomes under the index treatment
-in the comparator population by G-computation. The response-scale averaging
+outcome regression on the patients of an arm and predicts its outcomes
+in the target population by G-computation. The response-scale averaging
 follows Ren et al.'s unanchored single-arm STC and the marginalization order used
 by Remiro-Azocar et al. [@Ren2024; @RemiroAzocar2022]. The non-survival
 delta-method SE is conditional on the supplied
@@ -130,85 +139,114 @@ integration grid and reported covariate summaries; it does not reproduce Ren et
 al.'s bootstrap of both the IPD fit and reconstructed target distribution.
 
 ```{r freq}
-res_naive <- naive(dat)
-res_stc   <- stc(dat)
+res_naive <- naive(net, pool = "treatment", weights = "n")
 res_naive
-res_stc
+
+# STC knows an aggregate arm only in its own population, so the arms of the
+# other aggregate studies get weight zero and take no part.
+stc_weights <- net$arms[, c("treatment", "study")]
+stc_weights$weight <- ifelse(net$arms$type == "ipd" | net$arms$study == "FIXTURE",
+                             net$arms$n, 0)
+res_stc <- as.data.frame(stc(net, population = "FIXTURE", pool = "treatment",
+                             weights = stc_weights))
+res_stc <- res_stc[res_stc$effect == "LOR" & res_stc$adjustment == "adjusted", ]
+knitr::kable(res_stc[, c("contrast", "estimate", "se", "lower", "upper")],
+             digits = 3, row.names = FALSE,
+             caption = "STC log odds ratios, population of FIXTURE")
 ```
 
 ## ML-UMR (SPFA and relaxed)
 
 The two Bayesian models share the same data interface and differ only in whether
-the prognostic coefficients are shared across treatments (SPFA) or allowed to be
-treatment-specific (relaxed, permitting effect modification):
+the prognostic coefficients are shared across treatments (SPFA) or allowed to
+differ (relaxed, permitting effect modification). The relaxed model here gives
+slopes to each class of treatments: the interleukin-17 inhibitors ixekizumab and
+secukinumab, ustekinumab, and etanercept. Secukinumab has no patient-level data,
+so slopes of its own would not be identified; sharing the slopes of its class is
+an assumption that the mechanism decides which prognostic effects apply.
 
 ```{r bayes}
-fit_spfa <- mlumr(dat, model = "spfa",
-                  prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+classes <- c(IXE_Q2W = "IL-17", IXE_Q4W = "IL-17",
+             SEC_150 = "IL-17", SEC_300 = "IL-17",
+             UST = "IL-12/23", ETN = "TNF")
+prior_b <- prior_normal(0, 2.5, autoscale = TRUE)
+fit_spfa <- mlumr(net, model = "spfa", prior_beta = prior_b,
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
-fit_relaxed <- mlumr(dat, model = "relaxed",
-                     prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes,
+                     prior_beta = prior_b,
                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
 ## A comparison table
 
-All four single-arm methods, on the **log odds ratio**. ML-UMR is reported in **both**
-target populations. STC has a comparator-population estimand by construction;
-naive has no single standardized target and is labeled accordingly. Neither has
-an index-population row to show. Which of them is
+All four methods, on the **log odds ratio**, for two of the contrasts:
+ixekizumab every two weeks and ustekinumab, each against secukinumab 300 mg,
+with the arms of a treatment pooled by their patients. ML-UMR is reported in
+**two** target populations, FIXTURE and UNCOVER-2. STC can contrast an arm with
+patients against secukinumab only where secukinumab was observed, so it has a
+FIXTURE row, against FIXTURE's own secukinumab arm, and no UNCOVER-2 row, while
+naive and ML-UMR pool secukinumab over every study that gave it; naive has no single standardized target and is
+labeled accordingly. Which population is
 decision-relevant is a question about the application, not a property of the
 method: a cost-effectiveness model is built for the population the reimbursement
-decision covers, and that population has to be stated. It is often close to the
-index trial's [@ChandlerIshakTransport], which is why the index row usually
-carries the decision, but it is not automatically either trial's. When the
-decision population is a third one, standardize to it directly by passing its
-covariate distribution as `newdata` to `predict()` or `marginal_effects()`,
-which average over those rows, rather than adopting whichever trial is nearer.
-`conditional_effects()` takes the same data frame and evaluates at each profile
-separately rather than averaging over them, so what it returns is a set of
-conditional effects and not a transported marginal one. The comparator rows are the like-for-like comparison against STC, which
-standardizes to that population; naive standardizes to neither and is the
-unadjusted benchmark both rows are measured against.
+decision covers, and that population has to be stated. It is often close to that
+of the trial with patient data [@ChandlerIshakTransport], which is why the
+UNCOVER-2 row would usually carry the decision, but it is not automatically any
+trial's. When the decision population is another one, standardize to it directly
+by passing its covariate distribution as `newdata` to `predict()` or
+`marginal_effects()`, which average over those rows, rather than adopting
+whichever trial is nearer. `conditional_effects()` takes the same data frame and
+evaluates at each profile separately rather than averaging over them, so what it
+returns is a set of conditional effects and not a transported marginal one. The
+FIXTURE rows are the like-for-like comparison against STC; naive standardizes to
+neither and is the unadjusted benchmark both rows are measured against.
 
 ```{r comparison}
-me_spfa <- marginal_effects(fit_spfa, effect = "lor", population = "both")
-me_rel  <- marginal_effects(fit_relaxed, effect = "lor", population = "both")
-# One row per (model, population); `pop()` pulls the requested one.
-pop <- function(d, which) d[d$population == which, ]
-comparison <- data.frame(
-  Method = c("Naive", "STC", "ML-UMR SPFA", "ML-UMR SPFA",
-             "ML-UMR relaxed", "ML-UMR relaxed"),
-  Population = c("unstandardized", "comparator", "index", "comparator",
-                 "index", "comparator"),
-  LOR      = c(res_naive$link_effect, res_stc$link_effect,
-               pop(me_spfa, "Index")$mean, pop(me_spfa, "Comparator")$mean,
-               pop(me_rel, "Index")$mean, pop(me_rel, "Comparator")$mean),
-  CI_lower = c(res_naive$ci_lower, res_stc$ci_lower,
-               pop(me_spfa, "Index")$q2.5, pop(me_spfa, "Comparator")$q2.5,
-               pop(me_rel, "Index")$q2.5, pop(me_rel, "Comparator")$q2.5),
-  CI_upper = c(res_naive$ci_upper, res_stc$ci_upper,
-               pop(me_spfa, "Index")$q97.5, pop(me_spfa, "Comparator")$q97.5,
-               pop(me_rel, "Index")$q97.5, pop(me_rel, "Comparator")$q97.5)
+shown <- c("IXE_Q2W vs SEC_300", "UST vs SEC_300")
+row_of <- function(x, method, population, est, lo, hi) {
+  x <- as.data.frame(x)
+  if ("effect" %in% names(x)) x <- x[x$effect == "LOR", ]
+  x <- x[x$contrast %in% shown, ]
+  if (nrow(x) == 0L) return(NULL)
+  data.frame(Contrast = x$contrast, Method = method, Population = population,
+             LOR = x[[est]], CI_lower = x[[lo]], CI_upper = x[[hi]])
+}
+me_in <- function(fit, population) {
+  marginal_effects(fit, population = population, effect = "lor",
+                   pool = "treatment", weights = "n")
+}
+comparison <- rbind(
+  row_of(res_naive, "Naive", "unstandardized", "estimate", "lower", "upper"),
+  row_of(res_stc, "STC", "FIXTURE", "estimate", "lower", "upper"),
+  row_of(me_in(fit_spfa, "FIXTURE"), "ML-UMR SPFA", "FIXTURE",
+         "mean", "q2.5", "q97.5"),
+  row_of(me_in(fit_spfa, "UNCOVER-2"), "ML-UMR SPFA", "UNCOVER-2",
+         "mean", "q2.5", "q97.5"),
+  row_of(me_in(fit_relaxed, "FIXTURE"), "ML-UMR relaxed", "FIXTURE",
+         "mean", "q2.5", "q97.5"),
+  row_of(me_in(fit_relaxed, "UNCOVER-2"), "ML-UMR relaxed", "UNCOVER-2",
+         "mean", "q2.5", "q97.5")
 )
-knitr::kable(comparison, caption = "PASI 75 log odds ratio by method, in both target populations")
+comparison <- comparison[order(comparison$Contrast), ]
+knitr::kable(comparison, digits = 3, row.names = FALSE,
+             caption = "PASI 75 log odds ratio by method and target population")
 ```
 
-```{r forest, fig.height = 3.6}
+```{r forest, fig.height = 4.6}
 forest_df <- with(comparison,
-  data.frame(label = paste0(Method, " (", Population, ")"),
+  data.frame(label = paste0(Contrast, ": ", Method, " (", Population, ")"),
              est = LOR, lo = CI_lower, hi = CI_upper))
 mlumr_forest(forest_df, ref_line = 0,
              x = "Log odds ratio",
-             title = "Methods compared: ixekizumab vs secukinumab",
-             subtitle = "ML-UMR shown in both target populations")
+             title = "Contrasts with secukinumab 300 mg",
+             subtitle = "ML-UMR shown in two target populations")
 ```
 
-The same ML-UMR posteriors straight from `marginal_effects()`, whose `plot()`
-method shows both populations by default:
+Every pooled contrast of an ML-UMR fit comes straight from
+`marginal_effects()`, and its `plot()` method draws them:
 
-```{r posterior-both, fig.height = 2.6}
-plot(marginal_effects(fit_spfa, effect = "lor"))
+```{r posterior-all, fig.height = 5}
+plot(me_in(fit_spfa, "FIXTURE"))
 ```
 
 ## Interpreting the differences
@@ -220,19 +258,20 @@ plot(marginal_effects(fit_spfa, effect = "lor"))
 - **STC vs ML-UMR SPFA**, both use the named covariates, but they fit different
   likelihoods and make different cross-treatment assumptions. Similarity is a
   useful benchmark, not an expected mathematical identity. ML-UMR reports
-  explicitly standardized effects in both populations.
-- **SPFA vs relaxed**, the relaxed model frees prognostic effects to differ by
-  treatment (`delta_beta`); a markedly different effect *may* signal effect
-  modification, but the comparator coefficients are weakly identified with sparse
-  AgD, so check `delta_beta` and `prior_sensitivity()`.
-- **Index vs comparator within the relaxed model**, note how much wider the
-  index-population interval is than the comparator one in the table above. A
-  single aggregate row constrains the comparator coefficients only through one
-  combination with the comparator intercept, and the index-population estimand
-  extrapolates them over the IPD covariate distribution, so the width is the
-  identification problem showing itself. Under
-  SPFA the two populations agree closely instead, because the coefficients are
-  shared and anchored by the IPD.
+  explicitly standardized effects in any population.
+- **SPFA vs relaxed**, the relaxed model frees prognostic effects to differ
+  between slope groups; a markedly different effect *may* signal effect
+  modification, but first look at what informs each group's slopes with
+  `check_identification()` on the fit, and at `prior_sensitivity()`. Every class
+  here has patients.
+- **Between target populations**, under SPFA the contrasts change little from
+  one population to another, because every treatment's linear predictor moves
+  by the same amount and only the averaging differs. Under the relaxed model
+  a contrast between classes moves with the population's covariates. When a
+  treatment has slopes of its own and a single aggregate row, its slopes are
+  tied to the data in that row's own population only, and the interval in any
+  other population is far wider; the two-treatment fits at the end of this
+  article show it.
 
 ## Model comparison
 
@@ -245,9 +284,15 @@ compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed)   # DIC-based (the default)
 ```
 
+The flagged Pareto k values are those of the 11 aggregate rows. Each is the only
+row that informs its own intercept, so with the row left out the intercept
+follows its prior, and importance sampling cannot reach that posterior from the
+draws of the fit. `vignette("fitting-and-diagnostics")` shows the refits that
+replace such values.
+
 LOO/WAIC are preferred over DIC where available; treat a better-fitting relaxed
 model as *suggestive* of effect modification, not proof, corroborate with
-`delta_beta`, prior sensitivity, and clinical plausibility. Treat these as
+the slopes of each group, prior sensitivity, and clinical plausibility. Treat these as
 *approximate* fit diagnostics rather than exact predictive scores: each
 aggregate-data row enters the pointwise log-likelihood as a single independent
 observation, so LOO/WAIC do not reflect the grouped (study-level) structure of
@@ -255,14 +300,16 @@ the comparator evidence and can be optimistic when the AgD is clustered.
 
 ## Decision guide
 
-1. **Is there a common comparator arm?** If the two trials share an arm, run an
+1. **Is there a common comparator arm?** If the trials share an arm, run an
    *anchored* analysis instead: a network meta-analysis, or ML-NMR via
    `multinma` when the populations differ. Randomization is doing work there
    that nothing below replaces, so trials connected through a common arm should
    never be broken into single-arm evidence. Reserve ML-UMR, and every method in
    this vignette, for single-arm indirect comparisons of fully disconnected
-   evidence.
-2. **Are the two populations exchangeable on prognostic factors?** Similar
+   evidence. Where randomized trials and single-arm studies are both present,
+   ML-NMR with bridging [@Perren2026] is built for that evidence; see *mlumr
+   beside ML-NMR and ML-NMR with bridging* below.
+2. **Are the study populations exchangeable on prognostic factors?** Similar
    reported marginal means are weak evidence for this: higher moments, the
    dependence between covariates, and unreported prognostic variables all
    matter, and none is visible in a baseline table. Treat the naive estimate as
@@ -272,17 +319,565 @@ the comparator evidence and can be optimistic when the AgD is clustered.
    ML-UMR SPFA can be the primary analysis and the relaxed model can probe that
    assumption. If uncertain, fit both. Before reading anything
    into a disagreement, check that the relaxed model is identified, with
-   `check_identification()` on the data (binomial, normal, and the count families; it
-   refuses survival, where a reconstructed curve is not a scalar subgroup
-   summary) and `prior_sensitivity()` on the fit.
+   `check_identification()` on the data (every family; for survival each
+   reconstructed curve counts as one arm whatever its number of events, and a
+   slope the arms' locations leave free is reported as not established) and
+   `prior_sensitivity()` on the fit.
    Where the aggregate evidence is weak, a divergence between the two is
-   evidence about identification, not about effect modification, and the relaxed
-   index-population estimate belongs in a sensitivity analysis.
+   evidence about identification, not about effect modification, and a relaxed
+   estimate outside the aggregate study's own population belongs in a
+   sensitivity analysis.
 4. **Presentation.** Choose the estimator that is scientifically defensible
    first, then adapt how it is presented. Where a frequentist summary is
    expected, STC can be reported alongside ML-UMR rather than in place of it.
 
 Always report the naive estimate as a benchmark, and report ML-UMR diagnostics
 (divergences, Rhat, ESS) alongside the estimates.
+
+## Choices that arise only with several treatments
+
+With more than two treatments, or several studies of one treatment, as in the
+example above, the evidence is a set of single-arm studies, each with its own
+population. Four choices then have to be made that two treatments settle by construction: how
+the intercepts are shared between studies, which slopes are shared between
+treatments, which treatment is the reference, and which population the
+estimands are standardized to. Each is an argument, and none has a default
+that suits every analysis. The decision guide above still comes first: if any
+of the studies are connected through a common arm, the analysis is anchored and
+belongs to ML-NMR.
+
+### The intercepts: `intercepts`
+
+* `"study"` (the default): one intercept per study, with no pooling. Baseline
+  outcomes may then differ between studies of a treatment, and a comparison of
+  treatments is a comparison of their studies. This is the primary
+  specification of Chandler and Ishak [@ChandlerIshakMLUMR]; the contrasts are
+  between arms, and `pool = "treatment"` averages the arms of each treatment
+  with weights you state.
+* `"treatment"`: one intercept per treatment, shared by its studies. This
+  assumes that the studies of a treatment differ in nothing the covariates do
+  not explain, which is plausible only for close replications. It buys
+  precision, and it lets an aggregate study's mean inform the slopes of its
+  treatment through the differences between studies.
+* `"hierarchical"`: an intercept per study drawn around a mean for each
+  treatment, with one between-study SD `tau` for every treatment. It needs two
+  studies of a treatment at least, ideally three or four, and a prior on `tau`
+  (`prior_het`, with no default), because with each study on one treatment the
+  prior is what separates the treatment differences from the variation between
+  studies. Use it as a sensitivity analysis when there is replication, and
+  report how the results move with `prior_het`.
+
+A trial with several arms keeps one study label, and under `"study"` and
+`"hierarchical"` each of its arms still has an intercept of its own, drawn
+independently under the latter. Nothing ties the arms of a trial together,
+which is why evidence of that kind belongs to ML-NMR.
+
+How the studies are packaged decides which applies: a study gets its own
+intercept only when it is its own source, or has its own `study` label in a
+source of several treatments (see `vignette("data-preparation")`).
+
+### The slopes: `model`, `relax` and `slope_class`
+
+Data of this shape have no default `model`, so the slope rule is always
+stated. `"spfa"` shares every slope between treatments. `"relaxed"` gives
+slope groups their own slopes: by default one group per treatment,
+`slope_class` puts treatments in classes that share slopes, and `relax` names
+the covariates whose slopes differ, the others being shared by every group.
+Every slope the layout leaves free must be identified by the data, so a group
+with no patient-level data needs aggregate rows that its intercepts do not
+absorb: subgroup rows, or several studies under a shared intercept.
+`check_identification()` with the planned layout says which studies inform
+each slope before anything is fitted, and `mlumr()` refuses a layout whose
+slopes the data cannot separate from the intercepts.
+
+### The reference treatment
+
+There is no index or comparator. Treatments are numbered in the order they
+first appear in the data, patient-level sources first, and every contrast
+compares the earlier treatment with the later one. Under hierarchical
+intercepts the treatment differences `d_trt` are measured from the first
+treatment, and for a relaxed layout `check_identification(reference = )`
+names the treatment whose slope is read as the prognostic one. To change the
+reference, change the order of the sources. The estimands and ranks read from
+one fit do not depend on the numbering, but a refit in another order can move
+them where `prior_trt` is informative: it is a prior on the differences from
+the first treatment. A wide prior centered at zero leaves little of this.
+
+### The target population
+
+Every estimand is a standardized mean in a named target: one or more study
+populations by label, every patient-level study (`".ipd"`), every aggregate
+study (`".agd"`), every study (`".all"`), or a `newdata` frame of covariate
+profiles. With several study populations there is no default, because each
+study is a population of its own and the choice is part of the estimand. As
+for two treatments, the decision population is the one to report: a study's
+own when it matches the decision, otherwise `newdata` describing the decision
+population. Pooling the arms of a treatment is a second choice of weights,
+stated in `weights`.
+
+### A worked comparison of the intercept structures
+
+`fit_spfa` above has study intercepts. The same data and slopes are fitted here
+under the two other structures. Every treatment has arms in two or more studies,
+which the hierarchical structure needs, and it takes a half-normal prior with
+scale 0.5 on `tau`, which allows between-study SDs on the log odds up to about
+one and puts most of its mass below 0.5.
+
+```{r choose-several-fits}
+fit_trt <- mlumr(net, model = "spfa", intercepts = "treatment",
+                 prior_beta = prior_b, chains = 4, iter = 2000,
+                 warmup = 1000, seed = 2026, refresh = 0)
+fit_hier <- mlumr(net, model = "spfa", intercepts = "hierarchical",
+                  prior_het = prior_normal(0, 0.5), prior_beta = prior_b,
+                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                  refresh = 0)
+```
+
+The contrasts answer slightly different questions. Under study intercepts they
+are averages over the observed studies of each treatment, with the weights
+stated; under treatment intercepts they compare the one intercept of each
+treatment; under hierarchical intercepts `study_effect` says which study is
+meant: the typical study (`"typical"`, the default), the average over the
+between-study distribution (`"mean"`), or the observed arms (`"observed"`).
+All are standardized to the population of FIXTURE here.
+
+```{r choose-several-compare-structures}
+pick <- function(x, label) {
+  x <- as.data.frame(x)
+  x <- x[x$contrast %in% shown, c("contrast", "mean", "q2.5", "q97.5")]
+  cbind(structure = label, x)
+}
+structures <- rbind(
+  pick(me_in(fit_spfa, "FIXTURE"), "study, pooled by patients"),
+  pick(marginal_effects(fit_trt, population = "FIXTURE", effect = "lor"),
+       "treatment"),
+  pick(marginal_effects(fit_hier, population = "FIXTURE", effect = "lor"),
+       "hierarchical, typical study"),
+  pick(marginal_effects(fit_hier, population = "FIXTURE", effect = "lor",
+                        study_effect = "mean"),
+       "hierarchical, mean over studies")
+)
+knitr::kable(structures[order(structures$contrast), ], digits = 3,
+             row.names = FALSE,
+             caption = "Log odds ratios in the population of FIXTURE under three intercept structures")
+```
+
+Pooling with no residual heterogeneity (`"treatment"`) leaves the variation
+between studies out of its intervals, and it is right only if the studies of a
+treatment are replications. The hierarchical intervals widen with `tau`, which
+the data inform through the spread of each treatment's studies, two to five
+here, and the prior through `prior_het`. The posterior of `tau` and the
+treatment differences `d_trt`, measured from the first treatment:
+
+```{r choose-several-tau}
+s <- fit_hier$summary
+s[grepl("^(tau|d_trt)", s$variable), c("variable", "mean", "sd", "2.5%", "97.5%")]
+```
+
+A prediction for a new study of each treatment adds one draw of the study
+effect, so its interval is wider again; it is the quantity for a decision
+about a setting none of the studies is:
+
+```{r choose-several-new-study}
+knitr::kable(predict(fit_hier, population = "FIXTURE", study_effect = "new"),
+             digits = 3,
+             caption = "Response probability in a new study, population of FIXTURE")
+```
+
+With two or more studies of every treatment, leave-one-out cross-validation
+can hold out a whole study (`unit = "study"`). Treatment and hierarchical
+intercepts then both predict a held-out study from the other studies of its
+treatment, so they can be ranked together. Under study intercepts a held-out
+study has no intercept to predict from, so that fit is not compared on this
+unit. The hierarchical term is an integral over the study's intercepts, taken
+at every draw, and costs a second or more for each draw of these data. The
+hierarchical chains are therefore run again with `thin = 10`, which stores one
+draw in ten:
+
+```{r choose-several-loo-study}
+fit_hier_thin <- mlumr(net, model = "spfa", intercepts = "hierarchical",
+                       prior_het = prior_normal(0, 0.5), prior_beta = prior_b,
+                       chains = 4, iter = 2000, warmup = 1000, thin = 10,
+                       seed = 2026, refresh = 0)
+compare_models(treatment = fit_trt, hierarchical = fit_hier_thin,
+               criterion = "loo", unit = "study")
+```
+
+The warnings after the thinned fit count what was stored: 400 draws cannot hold
+more than about 400 effective ones, and the same chains with every draw kept
+passed above. Nine studies held out one at a time is a small number of units,
+each Pareto k describes a whole study, and some are above the threshold, so read
+the comparison as a rough check.
+Where the two structures give similar contrasts, the choice matters little;
+where they differ, report the study-intercept fit as the primary analysis, as
+the paper does, with the other two beside it.
+
+### Aggregate data alone
+
+Sometimes no patient-level data are available for any treatment. A list of
+aggregate sources, or one source of several treatments, can be fitted without
+them. What changes is where the slopes come from. Within a study a single row
+says nothing about how the outcome changes with a covariate, so under study
+intercepts the slopes are not identified, and `mlumr()` refuses. Rows for
+subgroups within the studies would identify them; otherwise the differences
+between the studies of a treatment must, and that takes one intercept per
+treatment (`intercepts = "treatment"`).
+
+The example reduces the four patient-level studies to a baseline table and an
+event count per arm, as a publication would, and fits the 21 rows. No patients
+are left to give the correlation of the covariates within a study, so it has to
+be stated in `cor`; independence is assumed here.
+
+```{r choose-aggregate-data}
+as_rows <- function(d) {
+  data.frame(study = d$study[1], treatment = d$treatment[1],
+             pasi75_r = sum(d$pasi75), pasi75_n = nrow(d),
+             age_mean = mean(d$age), age_sd = sd(d$age),
+             bsa_mean = mean(d$bsa), bsa_sd = sd(d$bsa),
+             weight_mean = mean(d$weight), weight_sd = sd(d$weight))
+}
+ipd_rows <- do.call(rbind, lapply(
+  split(ipd, list(ipd$study, ipd$treatment), drop = TRUE), as_rows))
+all_rows <- rbind(ipd_rows, agd[, names(ipd_rows)])
+net_agd <- add_points(combine_data(agd = set_rows(all_rows)), cor = diag(3))
+check_identification(net_agd, model = "spfa", intercepts = "treatment")
+```
+
+The first attempt keeps the prior of the fits above, 2.5 on the log odds scale per
+SD of a covariate:
+
+```{r choose-aggregate-wide, message = TRUE}
+fit_agd_wide <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
+                      prior_beta = prior_b, chains = 4, iter = 2000,
+                      warmup = 1000, seed = 2026, refresh = 0)
+```
+
+```{r choose-aggregate-modes}
+# Mean of the slope of body surface area in each chain
+tapply(fit_agd_wide$draws[["beta[1,2]"]], fit_agd_wide$chain_ids, mean)
+```
+
+The message says what these slopes are: associations between the outcomes of
+studies and their covariate distributions. The warnings say that the chains did not
+converge, and the chain means show why. The posterior has two modes, with slopes
+of opposite sign: a few rows can be explained in either way when the prior allows
+effects as large as these, odds ratios of about 7 to 70 per SD of the covariate
+(0.17). The rows do not say which mode is right, and an average over the chains
+describes neither, so nothing is reported from this fit.
+
+Effects of that size are not credible for these covariates, and with no patients
+the prior is the place to say so. A scale of 0.5 per SD puts 95% of its mass on
+odds ratios between about 0.4 and 2.7 per SD:
+
+```{r choose-aggregate-fit}
+fit_agd <- mlumr(net_agd, model = "spfa", intercepts = "treatment",
+                 prior_beta = prior_normal(0, 0.5, autoscale = TRUE),
+                 chains = 4, iter = 4000, warmup = 1000, seed = 2026,
+                 refresh = 0)
+max(fit_agd$summary$Rhat, na.rm = TRUE)
+slopes <- function(fit, label) {
+  b <- fit$summary[grepl("^beta\\[", fit$summary$variable), ]
+  data.frame(data = label, covariate = covs, mean = b$mean,
+             lower = b[["2.5%"]], upper = b[["97.5%"]])
+}
+knitr::kable(rbind(slopes(fit_trt, "patients and aggregates"),
+                   slopes(fit_agd, "aggregates alone")),
+             digits = 2, row.names = FALSE,
+             caption = "Slopes with one intercept per treatment, with and without patient-level data")
+```
+
+An association between studies equals the effect of the covariate in a patient
+only if the patient-level model holds in every study and nothing else that affects
+the outcome differs between the studies along with the covariate, the condition
+whose failure is called ecological bias. Study means also vary far less than
+patients do, so the intervals are much wider even under the tighter prior, and the
+prior decides more: report such a fit under more than one scale, with
+`prior_sensitivity()`, and look at the chains of each.
+
+The contrasts use the slopes only for the distance between the studies'
+populations, so they can be more stable than the slopes themselves:
+
+```{r choose-aggregate-effects}
+aggregate_effects <- rbind(
+  pick(marginal_effects(fit_trt, population = "FIXTURE", effect = "lor"),
+       "patients and aggregates"),
+  pick(marginal_effects(fit_agd, population = "FIXTURE", effect = "lor"),
+       "aggregates alone"))
+names(aggregate_effects)[1] <- "data"
+knitr::kable(aggregate_effects, digits = 3, row.names = FALSE,
+             caption = "Log odds ratios in the population of FIXTURE, with and without patient-level data")
+```
+
+With no patients there is no outcome model for `stc()` to fit, so it gives crude
+contrasts only, as `naive()` does, and the criteria that need patients
+(`bayes_R2()`, `loo_R2()`) are refused.
+
+### A checklist for several treatments
+
+1. Order the sources so that the reference treatment comes first.
+2. Run `compare_populations()` and choose the target population before
+   fitting; give a decision population that no study matches as `newdata`.
+3. State the slope rule, and run `check_identification()` with the planned
+   layout.
+4. Fit study intercepts as the primary analysis; add hierarchical intercepts
+   when treatments have several studies, with two or more `prior_het` scales
+   (`prior_sensitivity(prior_het_scales = )`).
+5. Report pooled contrasts with their weights, the ranks with the contrasts
+   they summarize, and the naive and STC benchmarks in the same population.
+
+## mlumr beside ML-NMR and ML-NMR with bridging
+
+Multilevel network meta-regression (ML-NMR) [@Phillippo2020] synthesizes
+randomized evidence. Each study has a baseline of its own, treatments enter
+through relative effects, and effect modifiers through their interactions with
+treatment, so a comparison rests on the randomization within each study and on
+the conditional constancy of relative effects between studies. ML-NMR with
+bridging (ML-NMR-B) [@Perren2026] extends it to disconnected networks and to
+single-arm studies. Within each connected sub-network it is ML-NMR, and the
+sub-networks are joined through assumptions on the study baselines, the
+intercepts. A fixed baseline bridge assumes that the baselines of two anchor
+studies, one on each side, are identical. A random baseline bridge works in two
+stages: a baseline synthesis estimates a predictive distribution for the
+baseline of a new study from the studies of the reference sub-network, and that
+distribution is then the prior of the baselines on the other side. The
+conditional constancy of absolute effects, constancy after adjustment for the
+covariates, is assumed across each bridge only; within a sub-network relative
+effects keep their randomization.
+
+### Which method for which evidence
+
+When any of the evidence is randomized, ML-NMR is the method, and ML-NMR-B
+when disconnected sub-networks or single-arm studies are also present: both
+keep the randomization within each trial, which nothing in this article
+replaces. mlumr has no likelihood for relative effects, and it enters each arm
+of a study with several arms as separate single-arm evidence;
+`combine_data()` says so in a message that names ML-NMR and ML-NMR-B. mlumr is
+for evidence that is single-arm throughout, where there is no randomization to
+keep and every comparison rests on absolute outcomes across studies.
+
+### One likelihood in two parameterizations
+
+Take one single-arm study of treatment A with patient data and one single-arm
+study of treatment B with aggregate data, with A as the reference treatment.
+Joined by a fixed baseline bridge, the two studies share one baseline $\mu$,
+and ML-NMR-B's linear predictor for a patient with covariates $x$ is
+$$
+\eta_A(x) = \mu + x^\top \beta_1, \qquad
+\eta_B(x) = \mu + \gamma_B + x^\top (\beta_1 + \beta_{2B}),
+$$
+with $\beta_1$ the prognostic effects, $\beta_{2B}$ the effect modifiers of B
+and $\gamma_B$ the relative effect of B. ML-UMR writes
+$$
+\eta_A(x) = \alpha_A + x^\top \beta_A, \qquad
+\eta_B(x) = \alpha_B + x^\top \beta_B .
+$$
+The two agree for every $x$ exactly when
+$$
+\alpha_A = \mu, \quad \beta_A = \beta_1, \quad
+\alpha_B = \mu + \gamma_B, \quad \beta_B = \beta_1 + \beta_{2B},
+$$
+that is, $\mu = \alpha_A$, $\beta_1 = \beta_A$, $\gamma_B = \alpha_B - \alpha_A$
+and $\beta_{2B} = \beta_B - \beta_A$. Both methods then read a patient of A
+through $g^{-1}\{\eta_A(x_i)\}$ in the same individual likelihood, and an
+aggregate row of B through its expected summary outcome
+$\theta_B = \int g^{-1}\{\eta_B(x)\} f_B(x)\, dx$, computed as an average over
+integration points. So the two likelihoods are one function of the data,
+written in two sets of parameters, provided both read the aggregate rows with
+the same likelihood (for binary rows, the binomial at the averaged event
+probability, which is mlumr's default) and average over the same integration
+points with the same covariates. The map is linear and its Jacobian is one,
+so priors that correspond under it give the same posterior. The two methods
+place their priors differently, mlumr on each treatment's intercept and slopes
+and ML-NMR-B on the baseline, the relative effect and the interactions, so
+their posteriors differ as far as those priors do. That matters in a direction
+the likelihood does not inform, such as $\beta_B$ when a single aggregate row
+of B is all there is.
+
+Setting $\beta_{2B} = 0$ gives $\beta_A = \beta_B$, the shared-slope (SPFA)
+model; leaving $\beta_{2B}$ free gives the relaxed model. The map also gives
+the reading of relaxed slopes in the terms of ML-NMR: the prognostic slope of
+a covariate is the slope of the reference treatment, and the interaction of
+another treatment is its slope minus the reference slope. A relaxed fit of two
+treatments reports `delta_beta`, the index slope minus the comparator slope, so
+with the index treatment as the reference the comparator's interaction is
+`-delta_beta`. The two studies are one arm of UNCOVER-2, ixekizumab every four
+weeks with patient data, and one of FIXTURE, secukinumab 300 mg as an aggregate
+row:
+
+```{r mlnmr-pair}
+ipd_pair <- ipd[ipd$study == "UNCOVER-2" & ipd$treatment == "IXE_Q4W", ]
+agd_pair <- agd[agd$study == "FIXTURE" & agd$treatment == "SEC_300", ]
+dat <- add_points(combine_data(
+  set_ipd(ipd_pair, treatment = "treatment", outcome = "pasi75", covariates = covs),
+  set_agd(agd_pair, treatment = "treatment",
+          outcome_n = "pasi75_n", outcome_r = "pasi75_r",
+          cov_means = c("age_mean", "bsa_mean", "weight_mean"),
+          cov_sds   = c("age_sd", "bsa_sd", "weight_sd"),
+          cov_types = c("continuous", "continuous", "continuous"))))
+pair_spfa <- mlumr(dat, model = "spfa", prior_beta = prior_b,
+                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+pair_relaxed <- mlumr(dat, model = "relaxed", prior_beta = prior_b,
+                      chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+```
+
+```{r mlnmr-slopes}
+s <- pair_relaxed$summary
+s[grepl("^(beta_index|beta_comparator|delta_beta)\\[", s$variable),
+  c("variable", "mean", "sd", "2.5%", "97.5%")]
+```
+
+The slopes of ixekizumab are learned from its patients; those of secukinumab
+stay close to their prior, since one aggregate row determines one number. The
+effects show what that costs. In the comparator's own population, where the row
+was observed, the two models agree; in the index population the relaxed one has
+to extrapolate secukinumab's slopes over the patients of UNCOVER-2:
+
+```{r mlnmr-pair-effects}
+both_pops <- function(fit, label) {
+  x <- as.data.frame(marginal_effects(fit, effect = "lor", population = "both"))
+  cbind(model = label, x[, c("population", "mean", "q2.5", "q97.5")])
+}
+knitr::kable(rbind(both_pops(pair_spfa, "SPFA"), both_pops(pair_relaxed, "relaxed")),
+             digits = 3, row.names = FALSE,
+             caption = "Log odds ratios of the two-treatment fits, IXE_Q4W vs SEC_300")
+```
+
+For a relaxed fit of more than two treatments or studies,
+`check_identification()` on the fit gives the prognostic slopes and the
+interactions directly, each with its posterior summary and the sources of the
+slopes it is built from, with the reference treatment set by `reference`.
+
+### What single-arm evidence can and cannot give
+
+The ML-NMR-B paper, in its discussion, names three limitations of ML-UMR
+against ML-NMR-B. Some are inherent in single-arm evidence, whatever the
+method, and some are not.
+
+1. **Randomization.** ML-UMR handles every arm as independent evidence, so it
+   disregards the randomization within any randomized study entered, and it
+   assumes the conditional constancy of absolute effects across all study
+   arms, where ML-NMR-B assumes it across each bridge only. This is why
+   randomized evidence belongs to ML-NMR or ML-NMR-B (above). With evidence
+   that is single-arm throughout there is no randomization to keep, and the
+   fixed baseline bridge between two single-arm studies is itself that
+   constancy assumption for the two of them.
+2. **Absolute outcomes in the target population.** ML-UMR models absolute
+   outcomes and predicts them in the target population, while ML-NMR-B applies
+   estimated relative effects to a baseline observed in the target, as NMA and
+   ML-NMR do. In part this is inherent: with single-arm evidence the relative
+   effect itself, $\gamma_B = \alpha_B - \alpha_A$ above, rests on absolute
+   outcomes across studies under either parameterization, and in each study's
+   own population the outcome of the treatment it studied is observed. In part
+   it is not, and baseline calibration takes the same step in mlumr. Given
+   `newdata` describing the target and `baseline`, the observed mean outcome
+   there on one treatment (`baseline_trt`) with its uncertainty, `predict()`
+   and `marginal_effects()` move every intercept, draw by draw, by the one shift
+   that makes that treatment's standardized mean equal a draw of the baseline,
+   and give every other treatment the same shift. For the transport to the
+   target this replaces constancy of absolute outcomes by a weaker assumption:
+   that whatever the covariates miss in the target shifts every treatment
+   alike on the link scale. It is a sensitivity analysis, not a default, and
+   survival fits are not calibrated. Under the identity link of a normal fit
+   and for counts the effects are unchanged by it, which a message says; under
+   the logit link they can change, since an odds ratio averaged over a
+   population depends on where its response probabilities lie.
+3. **Prognostic and effect-modifying effects.** As an arm-based synthesis,
+   ML-UMR estimates treatment-specific slopes and cannot separate prognostic
+   effects from effect modification. This is inherent in single-arm evidence:
+   the paper states the same of a single-arm study with patient data within
+   ML-NMR-B, where the two conflate for lack of an internal comparator, and of
+   a single-arm aggregate study, which informs neither. Separating them needs
+   the reference treatment's slope from another study and the assumption that
+   it transports, or an assumption on the interactions, such as no effect
+   modification or a shared effect modifier assumption, which the paper lists
+   as ways to proceed. The relaxed slopes read in the ML-NMR form above, and
+   the shared-slope model is the assumption of no effect modification on the
+   link scale. With one aggregate row for a treatment, its interaction rests
+   mostly on its prior.
+
+The example below calibrates the two-treatment shared-slope fit to a target
+population five years older than its patients of UNCOVER-2 and otherwise
+like them, in which a registry of 200 patients on ixekizumab is supposed to
+have recorded 120 responses. Both the target and the registry are invented to
+show the call. The baseline describes the uncertainty about the target's
+response probability, here a beta distribution from those counts.
+
+```{r mlnmr-calibration}
+target <- ipd_pair[, covs]
+target$age <- target$age + 5
+registry <- distr(qbeta, shape1 = 121, shape2 = 81)
+knitr::kable(predict(pair_spfa, newdata = target, type = "response",
+                     baseline = registry, baseline_trt = "IXE_Q4W"),
+             digits = 3,
+             caption = "Response probabilities in the target, calibrated to the registry")
+me_target <- marginal_effects(pair_spfa, newdata = target, effect = "lor")
+me_calibrated <- marginal_effects(pair_spfa, newdata = target, effect = "lor",
+                                  baseline = registry, baseline_trt = "IXE_Q4W")
+knitr::kable(rbind(
+  cbind(calibration = "none",
+        as.data.frame(me_target)[, c("mean", "q2.5", "q97.5")]),
+  cbind(calibration = "to the registry",
+        as.data.frame(me_calibrated)[, c("mean", "q2.5", "q97.5")])
+), digits = 3, row.names = FALSE,
+caption = "Log odds ratio in the target, without and with calibration")
+attr(me_calibrated, "calibration")
+```
+
+The `calibration` attribute gives the shift of the intercepts on the log odds
+scale with the baseline and ixekizumab's uncalibrated response. A large shift
+points to a disagreement worth explaining: case mix the covariates miss, a
+different endpoint definition or follow-up, variation between studies, or
+model error. A small one does not validate the predictions for secukinumab.
+
+### Diagnostics of the constancy assumption
+
+The ML-NMR-B paper proposes ways to judge the conditional constancy of
+absolute effects that a bridge rests on, which cannot be tested directly; mlumr
+offers their counterparts for the same assumption between single-arm studies.
+
+- **Population overlap.** The paper compares study populations by the
+  Euclidean distance between standardized covariate means and by an overlap
+  effective sample size, from the overlap weights of a propensity score for
+  membership of one of two studies, as a percentage of the two samples.
+  `compare_populations()` gives both (`method = "euclidean"` and the default
+  `method = "propensity"`), and other distances on request. A pair with little
+  overlap is one whose comparison leans on extrapolation by the outcome model.
+  An aggregate study enters through its integration points, so the percentage
+  depends on the correlation assumed for it.
+- **Predictive performance.** The paper assesses how well the outcome model
+  predicts the outcomes of the patient-level studies by leave-one-out
+  cross-validation, with measures suited to the outcome, and notes that this
+  checks the covariates and the outcome model rather than the constancy
+  assumption itself, which concerns differences between studies.
+  `loo_R2()` gives the leave-one-out R squared and `bayes_R2()` its
+  posterior counterpart, for the patients only; the aggregate rows do not
+  enter them. loo's `loo_predictive_metric()` takes an mlumr fit too, and
+  gives the leave-one-out error of the patients' predictions on the scale of
+  the outcome: the mean absolute or squared error for any outcome, and the
+  accuracy for a binary one.
+- **Heterogeneity in baseline.** In the paper the between-study SD of the
+  baselines in the baseline synthesis measures the residual variation between
+  studies after adjustment, to be judged against the size of the treatment
+  effects and by how far its posterior has moved from its prior. Under
+  hierarchical intercepts mlumr's `tau` has the same reading for the studies
+  of a treatment (its posterior is shown above): a large `tau` whose posterior
+  has moved away from its prior speaks against constancy of absolute outcomes.
+  `plot_study_intercepts()` draws each study's adjusted intercept against its
+  treatment's mean and the range predicted for a new study, in the order of the
+  data or against a study-level variable such as its year
+  (`vignette("fitting-and-diagnostics")` shows it).
+  Hierarchical intercepts are related in role to the random baseline bridge,
+  with the studies' baselines and the treatment differences estimated in one
+  model. The paper gives the bridge two stages so that sharing
+  non-randomized information does not bias the other relative effects of the
+  network; evidence that is single-arm throughout has no randomized relative
+  effects to protect.
+
+```{r mlnmr-diagnostics}
+compare_populations(net)
+bayes_R2(fit_spfa)
+loo_R2(fit_spfa)
+loo::loo_predictive_metric(fit_spfa, metric = "balanced_acc")
+```
 
 ## References

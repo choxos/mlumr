@@ -65,14 +65,17 @@ distribution is always explored by Markov chain Monte Carlo sampling.
 There are three reasons to choose a setting other than the default:
 
 * to benchmark the optimizations, as in the study below;
-* to repeat the computation of 0.2.1 with `optimization = "reuse"`. With
-  the same Stan version, compiler, and seed, this reproduces a survival fit
-  made with 0.2.1;
+* to repeat the computation of 0.2.1 with `optimization = "reuse"`;
 * to repeat the computation of a release before 0.2.1 with
-  `optimization = "none"`. This reproduces a fit made with such a release in
-  the same way, except for the gamma and generalized gamma distributions and
-  for evaluations where a cumulative hazard overflows; 0.2.1 changed those
-  computations to correct their gradients.
+  `optimization = "none"`, except for the gamma and generalized gamma
+  distributions and for evaluations where a cumulative hazard overflows; 0.2.1
+  changed those computations to correct their gradients.
+
+The setting chooses the computation only. To reproduce a fit of an earlier
+release, also use the same Stan version, compiler, and seed, build the
+integration points as that release did (`construction` and `n_int` in
+`add_integration()`), and give its RMST horizon as `rmst_horizon`: the defaults
+of both have changed since.
 
 Data without tied pseudo-individuals are sent to the sampler unchanged under
 every setting, so for them `"all"` computes exactly as `"reuse"`, and
@@ -174,6 +177,122 @@ each of 76 test cases, the log density, its gradient, the parameter
 transforms, and every generated quantity against the 0.2.0 models, with
 predictor reuse on and off and, for the 24 cases with ties, with tied rows
 merged and not.
+
+## Several treatments
+
+The argument applies in the same way to survival data of more than two
+treatments or studies (see `vignette("survival-outcomes")`). There each
+reconstructed curve is one arm, with the integration points of its study, its
+study's (or treatment's) intercept and the baseline shape of its group under
+`aux_by`. Predictor reuse computes the linear predictors of each arm at its
+points once per evaluation of the log density and shares them between the
+arm's pseudo-individuals. Tie aggregation merges pseudo-individuals of one arm
+with the same event indicator and times; rows of different arms are never
+merged, since their likelihood terms differ. The pointwise log-likelihood of
+the model criteria still has one term per pseudo-individual.
+
+The timing study below fits two-treatment data only. The reasoning of the two
+sections above holds arm by arm, so a fit of several reconstructed arms should
+save in proportion to the products and the tied rows it removes, but the study
+does not measure it.
+
+The example fits the myeloma data of `vignette("survival-outcomes")`, three
+studies with patients and two reconstructed curves, under the default and under
+`optimization = "none"`. The first sends one row for each group of tied
+pseudo-individuals, the second every pseudo-individual; the two posteriors are
+the same, so their summaries differ by Monte Carlo error only.
+
+> **Hypothetical single-arm trials.** All five are randomized trials. Their
+> control arms are dropped and the one arm left of each is read as a single-arm
+> trial, with an intercept of its own, only to illustrate. In practice,
+> connected randomized trials should be analyzed with ML-NMR (for example with
+> `multinma`) or another appropriate method.
+
+
+``` r
+library(mlumr)
+covs <- c("age", "iss_stage3", "response_cr_vgpr", "male")
+agd <- merge(ndmm_studies_agd, ndmm_studies_agd_covs, by = c("study", "treatment"))
+net_surv <- combine_data(
+  ipd = unname(lapply(split(ndmm_studies_ipd, ndmm_studies_ipd$study), set_ipd,
+                      treatment = "treatment", covariates = covs,
+                      family = "survival", time = "eventtime",
+                      status = "status", study = "study")),
+  agd = unname(lapply(split(agd, agd$study), set_agd_surv,
+                      treatment = "treatment", time = "eventtime",
+                      status = "status", study = "study",
+                      cov_means = c("age_mean", "iss_stage3_prop",
+                                    "response_cr_vgpr_prop", "male_prop"),
+                      cov_sds = c("age_sd", NA, NA, NA),
+                      cov_types = c("continuous", "binary", "binary", "binary"))))
+# 64 points, as in vignette("survival-outcomes"), which checks them.
+net_surv <- suppressWarnings(add_integration(
+  net_surv, n_int = 64,
+  age = distr(qgamma, mean = age_mean, sd = age_sd),
+  iss_stage3 = distr(qbern, prob = iss_stage3_mean),
+  response_cr_vgpr = distr(qbern, prob = response_cr_vgpr_mean),
+  male = distr(qbern, prob = male_mean)))
+```
+
+
+``` r
+# init = 0.1 keeps the chains from starting far away: age is in years, see
+# vignette("survival-outcomes").
+fit_all <- mlumr(net_surv, model = "spfa", distribution = "weibull",
+                 optimization = "all", init = 0.1,
+                 chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                 refresh = 0)
+#> Running MCMC with 4 parallel chains...
+#> 
+#> Chain 1 finished in 2900.2 seconds.
+#> Chain 4 finished in 2966.3 seconds.
+#> Chain 3 finished in 2990.8 seconds.
+#> Chain 2 finished in 3026.0 seconds.
+#> 
+#> All 4 chains finished successfully.
+#> Mean chain execution time: 2970.8 seconds.
+#> Total execution time: 3026.9 seconds.
+fit_none <- mlumr(net_surv, model = "spfa", distribution = "weibull",
+                  optimization = "none", init = 0.1,
+                  chains = 4, iter = 2000, warmup = 1000, seed = 2026,
+                  refresh = 0)
+#> Running MCMC with 4 parallel chains...
+#> 
+#> Chain 3 finished in 3931.7 seconds.
+#> Chain 1 finished in 3998.8 seconds.
+#> Chain 2 finished in 4167.3 seconds.
+#> Chain 4 finished in 4250.3 seconds.
+#> 
+#> All 4 chains finished successfully.
+#> Mean chain execution time: 4087.1 seconds.
+#> Total execution time: 4251.4 seconds.
+# Rows of reconstructed data sent to the sampler under each setting.
+c(all = fit_all$stan_data$n_agd, none = fit_none$stan_data$n_agd)
+#>  all none 
+#> 1122 1545
+rmstd <- function(fit) {
+  as.data.frame(marginal_effects(fit, population = "Morgan2012",
+                                 effect = "rmstd"))[, c("contrast", "mean",
+                                                        "sd")]
+}
+knitr::kable(merge(rmstd(fit_all), rmstd(fit_none), by = "contrast",
+                   suffixes = c("_all", "_none")),
+             digits = 3,
+             caption = "RMST differences (months) in the population of Morgan2012 under two settings")
+```
+
+
+
+Table: RMST differences (months) in the population of Morgan2012 under two settings
+
+|contrast                                | mean_all| sd_all| mean_none| sd_none|
+|:---------------------------------------|--------:|------:|---------:|-------:|
+|Attal2012 (Len) vs Morgan2012 (Thal)    |   -2.582|  1.665|    -2.595|   1.672|
+|Jackson2019 (Len) vs Morgan2012 (Thal)  |    5.975|  1.040|     5.947|   0.998|
+|McCarthy2012 (Len) vs Morgan2012 (Thal) |    2.689|  1.615|     2.675|   1.583|
+|Palumbo2014 (Len) vs Morgan2012 (Thal)  |   -3.822|  2.163|    -3.824|   2.167|
+
+
 
 ## Simulation design
 
@@ -700,7 +819,7 @@ effects of block, computation, and position; a negative value is a shorter
 time. Every computation occupies every position equally often in every data
 set, so adjusting for position leaves the estimates of the savings unchanged:
 with exact times the largest change in a workload's estimate of the saving from
-predictor reuse was 1e-13
+predictor reuse was 4e-14
 percentage points, which is rounding.
 
 **Fallback parameter values.** In the 38 workloads with exact times in which one data set was timed at the fallback parameter values and the other at Laplace draws, the log time ratio for predictor reuse at the fallback values minus that at the Laplace draws, averaged within each of the 23 data-set sizes involved and then over sizes, was -0.002 (95% interval -0.008 to 0.003), with standard deviation 0.016 across workloads. For comparison, the difference between the two data sets of the workloads in which both used Laplace draws had standard deviation 0.019.

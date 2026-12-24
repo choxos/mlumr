@@ -667,7 +667,13 @@
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
-#'   them; pass `sig_figs` to write fewer digits.
+#'   them; pass `sig_figs` to write fewer digits. Stan starts every parameter
+#'   at random between -2 and 2 on its unconstrained scale. A slope is per unit
+#'   of its covariate, so with a covariate of wide range, such as age in years,
+#'   and a log link a chain can start where the hazard or rate is
+#'   astronomically large and spend most of its warmup on the way back.
+#'   `init = 0.1` with cmdstanr, or `init_r = 0.1` with rstan, starts every
+#'   parameter between -0.1 and 0.1; `qr = TRUE` also helps.
 #'
 #' @details
 #' For two-treatment data, the model assumes that all AgD rows come from the
@@ -720,8 +726,9 @@
 #' capture enter it. The fit says so in a message naming those slopes. A few
 #' rows can often be explained by slopes of either sign when the prior allows
 #' large ones. The posterior then has several modes and the chains disagree
-#' (a high Rhat), which more iterations do not cure; a tighter `prior_beta`
-#' does. `vignette("choosing-a-method")` has an example.
+#' (a high Rhat). More iterations do not settle which mode is right; a
+#' tighter `prior_beta`, where it can be justified, does.
+#' `vignette("choosing-a-method")` has an example.
 #'
 #' What patients set otherwise, the rows set here. The automatic covariate
 #' center is the mean of the rows' declared means weighted by their patients

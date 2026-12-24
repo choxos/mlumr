@@ -746,7 +746,10 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     if (by_study) p <- p + ggplot2::labs(linetype = "Study")
     p <- p + ggplot2::labs(x = "Time", y = ylab, color = NULL, fill = NULL) +
       ggplot2::theme_minimal(base_size = 11) +
-      ggplot2::theme(legend.position = "bottom")
+      # The studies above the treatments: side by side the two legends are
+      # wider than the figure, which cuts the treatments off.
+      ggplot2::theme(legend.position = "bottom", legend.box = "vertical",
+                     legend.spacing.y = ggplot2::unit(0, "pt"))
     return(p)
   }
 

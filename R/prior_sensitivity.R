@@ -340,12 +340,7 @@ prior_sensitivity <- function(fit,
     cat("=========================================================\n\n")
     print(out, row.names = FALSE)
     if (network) {
-      cat("",
-          "Each block varies the prior named in `prior` to the scale shown,",
-          "with every other prior at the fit's own. Summaries that move little",
-          "within a prior's blocks show that these effects depend little on its",
-          "scale; its family and location, and the model structure, are not",
-          "varied here.", sep = "\n")
+      cat(.prior_sensitivity_interpretation(network = TRUE), sep = "\n")
       if (length(hier$aux) && is.null(fit$priors[["aux"]])) {
         cat("",
             "The fit's own prior of the gaps between cut points, the anchored",
@@ -598,7 +593,15 @@ prior_sensitivity <- function(fit,
 #'
 #' A function so the vignette can be checked against it.
 #' @noRd
-.prior_sensitivity_interpretation <- function() {
+.prior_sensitivity_interpretation <- function(network = FALSE) {
+  if (network) {
+    return(c("",
+             "Each block varies the prior named in `prior` to the scale shown,",
+             "with every other prior at the fit's own. Summaries that move little",
+             "within a prior's blocks show that these effects depend little on its",
+             "scale; its family and location, and the model structure, are not",
+             "varied here."))
+  }
   c("",
     "Interpretation: approximately constant summaries show the posterior",
     "is insensitive to the beta-prior SCALES tested here. That is not the",

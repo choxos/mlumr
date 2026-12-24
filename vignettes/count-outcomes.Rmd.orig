@@ -5,7 +5,7 @@ bibliography: ../inst/REFERENCES.bib
 link-citations: yes
 ---
 
-```{r setup, include = FALSE}
+```{r count-setup, include = FALSE}
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
@@ -14,7 +14,6 @@ knitr::opts_chunk$set(
   # broken chunk, so fail the build instead.
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -30,220 +29,394 @@ options(width = 100, rstan_refresh = 0,
         rmarkdown.html_vignette.check_title = FALSE)
 ```
 
-```{r packages, message = FALSE}
+```{r count-packages, message = FALSE}
 library(mlumr)
 library(ggplot2)
 options(mc.cores = parallel::detectCores())
 ```
 
-This vignette is a complete worked example of an **unanchored** indirect
-comparison for a **count** endpoint, using mlumr's bundled `caries_ipd` and
-`caries_agd` example data. It is the count-outcome analogue of
-`vignette("binary-outcomes")`; for the shared data-preparation machinery see
-`vignette("data-preparation")`, for sampler/prior/diagnostic detail see
-`vignette("fitting-and-diagnostics")`, and for how to choose between methods see
-`vignette("choosing-a-method")`.
+This vignette is a complete worked example of **unanchored** indirect
+comparisons for a **count** endpoint: fluoride toothpastes of six strengths,
+compared on new tooth decay in 53 trials, with mlumr's bundled
+`caries_studies_ipd` and `caries_studies_agd` example data. It is the
+count-outcome analogue of `vignette("binary-outcomes")`; for the shared
+data-preparation machinery see `vignette("data-preparation")`, for
+sampler/prior/diagnostic detail see `vignette("fitting-and-diagnostics")`, and
+for how to choose between methods see `vignette("choosing-a-method")`. The
+smallest case, one study of patients against one aggregate study, closes the
+article.
 
-> **Simulated data.** `caries_ipd` / `caries_agd` are *simulated* (not real
-> patient records): they are generated with the `synthpop` package (sequential
-> CART) [@Nowok2016] from a silver-diamine-fluoride vs nano-silver-fluoride
-> dental caries trial [@Ammar2025] (CC BY 4.0), preserving its covariate
-> relationships (fidelity validated with the `syntheticdata` package), much as
-> `multinma` builds its own example data. Because dmft was a balanced *baseline*
-> characteristic in that trial, a plausible caries-arresting effect for SDF was
-> imposed so the worked example has a meaningful treatment contrast. The two arms
-> are treated as separate single-arm sources to illustrate an unanchored
-> comparison.
+> **About these data.** The aggregate rows are extracted from the Cochrane
+> review of fluoride toothpastes of different concentrations [@Walsh2019]:
+> 63 arms of 51 trials. The patients are **simulated**. Two more trials of the
+> review, Reed 1973 and Fogels 1988, stand in for studies with patient data:
+> every child of their arms is simulated so that the arm reproduces its
+> reported number of children, mean and SD of the outcome, and the summaries
+> of its covariates. The effects of age and baseline decay on the simulated
+> counts were chosen for this example. Some covariate summaries of the
+> aggregate rows are derived, not reported; columns of the data mark them, and
+> `?caries_studies_agd` states each rule.
 >
-> **Hypothetical single-arm trials.** The source trial is randomized. Treating
-> its SDF and NSF arms as two separate sources turns them into hypothetical
-> single-arm trials and leaves fully disconnected evidence; we do this only to
-> illustrate ML-UMR. In practice, randomized trials should never be analyzed
-> this way: the randomized comparison, or ML-NMR or another appropriate method
-> when trials are connected through a common arm, should be used for them.
-> ML-UMR should only be used for fully unanchored, single-arm comparisons.
+> **Hypothetical single-arm trials.** All 53 are randomized trials. Here the
+> placebo arms of those that have one are dropped and each remaining arm is read as a single-arm
+> trial, only to illustrate ML-UMR. The arms of one trial keep its study label,
+> but each arm gets an intercept of its own, so the randomization between them
+> is not used: mlumr has no likelihood for relative effects. In practice,
+> randomized trials should never be analyzed this way: ML-NMR (for example with
+> `multinma`) or another appropriate method should be used for them. ML-UMR
+> should only be used for fully unanchored, single-arm comparisons.
 
 ## The clinical question
 
-We want the relative efficacy of two topical agents on the **dmft count**
-(decayed, missing and filled teeth) in young children, when:
+We want the relative efficacy of fluoride toothpastes on the **DMFT
+increment**, the number of permanent teeth that become decayed, missing or
+filled while a child is followed. The treatments are the review's bands of
+fluoride concentration, in parts per million (ppm), labeled by their usual
+strength: `F250`, `F500`, `F1000`, `F1450`, `F1700` and `F2400`.
 
-* **Index (IPD).** We hold individual patient data for **silver diamine
-  fluoride** (`SDF`), one count per child with a follow-up exposure.
-* **Comparator (AgD).** Only published aggregate data are available for
-  **nano-silver fluoride** (`NSF`): a total event count, total exposure, and a
-  baseline-characteristics table.
+* **Patient-level data (IPD).** Two studies: Reed 1973 (`F250`, `F500` and
+  `F1000`, two years) and Fogels 1988 (`F1000` and `F1450`, three years), one
+  count per child with a follow-up exposure.
+* **Aggregate data (AgD).** 51 studies publish the number of children, the mean
+  increment and a baseline table for each arm. `F1700` and `F2400` are known
+  from aggregate data alone.
 
-The two arms come from single-arm sources with no common comparator, so the
-comparison is **unanchored** and relies on the conditional-constancy /
-shared-prognostic-factor assumptions discussed in `vignette("introduction")`.
-ML-UMR adjusts for cross-trial differences in prognostic factors by standardizing
-the IPD model to the comparator population (and vice versa).
+Without the placebo arms the comparison between studies is **unanchored** and
+relies on the conditional-constancy / shared-prognostic-factor assumptions
+discussed in `vignette("introduction")`. ML-UMR adjusts for differences between
+the study populations in prognostic factors by standardizing every arm's model
+to one named population.
 
 ## The ML-UMR model
 
-On the index IPD, ML-UMR fits a Poisson regression for the count with a log link
-and a log-exposure offset,
-$$\log\mathbb{E}[y_{ik}\mid x_i]=\log T_i+\mu_k+x_i^\top\beta_k,$$
-so $\mu_k$ and $\beta_k$ live on the **log-rate** scale (here there is one row
-per child, so the exposure $T_i$ is constant). The aggregate comparator does not
-contribute patient rows; instead its likelihood is the individual rate
-**integrated over the comparator covariate distribution** $f_{\text{AgD}}(x)$
-implied by the published moments,
-$$\bar\lambda_k=\mathbb{E}[\lambda\mid \text{AgD population}]=\int\exp(\mu_k+x^\top\beta_k)\,f_{\text{AgD}}(x)\,dx,$$
+On the patient-level studies, ML-UMR fits a regression for the count with a log
+link and a log-exposure offset,
+$$\log\mathbb{E}[y_{ia}\mid x_i]=\log T_i+\mu_a+x_i^\top\beta_{k(a)},$$
+where $T_i$ is the follow-up of child $i$ in years, $\mu_a$ the intercept of
+arm $a$, a treatment within a study, and $\beta_{k(a)}$ the coefficients of its
+treatment $k(a)$, so $\mu_a$ and $\beta_k$ live on the **log-rate** scale. An
+aggregate arm does not contribute patient rows; instead its likelihood is the
+individual rate **integrated over the covariate distribution** $f_a(x)$ of that
+arm implied by the published moments,
+$$\bar\lambda_a=\int\exp(\mu_a+x^\top\beta_{k(a)})\,f_a(x)\,dx,$$
 which mlumr approximates with quasi-Monte Carlo integration points (see *Setting
 up the ML-UMR data*). This is the same population-adjustment device as ML-NMR
-[@Phillippo2020], specialized to the unanchored two-study case.
+[@Phillippo2020], specialized to unanchored evidence.
+
+Given the rate, the count is **Poisson**, or **negative binomial** where the
+counts vary more than a Poisson count can. The negative binomial has one more
+parameter: a count with mean $m$ has variance $m+m^2/\phi$, and the Poisson
+model is the limit $\phi\to\infty$.
 
 Two variants differ only in how the prognostic effects are shared across
 treatments:
 
-* **SPFA** (shared prognostic factors) assumes $\beta_{\text{index}}=\beta_{\text{comparator}}=\beta$, the conditional-constancy / shared-effect-modifier assumption.
-* **Relaxed** frees them, $\beta_{\text{index}}\neq\beta_{\text{comparator}}$, allowing effect modification at the cost of identifiability (the comparator coefficients are informed only by the single AgD likelihood term).
+* **SPFA** (shared prognostic factors) assumes $\beta_k=\beta$ for every
+  treatment, the conditional-constancy / shared-effect-modifier assumption.
+* **Relaxed** gives treatments, or classes of treatments, slopes of their own,
+  allowing effect modification at the cost of identifiability.
 
-The population-standardized contrast is the **rate ratio**
-$\mathrm{RR}=\bar\lambda_{\text{index}}/\bar\lambda_{\text{comparator}}$
-(null = 1), reported in both populations.
+The population-standardized contrast of two arms is the **rate ratio**
+$\mathrm{RR}=\bar\lambda_a/\bar\lambda_b$ (null = 1), both rates averaged over
+the same target population.
 
-```{r data}
-data("caries_ipd")     # index IPD (SDF), bundled with mlumr
-data("caries_agd")     # comparator AgD (NSF)
+## The data
 
-covariates <- c("age", "log_cfu")   # age carries the prognostic signal here
+```{r count-data}
+data("caries_studies_ipd")   # simulated children of two trials
+data("caries_studies_agd")   # reported arms of 51 trials
 
+covariates <- c("age", "baseline")
+bands <- c("F250", "F500", "F1000", "F1450", "F1700", "F2400")
+```
+
+A glimpse of the individual patient data (one row per child) and the aggregate
+rows, one per arm. `baseline` is the number of tooth surfaces already decayed,
+missing or filled when the trial began:
+
+```{r count-data-head}
+knitr::kable(head(caries_studies_ipd), row.names = FALSE,
+             caption = "Patient-level data (simulated), first rows")
+knitr::kable(head(caries_studies_agd[, c("study", "treatment", "n", "r", "E",
+                                         "years", "age_mean", "age_sd",
+                                         "baseline_mean", "baseline_sd")]),
+             digits = 2, caption = "Aggregate data, first rows of 63 arms")
+```
+
+`r` is the total count of an arm, its reported mean increment times its number
+of children, rounded; `E` is its exposure in child-years. The arms by
+treatment:
+
+```{r count-data-bands}
+by_band <- function(n, count, years, band) {
+  band <- factor(band, bands)
+  data.frame(children = c(tapply(n, band, sum)),
+             rate = c(tapply(count, band, sum) / tapply(years, band, sum)))
+}
+i <- by_band(rep(1, nrow(caries_studies_ipd)), caries_studies_ipd$dmft,
+             caries_studies_ipd$years, caries_studies_ipd$treatment)
+a <- by_band(caries_studies_agd$n, caries_studies_agd$r, caries_studies_agd$E,
+             caries_studies_agd$treatment)
 knitr::kable(data.frame(
-  Arm = c("Index (SDF, IPD)", "Comparator (NSF, AgD)"),
-  Children = c(nrow(caries_ipd), caries_agd$n),
-  Total_dmft = c(sum(caries_ipd$dmft), caries_agd$r),
-  Mean_dmft = c(mean(caries_ipd$dmft), caries_agd$r / caries_agd$E)
-), caption = "dmft counts (index IPD vs comparator AgD)")
-```
-
-A glimpse of the index IPD (one row per child):
-
-```{r data-head}
-knitr::kable(head(caries_ipd), caption = "Index IPD (SDF), first rows")
-```
-
-## Covariate balance
-
-Population adjustment is motivated by the fact that the two trial populations differ
-on prognostic factors. Comparing the index sample means against the published
-comparator means shows the imbalance we must adjust for, here baseline bacterial
-load (`log_cfu`) is the covariate the two arms are most imbalanced on:
-
-```{r balance}
-balance <- data.frame(
-  Covariate     = c("Age (years)", "Baseline bacterial load (log CFU)"),
-  Index_SDF     = c(mean(caries_ipd$age), mean(caries_ipd$log_cfu)),
-  Comparator_NSF = c(caries_agd$age_mean, caries_agd$log_cfu_mean)
-)
-knitr::kable(balance, caption = "Prognostic-factor balance: index vs comparator population")
+  Treatment = bands,
+  IPD_children = i$children, IPD_rate = i$rate,
+  AgD_arms = c(table(factor(caries_studies_agd$treatment, bands))),
+  AgD_children = a$children, AgD_rate = a$rate
+), digits = 2, row.names = FALSE,
+caption = "Children, arms and crude DMFT increment per child-year, by treatment")
 ```
 
 ## Setting up the ML-UMR data
 
-For a Poisson IPD outcome use `set_ipd()` with `family = "poisson"`, the count,
-and an `exposure` column; `set_agd()` takes the comparator total count
-(`outcome_r`), total exposure (`outcome_E`), and the covariate summaries.
-Covariate column suffixes (`_mean`, `_sd`) are stripped to match the IPD names.
-The comparator here is one row. A comparator reported in several rows, strata
-of one trial, is one population whose rows are weighed against each other as
-`rate_row_weights` in `set_agd()` declares: by their patients (`outcome_n`),
-the default, which standardizes its rate to its patients, or by their exposure
-(`"exposure"`); see `vignette("data-preparation")`.
+For a count outcome use `set_ipd()` with a count family, the count, and an
+`exposure` column; `set_agd()` takes the total count (`outcome_r`), total
+exposure (`outcome_E`), and the covariate summaries of each arm. The negative
+binomial family also needs `outcome_n`, the number of children behind the
+total, because the dispersion of a total depends on how many counts it sums.
+The Poisson likelihood does not read `outcome_n`, but it is what
+`weights = "n"` pools the arms of a treatment by, so it is given for both
+families here. Covariate column suffixes (`_mean`, `_sd`) are stripped to match
+the IPD names. `combine_data()` says in a message how it reads the arms of a
+trial that has several.
 
-```{r setup-data}
-ipd <- set_ipd(caries_ipd, treatment = "treatment", outcome = "dmft",
-               family = "poisson", exposure = "exposure",
-               covariates = covariates)
-agd <- set_agd(caries_agd, treatment = "treatment", family = "poisson",
-               outcome_r = "r", outcome_E = "E",
-               cov_means = c("age_mean", "log_cfu_mean"),
-               cov_sds   = c("age_sd", "log_cfu_sd"),
-               cov_types = c("continuous", "continuous"))
-dat <- combine_data(ipd, agd)
-dat
+```{r count-setup-data, message = TRUE}
+count_data <- function(family) {
+  ipd_sources <- lapply(
+    split(caries_studies_ipd, factor(caries_studies_ipd$study,
+                                     unique(caries_studies_ipd$study))),
+    set_ipd, treatment = "treatment", outcome = "dmft", exposure = "years",
+    family = family, covariates = covariates, study = "study")
+  agd_source <- set_agd(
+    caries_studies_agd, treatment = "treatment", study = "study",
+    family = family, outcome_n = "n", outcome_r = "r", outcome_E = "E",
+    cov_means = c("age_mean", "baseline_mean"),
+    cov_sds   = c("age_sd", "baseline_sd"),
+    cov_types = c("continuous", "continuous"))
+  combine_data(ipd = unname(ipd_sources), agd = agd_source)
+}
+net <- count_data("negbinomial")
 ```
 
-The comparator covariate distribution is represented by quasi-Monte Carlo
-integration points drawn from each covariate's marginal (here normals for age and
-log CFU), correlated via a Gaussian copula calibrated from the IPD. We use a
-modest `n_int = 64` here so the vignette builds quickly; a real analysis would use
-several hundred or more (see `vignette("data-preparation")`).
+A study whose arms are several rows is one target population, whose rows are
+weighed against each other as `rate_row_weights` in `set_agd()` declares: by
+their patients (`outcome_n`), the default, which standardizes its rate to its
+patients, or by their exposure (`"exposure"`). The arms of a trial here have the
+same follow-up, so the two agree; see `vignette("data-preparation")`.
 
-```{r integration}
-dat <- add_integration(dat, n_int = 64,
-                       age     = distr(qnorm, mean = age_mean, sd = age_sd),
-                       log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
+The covariate distribution of each aggregate arm is represented by quasi-Monte
+Carlo integration points drawn from each covariate's marginal, correlated via a
+Gaussian copula calibrated from the IPD. Age is taken as normal. The baseline
+count of surfaces is not negative and has an SD about as large as its mean, so
+it is given a gamma marginal; a normal one would put a good part of the
+children below zero. The example uses the default number of points, 256 for a
+count outcome; with 128, `add_integration()` warns that the points fall short of
+the declared SDs of these skewed margins.
+
+```{r count-integration}
+integrate_net <- function(x) {
+  add_integration(x,
+                  age      = distr(qnorm,  mean = age_mean, sd = age_sd),
+                  baseline = distr(qgamma, mean = baseline_mean, sd = baseline_sd))
+}
+net <- integrate_net(net)
+net$treatments
 ```
 
-`check_integration()` confirms the quasi-Monte Carlo points reproduce the
-requested covariate moments, run it whenever covariates are correlated or
-`n_int` is small:
+The treatments are numbered in the order they first appear, patient-level
+sources first, which here is from the weakest toothpaste to the strongest.
+Every contrast below compares an earlier treatment with a later one, so a rate
+ratio **above 1** says that the **stronger** toothpaste of the pair leaves fewer
+newly affected teeth.
 
-```{r check-int}
-check_integration(
-  dat,
-  age     = distr(qnorm, mean = age_mean, sd = age_sd),
-  log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd)
-)
+`check_integration()` checks whether the quasi-Monte Carlo points reproduce
+the declared covariate distributions, whether those distributions match the
+reported summaries, and how far the points move at twice their number; run it
+whenever covariates are correlated or `n_int` is small. For data of several
+treatments or studies it judges every aggregate row, and needs no arguments,
+since the points carry their declarations:
+
+```{r count-check-int}
+int_check <- check_integration(net, verbose = FALSE)
+table(int_check$rows$status)
+worst <- order(int_check$rows$worst, decreasing = TRUE)[1:5]
+knitr::kable(int_check$rows[worst, c("study", "treatment", "worst", "status")],
+             digits = 2, row.names = FALSE,
+             caption = "Integration check, the five arms with the largest error")
 ```
+
+The errors are in units of their budget, so a value at or below 1 is within it.
+
+## Covariate balance and identification
+
+Population adjustment is motivated by the fact that the study populations
+differ on prognostic factors. The strengths were not all studied in
+children of the same age, or with the same teeth to begin with:
+
+```{r count-balance}
+arms <- split(caries_studies_ipd,
+              paste(caries_studies_ipd$study, caries_studies_ipd$treatment))
+arm_covariates <- rbind(
+  do.call(rbind, lapply(arms, function(d) {
+    data.frame(treatment = d$treatment[1], n = nrow(d),
+               age = mean(d$age), baseline = mean(d$baseline))
+  })),
+  with(caries_studies_agd,
+       data.frame(treatment, n, age = age_mean, baseline = baseline_mean)))
+balance <- do.call(rbind, lapply(bands, function(b) {
+  d <- arm_covariates[arm_covariates$treatment == b, ]
+  data.frame(Treatment = b, arms = nrow(d),
+             age = weighted.mean(d$age, d$n),
+             age_range = paste(round(range(d$age), 1), collapse = " to "),
+             baseline = weighted.mean(d$baseline, d$n),
+             baseline_range = paste(round(range(d$baseline), 1),
+                                    collapse = " to "))
+}))
+knitr::kable(balance, digits = 1,
+             caption = "Mean age and baseline decay by treatment, and the range of the arm means")
+```
+
+`compare_populations()` measures how far apart the study populations are on all
+covariates together, before anything is fitted. With 53 studies there are over
+a thousand pairs; those that matter are the pairs with a target population. Two
+targets are used below: the children of Fogels 1988 (patient-level) and those of
+Marks 1994, an aggregate trial of four strengths. The studies that overlap least
+with Fogels 1988:
+
+```{r count-populations}
+overlap <- as.data.frame(compare_populations(net))
+overlap <- overlap[overlap$study1 == "Fogels 1988" |
+                     overlap$study2 == "Fogels 1988", ]
+overlap$other <- ifelse(overlap$study1 == "Fogels 1988",
+                        overlap$study2, overlap$study1)
+overlap <- overlap[order(overlap$ess_percent), ]
+knitr::kable(head(overlap[, c("other", "ess_percent", "c_statistic")], 8),
+             digits = 2, row.names = FALSE,
+             caption = "Populations with the least overlap with Fogels 1988")
+c(studies = nrow(overlap), below_10_percent = sum(overlap$ess_percent < 10),
+  above_80_percent = sum(overlap$ess_percent > 80))
+```
+
+An effective sample size near zero percent means that no weighting of one study
+could make it resemble the other. The trials of adolescents, and those that
+enrolled a single school year, are of this kind: standardizing them to
+Fogels 1988 is extrapolation along the age slope, which only the outcome model
+supports. `compare_populations()` warns about each pair that shares no covariate
+values at all.
+
+`check_identification()` reports, for a planned layout, which studies inform
+each slope; with this many studies its table is easier to read than its printed
+report (`verbose = FALSE` leaves the report out). With shared slopes both patient-level studies inform them. With a
+slope group for every treatment, `F1700` and `F2400`, which have no patients,
+would have slopes of their own resting on the aggregate rows alone:
+
+```{r count-identification}
+slopes <- check_identification(net, model = "relaxed", verbose = FALSE)$parameters
+knitr::kable(slopes[, c("label", "covariate", "n_ipd", "n_agd", "identified")],
+             caption = "Slopes with a group for every treatment (n_ipd children, n_agd rows)")
+```
+
+`NA` says that identification of those slopes is not established. The relaxed
+model below therefore shares the slopes within three classes of strength, each
+of which holds patients:
+
+```{r count-classes}
+classes <- c(F250 = "low", F500 = "low", F1000 = "standard",
+             F1450 = "high", F1700 = "high", F2400 = "high")
+slopes <- check_identification(net, model = "relaxed",
+                               slope_class = classes,
+                               verbose = FALSE)$parameters
+knitr::kable(slopes[, c("label", "covariate", "n_ipd", "n_agd", "identified")],
+             caption = "Slopes with a group for every class")
+```
+
+For negative binomial rows the variance of a row's total depends on the slopes
+too, so a single row can inform more than its mean does:
+`check_identification()` counts such rows (`n_agd`) beside the patients.
 
 ## Frequentist benchmarks
 
 The unadjusted (naive) comparison ignores the covariate imbalance; STC adjusts
-for it by parametric G-computation. Both are fast and serve as reference points.
-Both return estimates on the **log-rate** (link) scale, so we exponentiate them
-to the rate-ratio scale when plotting alongside the Bayesian effects below.
+for it by parametric G-computation. Both are fast and serve as reference
+points. `naive()` contrasts the crude rates, here with the arms of each
+treatment pooled by their children. `stc()` fits an outcome model to each
+patient-level arm and standardizes it to a target. An aggregate arm is known
+only in its own population, so in the population of Marks 1994 the adjusted
+contrasts are those of the patient-level arms with one another and with the
+arms of Marks 1994 itself.
 
-```{r benchmarks}
-res_naive <- naive(dat)
-res_stc   <- stc(dat)
-res_naive
-res_stc
+```{r count-benchmarks}
+res_naive <- naive(net, pool = "treatment", weights = "n")
+naive_table <- as.data.frame(res_naive)
+knitr::kable(naive_table[, c("contrast", "estimate", "lower", "upper")],
+             digits = 2, row.names = FALSE,
+             caption = "Naive rate ratios, arms pooled by their children")
+res_stc <- stc(net, population = "Marks 1994")
+stc_table <- as.data.frame(res_stc)
+stc_table <- stc_table[stc_table$adjustment == "adjusted", ]
+knitr::kable(stc_table[, c("contrast", "estimate", "lower", "upper")],
+             digits = 2, row.names = FALSE,
+             caption = "STC rate ratios, population of Marks 1994")
 ```
+
+Compare the first rows. Within Reed 1973 the rate at 250 ppm is a little above
+that at 1000 ppm; against the 1000 ppm arm of Fogels 1988 it is more than twice
+as high. So after adjustment for age and baseline decay, the same strength has
+about twice the rate in one study as in the other, far more than any two
+strengths differ within a trial. Both were American trials, but Reed 1973 began by 1970 in a city
+without fluoridated water and Fogels 1988 in 1981 in one with it, and neither
+the decade nor the water is among the covariates. This is the
+weakness of every unanchored comparison, and *Variation between studies* returns
+to it.
 
 ## Fitting the ML-UMR models
 
-For the Poisson family the canonical link is `log` and the likelihood uses
+For the count families mlumr uses the `log` link and the likelihood takes
 `log(exposure)` as the offset, so coefficients are on the log-rate scale. We fit
-both the shared-prognostic-factor model (**SPFA**) and the **relaxed** model
-(treatment-specific prognostic effects). An **autoscaled** coefficient prior
-puts covariate contributions on a common SD scale; its numerical width still
-requires substantive and prior-predictive checking. The relaxed model uses a
-tighter prior and a higher `adapt_delta`
-because its comparator-specific coefficients lean on one aggregate row.
+the shared-prognostic-factor model (**SPFA**) and the **relaxed** model with
+slopes by class, both negative binomial; *Overdispersion* below gives the
+reason and the comparison with the Poisson model. Every arm has an intercept of
+its own (`intercepts = "study"`, the default). An **autoscaled** coefficient
+prior puts covariate contributions on a common SD scale; its numerical width
+still requires substantive and prior-predictive checking.
 
-```{r fit}
-fit_spfa <- mlumr(dat, model = "spfa", link = "log",
+```{r count-fit}
+fit_spfa <- mlumr(net, model = "spfa", link = "log",
                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
-fit_relaxed <- mlumr(dat, model = "relaxed", link = "log",
-                     prior_beta = prior_normal(0, 0.5, autoscale = TRUE),
-                     chains = 4, iter = 2000, warmup = 1000,
-                     adapt_delta = 0.95, seed = 2026, refresh = 0)
-summary(fit_spfa)
+fit_relaxed <- mlumr(net, model = "relaxed", slope_class = classes, link = "log",
+                     prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                     chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
+estimates <- function(fit, pattern) {
+  x <- fit$summary
+  x <- x[grepl(pattern, x$variable), ]
+  knitr::kable(x[, c("variable", "mean", "sd", "2.5%", "97.5%", "Rhat", "n_eff")],
+               digits = 3, row.names = FALSE)
+}
+estimates(fit_spfa, "^(beta\\[|inv_sqrt_phi|phi)")
 ```
+
+The two slopes are log rate ratios per year of age and per tooth surface
+affected at baseline. `summary(fit_spfa)` prints the whole fit, with one
+intercept for each of the 68 arms.
 
 ### Priors
 
-These fits use $\mu_k\sim\mathrm{N}(0,10^2)$ for the intercepts and autoscaled
+These fits use $\mu_a\sim\mathrm{N}(0,10^2)$ for the intercepts and autoscaled
 $\beta\sim\mathrm{N}(0,1^2)$ for the coefficients. On the log scale this
 coefficient prior permits a wide range of rate ratios per covariate SD, but
 that observation does not calibrate it for this application. `prior_summary()`
 shows exactly what was passed to Stan; prior-predictive checks and sensitivity
 analyses determine whether the scales are suitable:
 
-```{r priors}
+```{r count-priors}
 prior_summary(fit_spfa)
 ```
 
-The data are substantially more informative than the priors, the posterior intercepts are
-much tighter than the $\mathrm{N}(0,10)$ prior:
+The data are substantially more informative than the priors; the posterior
+intercepts are much tighter than the $\mathrm{N}(0,10)$ prior:
 
-```{r prior-post, fig.height = 2.6}
-plot_prior_posterior(fit_spfa, pars = c("mu_index", "mu_comparator"))
+```{r count-prior-post, fig.height = 2.6}
+plot_prior_posterior(fit_spfa, pars = c("mu[1]", "mu[6]"))
 ```
 
 ### The log link and aggregation bias
@@ -251,7 +424,7 @@ plot_prior_posterior(fit_spfa, pars = c("mu_index", "mu_comparator"))
 The log link is **nonlinear**, so the aggregate rate is *not* the rate at the
 mean covariate. By Jensen's inequality
 $\mathbb{E}[\exp(\mu+x^\top\beta)]\neq\exp(\mu+\bar x^\top\beta)$, so "plugging in"
-the comparator covariate means would bias the aggregate-level likelihood. ML-UMR
+the covariate means of an arm would bias the aggregate-level likelihood. ML-UMR
 instead integrates $\exp(\mu+x^\top\beta)$ over the QMC points (the integral
 above), evaluated with a numerically stable log-sum-exp so that large linear
 predictors do not overflow. This is the count analogue of the logit
@@ -268,257 +441,540 @@ conditionally. Comparing
 regression gives every subject its own fitted mean, so the marginal variance
 exceeds the marginal mean whenever the covariates explain anything, even when
 the model is exactly right. Fit the same regression with
-`glm(family = poisson)` on the IPD and compare its sum of squared Pearson
-residuals against the residual degrees of freedom; a ratio well above 1 is the
-evidence that matters. Where it is large, say that the Poisson intervals
+`glm(family = poisson)` on the IPD of each arm and compare its sum of squared
+Pearson residuals against the residual degrees of freedom; a ratio well above 1
+is the evidence that matters. Where it is large, say that the Poisson intervals
 understate uncertainty. Do not call them a guaranteed lower bound: that follows
 for extra dispersion around a correct mean model, and a misspecified mean can
 move an interval either way. Prespecified
 prognostic covariates may explain part of the excess variation, but they are not
-a correction for it, and neither the naive contrast nor Poisson STC adjusts for
-residual overdispersion; both inherit the same assumption.
+a correction for it, and neither the naive contrast nor STC under the Poisson
+family adjusts for residual overdispersion; both inherit the same assumption.
 
-```{r dispersion-check}
-pois_glm <- glm(dmft ~ age + log_cfu + offset(log(exposure)),
-                family = poisson, data = caries_ipd)
-sum(residuals(pois_glm, type = "pearson")^2) / df.residual(pois_glm)
+```{r count-dispersion-check}
+sapply(arms, function(d) {
+  m <- glm(dmft ~ age + baseline + offset(log(years)), family = poisson, data = d)
+  sum(residuals(m, type = "pearson")^2) / df.residual(m)
+})
 ```
 
-The ratio is close to 1, so these counts show little excess dispersion.
-
-Where the ratio is well above 1, fit the **negative binomial** model,
-`family = "negbinomial"`. It is the same model with one more parameter: a count
-with mean $m$ has variance $m + m^2/\phi$, and the Poisson model is the limit
-$\phi\to\infty$. mlumr samples $1/\sqrt{\phi}$ (`inv_sqrt_phi`), the standard
+The ratios are far above 1 in every arm. An aggregate trial cannot be checked in
+this way, but its reported SD points the same way: in every arm the variance of
+the increment exceeds its mean, and the spread of age and baseline decay, at the
+slopes fitted above, explains a tenth of that excess in the median arm.
+So the **negative binomial** family, `family = "negbinomial"`, is the one to
+report here. mlumr samples $1/\sqrt{\phi}$ (`inv_sqrt_phi`), the standard
 deviation of a gamma multiplier on each child's rate, so the Poisson model is
-the value 0 and the prior (`prior_aux`, by default a half-normal(0, 1)) says
-how far from it the counts are expected to be. The data are those of the
-Poisson family plus one column: `set_agd()` also needs `outcome_n`, the number
-of children behind the comparator total, because the dispersion of a total
-depends on how many counts it sums.
+the value 0 and the prior (`prior_aux`, by default a half-normal(0, 1)) says how
+far from it the counts are expected to be. The Poisson fit is made for
+comparison:
 
-```{r negbinomial}
-ipd_nb <- set_ipd(caries_ipd, treatment = "treatment", outcome = "dmft",
-                  family = "negbinomial", exposure = "exposure",
-                  covariates = covariates)
-agd_nb <- set_agd(caries_agd, treatment = "treatment", family = "negbinomial",
-                  outcome_n = "n", outcome_r = "r", outcome_E = "E",
-                  cov_means = c("age_mean", "log_cfu_mean"),
-                  cov_sds   = c("age_sd", "log_cfu_sd"),
-                  cov_types = c("continuous", "continuous"))
-dat_nb <- add_integration(combine_data(ipd_nb, agd_nb), n_int = 64,
-                          age     = distr(qnorm, mean = age_mean, sd = age_sd),
-                          log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
-fit_nb <- mlumr(dat_nb, model = "spfa", link = "log",
-                prior_beta = prior_normal(0, 1, autoscale = TRUE),
-                chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
-fit_nb
+```{r count-poisson}
+net_pois <- integrate_net(count_data("poisson"))
+fit_pois <- mlumr(net_pois, model = "spfa", link = "log",
+                  prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                  chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
 ```
 
-The posterior of `inv_sqrt_phi` sits near zero, in line with the residual
-check: these counts are close to Poisson. The rate ratio is the Poisson one
-with a slightly wider interval, and leave-one-out cross-validation does not
-tell the two models apart.
-
-```{r negbinomial-effects}
-rr <- function(fit) marginal_effects(fit)[1, c("mean", "sd", "q2.5", "q97.5")]
+```{r count-poisson-effects}
+rr <- function(fit, population = "Fogels 1988", ...) {
+  as.data.frame(marginal_effects(fit, population = population, effect = "rr",
+                                 pool = "treatment", weights = "n", ...))
+}
+vs_standard <- function(x) x[grepl("F1000", x$contrast), ]
+columns <- c("contrast", "mean", "q2.5", "q97.5")
 knitr::kable(
-  cbind(Model = c("Poisson", "Negative binomial"),
-        rbind(rr(fit_spfa), rr(fit_nb))),
+  rbind(cbind(Model = "Poisson", vs_standard(rr(fit_pois))[, columns]),
+        cbind(Model = "Negative binomial", vs_standard(rr(fit_spfa))[, columns])),
   digits = 3, row.names = FALSE,
-  caption = "SPFA rate ratio (SDF vs NSF) under the two count models"
+  caption = "SPFA rate ratios against 1000 ppm under the two count models"
 )
-compare_models(Poisson = fit_spfa, `Negative binomial` = fit_nb,
+compare_models(Poisson = fit_pois, `Negative binomial` = fit_spfa,
                criterion = "loo")
 ```
 
-Two limits matter when the counts are overdispersed. The comparator contributes
-one total, which says almost nothing about $\phi$: the dispersion is learned
-from the index IPD and assumed to hold in the comparator study, so a comparator
-that is more dispersed than the index study has intervals that are too narrow.
-And the children behind an aggregate row are taken to have equal exposures,
-which holds here (one whole mouth each); with unequal exposures the total can
-be more dispersed than the model says.
+The point estimates are close and the Poisson intervals are the narrower ones;
+leave-one-out cross-validation prefers the negative binomial by a wide margin.
+The flagged Pareto k values are those of the aggregate arms. Each of them
+has an intercept that only its own row informs, so leaving the row out leaves
+that intercept to its prior; the preference rests on the children.
 
-`naive()` and `stc()` take the same data. They estimate $\phi$ from the index
-IPD (`naive()` with no covariates, `stc()` with its outcome model) and use it
-for the variance of the comparator's total. With no covariates, the variation
-that age and bacterial load explain counts as dispersion, so the $\phi$ of
-`naive()` is the smaller one. Both estimates are large here, so the standard
-errors are only a little above the Poisson ones.
+Two limits matter when the counts are overdispersed. An aggregate arm
+contributes one total, which says almost nothing about $\phi$: the dispersion is
+learned from the patients of Reed 1973 and Fogels 1988 and assumed to hold in
+every study, so a study that is more dispersed than those has intervals that are
+too narrow. And the children behind an aggregate row are taken to have equal
+exposures, which holds here by construction (every child of a trial is counted
+at the trial's follow-up); with unequal exposures the total can be more
+dispersed than the model says.
 
-```{r negbinomial-benchmarks}
-res_naive_nb <- naive(dat_nb)
-res_stc_nb <- stc(dat_nb)
-c(naive = res_naive_nb$phi, stc = res_stc_nb$phi)
-rbind(Poisson = c(naive = res_naive$se, stc = res_stc$se),
-      `Negative binomial` = c(naive = res_naive_nb$se, stc = res_stc_nb$se))
+`naive()` and `stc()` take the same data. They estimate $\phi$ from the
+patient-level arms (`naive()` with no covariates, `stc()` with its outcome
+models) and use it for the variance of every aggregate total. Under the Poisson
+family their standard errors are smaller:
+
+```{r count-negbinomial-benchmarks}
+naive_pois <- as.data.frame(naive(net_pois, pool = "treatment", weights = "n"))
+stc_pois <- as.data.frame(stc(net_pois, population = "Marks 1994"))
+stc_pois <- stc_pois[match(stc_table$contrast, stc_pois$contrast), ]
+rbind(
+  Poisson = c(naive = mean(naive_pois$se), stc = mean(stc_pois$se)),
+  `Negative binomial` = c(naive = mean(naive_table$se), stc = mean(stc_table$se)))
 ```
+
+(Averages over the contrasts, on the log scale.)
 
 ### Convergence
 
 `mlumr()` warns automatically about divergences, treedepth saturation, high
-$\hat R$, and low effective sample size. They are clean here:
+$\hat R$, and low effective sample size. The numbers behind those checks:
 
-```{r diagnostics}
-data.frame(
-  n_divergent  = fit_spfa$diagnostics$n_divergent,
-  max_treedepth = fit_spfa$diagnostics$n_max_treedepth,
-  max_Rhat     = round(max(fit_spfa$summary$Rhat, na.rm = TRUE), 3),
-  min_ESS      = round(min(fit_spfa$summary$n_eff, na.rm = TRUE))
-)
+```{r count-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_spfa)   # no warning when every check passes
+convergence <- function(fit) {
+  data.frame(n_divergent   = fit$diagnostics$n_divergent,
+             max_treedepth = fit$diagnostics$n_max_treedepth,
+             max_Rhat      = round(max(fit$summary$Rhat, na.rm = TRUE), 3),
+             min_ESS       = round(min(fit$summary$n_eff, na.rm = TRUE)))
+}
+rbind(SPFA = convergence(fit_spfa), Relaxed = convergence(fit_relaxed),
+      Poisson = convergence(fit_pois))
 ```
 
 ## Treatment effects
 
-For a Poisson outcome the population-standardized effect is the **rate ratio**
-(RR; null = 1), reported in both populations:
+For a count outcome the population-standardized effect is the **rate ratio**
+(RR; null = 1). The target is named in `population`: a study, every
+patient-level study (`".ipd"`), every aggregate one (`".agd"`), or every study
+(`".all"`). Most treatments have arms in several studies, so there are
+thousands of contrasts of arms; `pool = "treatment"` averages the arms of each
+treatment with stated weights, here the children of each arm, on the log scale.
 
-```{r effects}
-knitr::kable(marginal_effects(fit_spfa), caption = "SPFA standardized rate ratio (SDF vs NSF)")
+```{r count-effects}
+rr_spfa <- marginal_effects(fit_spfa, population = "Fogels 1988", effect = "rr",
+                            pool = "treatment", weights = "n")
+knitr::kable(as.data.frame(rr_spfa)[, columns], digits = 3, row.names = FALSE,
+             caption = "SPFA standardized rate ratios, population of Fogels 1988")
 ```
 
-A forest plot makes the value of adjustment visible. It uses a log axis (null
-at 1); the frequentist `naive`/`stc` estimates are on the log-rate scale, so we
-exponentiate them onto the rate-ratio scale. ML-UMR is shown in **both** target
-populations. The **index** population is normally the decision-relevant one for
-HTA, since cost-effectiveness models are built for the population a
-reimbursement decision is about, which is usually the index trial's
-[@ChandlerIshakTransport]. STC is standardized to the comparator population;
-the naive contrast is not standardized to either population.
+A forest plot of the contrasts with 1000 ppm, the usual strength, makes the
+value of adjustment visible. It uses a log axis (null at 1). ML-UMR is shown in
+two target populations, Fogels 1988 (patients) and Marks 1994 (aggregate). Which
+one is decision-relevant is a question about the application: cost-effectiveness
+models are built for the population a reimbursement decision is about, often
+close to that of the trial with patient data [@ChandlerIshakTransport]. The
+naive contrast is not standardized to either population.
 
-The SPFA rate ratio above is the same in the index and comparator populations,
-and the conditional rate ratios under *Conditional effects* below equal it too.
-At first glance that seems to contradict the point just made, that the index
-population is the one that matters for the decision. It does not: this is a
-special case. Under SPFA with a Poisson log link the rate ratio is **directly
+```{r count-forest, fig.height = 6.5}
+forest_rows <- function(x, label, est = "mean", lo = "q2.5", hi = "q97.5") {
+  x <- vs_standard(x)
+  data.frame(label = paste0(x$contrast, ": ", label), est = x[[est]],
+             lo = x[[lo]], hi = x[[hi]])
+}
+forest_df <- rbind(
+  forest_rows(naive_table, "naive", "estimate", "lower", "upper"),
+  forest_rows(rr(fit_spfa), "SPFA (Fogels 1988)"),
+  forest_rows(rr(fit_spfa, "Marks 1994"), "SPFA (Marks 1994)"),
+  forest_rows(rr(fit_relaxed), "relaxed (Fogels 1988)"),
+  forest_rows(rr(fit_relaxed, "Marks 1994"), "relaxed (Marks 1994)"))
+forest_df <- forest_df[order(match(sub(":.*", "", forest_df$label),
+                                   vs_standard(naive_table)$contrast)), ]
+mlumr_forest(forest_df, ref_line = 1, log_x = TRUE,
+             x = "Rate ratio (above 1: fewer new teeth affected with the stronger)",
+             title = "DMFT increment: contrasts with 1000 ppm",
+             subtitle = "Unadjusted vs population-adjusted, in two target populations")
+```
+
+The SPFA rate ratios are the same in both populations, and the conditional rate
+ratios under *Conditional effects* below equal them too. At first glance that
+seems to contradict the point just made, that the population relevant to the
+decision is the one that matters. It does not: this is a
+special case. Under SPFA with a log link the rate ratio is **directly
 transportable** in the sense of @ChandlerIshakTransport, meaning the treatment
 effect is the same in every population. The log link is nonlinear, but the
 marginal rate still factorizes as
-$\mathbb{E}[\exp(\mu_k+x^\top\beta)]=\exp(\mu_k)\,\mathbb{E}[\exp(x^\top\beta)]$,
+$\mathbb{E}[\exp(\mu_a+x^\top\beta)]=\exp(\mu_a)\,\mathbb{E}[\exp(x^\top\beta)]$,
 and under SPFA the shared second factor **cancels in the ratio**. What remains,
-$\exp(\mu_{\text{index}}-\mu_{\text{comparator}})$, is also the conditional
-rate ratio at every covariate profile, so the target population cannot move
-the SPFA rate ratio, just as it cannot move the SPFA mean difference in
-`vignette("continuous-outcomes")`. mlumr standardizes rates per unit exposure,
-so a difference in follow-up between the populations does not enter the ratio
-either (here each child contributes one unit of exposure).
+$\exp(\mu_a-\mu_b)$, is also the conditional rate ratio at every covariate
+profile, so the target population cannot move the SPFA rate ratio, just as it
+cannot move the SPFA mean difference in `vignette("continuous-outcomes")`. The
+geometric mean that pools the arms keeps the property. mlumr standardizes rates
+per unit exposure, here per child-year, so a difference in follow-up between
+the studies does not enter the ratio either.
 
-The target population still matters in this example in three ways. The
-absolute predictions under *Absolute predictions* below, the expected dmft for
-each treatment, depend on it. The relaxed model gives each treatment its own
-$\beta$, which puts the covariate distribution back into the contrast, so its
-two rows differ. And effect measures that are not collapsible, such as the odds
-ratio in `vignette("binary-outcomes")` and the hazard ratio in
+The adjustment still did something, which the naive rows show: each arm's
+intercept $\mu_a$ is its log rate *after* removing the part that its own
+children's age and baseline decay explain.
+
+The target population still matters in three ways. The
+absolute predictions under *Absolute predictions* below, the expected increment
+with each toothpaste, depend on it. The relaxed model gives each class its own
+$\beta$, which puts the covariate distribution back into the contrasts between
+classes, so its two rows differ. And effect measures that are not collapsible,
+such as the odds ratio in `vignette("binary-outcomes")` and the hazard ratio in
 `vignette("survival-outcomes")`, differ between populations even under SPFA,
 because they have no such factorization. So lead with the population relevant
-to the decision as usual; for this model and this measure the index and
-comparator answers simply coincide.
-
-```{r forest, fig.height = 3.6}
-rr_spfa <- marginal_effects(fit_spfa, population = "both")
-rr_rel  <- marginal_effects(fit_relaxed, population = "both")
-# One row per (model, population); `pop()` pulls the requested one.
-pop <- function(d, which) d[d$population == which, ]
-forest_df <- data.frame(
-  label = c("Naive (unstandardized)", "STC (comparator)",
-            "ML-UMR SPFA (index)", "ML-UMR SPFA (comparator)",
-            "ML-UMR relaxed (index)", "ML-UMR relaxed (comparator)"),
-  est = c(exp(res_naive$estimate), exp(res_stc$estimate),
-          pop(rr_spfa, "Index")$mean, pop(rr_spfa, "Comparator")$mean,
-          pop(rr_rel, "Index")$mean, pop(rr_rel, "Comparator")$mean),
-  lo  = c(exp(res_naive$ci_lower), exp(res_stc$ci_lower),
-          pop(rr_spfa, "Index")$q2.5, pop(rr_spfa, "Comparator")$q2.5,
-          pop(rr_rel, "Index")$q2.5, pop(rr_rel, "Comparator")$q2.5),
-  hi  = c(exp(res_naive$ci_upper), exp(res_stc$ci_upper),
-          pop(rr_spfa, "Index")$q97.5, pop(rr_spfa, "Comparator")$q97.5,
-          pop(rr_rel, "Index")$q97.5, pop(rr_rel, "Comparator")$q97.5)
-)
-mlumr_forest(forest_df, ref_line = 1, log_x = TRUE,
-             x = "Rate ratio (SDF vs NSF)",
-             title = "dmft count rate ratio",
-             subtitle = "Unadjusted vs population-adjusted, in both target populations")
-```
+to the decision as usual; for this model and this measure the answers simply
+coincide.
 
 Both models' standardized rate ratios in both populations, as a table:
 
-```{r effects-both}
-knitr::kable(rbind(cbind(Model = "SPFA", rr_spfa),
-                   cbind(Model = "Relaxed", rr_rel)),
-   caption = "Standardized rate ratio (SDF vs NSF), both models and both populations")
+```{r count-effects-both}
+both <- rbind(
+  cbind(Model = "SPFA", rr(fit_spfa, c("Fogels 1988", "Marks 1994"))),
+  cbind(Model = "Relaxed", rr(fit_relaxed, c("Fogels 1988", "Marks 1994"))))
+knitr::kable(vs_standard(both)[, c("Model", "population", columns)],
+             digits = 3, row.names = FALSE,
+             caption = "Rate ratios against 1000 ppm, both models and both populations")
 ```
 
-The standardized rate ratio in both populations, plotted straight from
-`marginal_effects()` with its `plot()` method (the null line sits at 1 for a
-ratio measure):
+The standardized rate ratios plotted straight from `marginal_effects()` with
+its `plot()` method (the null line sits at 1 for a ratio measure):
 
-```{r posterior-areas, fig.height = 2.6}
-plot(marginal_effects(fit_spfa))
+```{r count-posterior-areas, fig.height = 5}
+plot(rr_spfa)
 ```
+
+### What the randomized comparisons say
+
+These trials are randomized, so for once an unanchored analysis can be set
+beside the evidence it gave up. Several trials compared two strengths directly.
+Their rate ratios, each formed within a trial and pooled with inverse-variance
+weights from the reported SDs:
+
+```{r count-randomized}
+trial_arms <- rbind(
+  do.call(rbind, lapply(arms, function(d) {
+    data.frame(study = d$study[1], treatment = d$treatment[1],
+               mean = mean(d$dmft), se = sd(d$dmft) / sqrt(nrow(d)))
+  })),
+  with(caries_studies_agd,
+       data.frame(study, treatment, mean = dmft_mean, se = dmft_sd / sqrt(n))))
+pairs <- merge(trial_arms, trial_arms, by = "study")
+pairs <- pairs[match(pairs$treatment.x, bands) < match(pairs$treatment.y, bands), ]
+pairs$contrast <- paste(pairs$treatment.x, "vs", pairs$treatment.y)
+pairs$log_rr <- log(pairs$mean.x / pairs$mean.y)
+pairs$weight <- 1 / ((pairs$se.x / pairs$mean.x)^2 + (pairs$se.y / pairs$mean.y)^2)
+randomized <- do.call(rbind, lapply(split(pairs, pairs$contrast), function(d) {
+  est <- weighted.mean(d$log_rr, d$weight)
+  half <- qnorm(0.975) / sqrt(sum(d$weight))
+  data.frame(contrast = d$contrast[1], trials = nrow(d), estimate = exp(est),
+             lower = exp(est - half), upper = exp(est + half))
+}))
+beside <- merge(vs_standard(randomized),
+                vs_standard(as.data.frame(rr_spfa))[, columns], by = "contrast")
+names(beside) <- c("contrast", "trials", "randomized", "lower", "upper",
+                   "ML-UMR SPFA", "q2.5", "q97.5")
+knitr::kable(beside, digits = 2, row.names = FALSE,
+             caption = "Within-trial rate ratios beside the unanchored estimates")
+```
+
+Within trials, the bands above 1000 ppm each lower the rate by about a tenth
+relative to it, and 250 ppm raises it a little more than that. The unanchored
+estimates mostly point the same way, but their sizes can be wrong in ways their
+intervals do not admit. Adjustment moves the contrast of
+1000 with 1450 ppm from the naive value toward the randomized one and stops
+well short of it, with an interval that leaves the randomized estimate out. Among
+the stronger toothpastes the unanchored fit even reverses the order, ranking
+1450 ppm above 1700 and 2400 ppm, which no trial that compared them supports.
+
+Two covariates cannot repair this, and few others are reported by most of the
+trials. The arms of a strength were studied in particular decades, places
+and trials, and what those have in common is in the intercepts, where an
+unanchored comparison cannot tell it from the toothpaste. An analysis without
+control arms has no such table to be checked against, which is the reason to
+report how much the studies of one treatment differ.
+
+## Variation between studies
+
+With an intercept for every arm, the pooled contrasts above are averages over
+the arms at hand. Their intervals hold the sampling error of those arms and
+nothing about how much the next study would differ. Where several studies share
+a treatment, `intercepts = "hierarchical"` estimates that: the intercepts of a
+treatment's arms are drawn around a mean, with one between-study SD `tau` for
+all treatments. The 49 arms at 1000 ppm carry most of the information about it.
+`d_trt` is each treatment's mean difference from the first, 250 ppm. The prior
+on `tau` is a half-normal with scale 0.5 on the log rate; see
+`vignette("choosing-a-method")` for the three intercept structures.
+
+```{r count-hierarchical}
+fit_hier <- mlumr(net, model = "spfa", link = "log", intercepts = "hierarchical",
+                  prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                  prior_het = prior_normal(0, 0.5),
+                  chains = 4, iter = 4000, warmup = 1000, seed = 2026, refresh = 0)
+estimates(fit_hier, "^(beta\\[|tau|d_trt|inv_sqrt_phi)")
+```
+
+```{r count-hierarchical-effects}
+hier <- as.data.frame(marginal_effects(fit_hier, population = "Fogels 1988",
+                                       effect = "rr"))
+hier_columns <- rbind(
+  cbind(Intercepts = "study", vs_standard(rr(fit_spfa))[, columns]),
+  cbind(Intercepts = "hierarchical", vs_standard(hier)[, columns]))
+knitr::kable(hier_columns[order(hier_columns$contrast), ],
+             digits = 2, row.names = FALSE,
+             caption = "Rate ratios against 1000 ppm: pooled arms, and typical studies")
+convergence(fit_hier)
+```
+
+The posterior of `tau` is well away from zero: after adjustment, the log rates
+of arms on the same toothpaste still differ from study to study with an SD of
+about a third, which is a factor of about 1.4 in the rate. That is larger than
+any difference between strengths within the trials. The contrasts of
+typical studies are accordingly far less certain, most of all for the strengths
+with two studies, and each of their intervals now holds the randomized estimate
+shown above. An unanchored comparison of toothpastes can say little more than
+that. This fit also takes several times as long as the others.
 
 ## Absolute predictions
 
-Absolute predicted expected counts for each treatment in each population, as a
-table and as a plot (the two populations distinguished by color):
+`predict()` gives the rate of every arm standardized to the target, new affected
+teeth per child-year. An arm's rate changes from one target to another only
+through the covariates. The arms of the two patient-level studies and of Marks
+1994, in two targets:
 
-```{r predict}
-knitr::kable(predict(fit_spfa, population = "both", type = "response"),
-   caption = "Standardized expected dmft by treatment")
+```{r count-predict}
+rates <- as.data.frame(predict(fit_spfa, population = c("Fogels 1988", "Marks 1994"),
+                               type = "response"))
+shown <- rates[rates$study %in% c("Reed 1973", "Fogels 1988", "Marks 1994"), ]
+knitr::kable(shown[, c("population", "study", "treatment", "mean", "q2.5", "q97.5")],
+             digits = 3, row.names = FALSE,
+             caption = "Standardized DMFT increment per child-year")
 ```
 
-```{r predict-plot, fig.height = 3}
-plot(predict(fit_spfa, population = "both", type = "response"))
+All 68 arms in the population of Fogels 1988, by strength:
+
+```{r count-predict-plot, fig.height = 4}
+in_fogels <- rates[rates$population == "Fogels 1988", ]
+in_fogels$treatment <- factor(in_fogels$treatment, bands)
+ggplot(in_fogels, aes(treatment, mean)) +
+  geom_pointrange(aes(ymin = q2.5, ymax = q97.5),
+                  position = position_jitter(width = 0.25, height = 0, seed = 2026),
+                  alpha = 0.6, size = 0.3) +
+  scale_y_log10() +
+  labs(x = NULL, y = "Increment per child-year (log scale)",
+       title = "Standardized rate of every arm, population of Fogels 1988") +
+  theme_minimal()
 ```
+
+`plot(predict(fit_spfa, population = "Fogels 1988"))` draws the same rates arm by
+arm. The spread within a strength is what the covariates leave unexplained, and
+it dwarfs the differences between strengths. The lowest arm is a study of 32
+adolescents with ten new affected teeth among them.
+
+## Ranks
+
+`posterior_ranks()` ranks the treatments within each draw on the standardized
+rate in one target. Fewer new affected teeth are better (`lower_better = TRUE`);
+the arms of each treatment are pooled on the log rate scale (`effect = "rr"`)
+with the same weights as the pooled contrasts, so one treatment ranks above
+another in a draw exactly when their pooled contrast favors it. `posterior_rank_probs()`
+gives the probability of each rank. Here the ranks of the pooled arms stand
+beside those of the typical studies of the hierarchical fit:
+
+```{r count-ranks}
+ranks <- function(fit, ...) {
+  x <- as.data.frame(posterior_ranks(fit, lower_better = TRUE, effect = "rr",
+                                     population = "Fogels 1988", ...))
+  x[x$quantity == "rank", c("treatment", "mean", "q2.5", "q97.5")]
+}
+knitr::kable(merge(ranks(fit_spfa, weights = "n"), ranks(fit_hier),
+                   by = "treatment", sort = FALSE,
+                   suffixes = c(" (study)", " (hierarchical)")),
+             digits = 2,
+             caption = "Posterior ranks (1 = fewest new teeth affected) under two intercept structures")
+rank_probs <- posterior_rank_probs(fit_hier, lower_better = TRUE,
+                                   population = "Fogels 1988", effect = "rr")
+```
+
+```{r count-rankogram, fig.height = 4}
+plot(rank_probs)
+```
+
+Ranks summarize the contrasts; they do not replace them, and they inherit
+whatever uncertainty the fit left out. With study intercepts 1450 ppm ranks first
+in practically every draw, a certainty that the trials comparing it with stronger
+toothpastes contradict. The ranks of the hierarchical fit, plotted above, spread
+over most places. Report the ranks of a fit that admits the variation between
+studies.
 
 ## Conditional effects
 
 Conditional effects evaluate the contrast at specific covariate profiles rather
 than averaging over a population, useful for checking whether the rate ratio is
 plausibly constant across the prognostic range (the SPFA assumption) or varies
-with baseline bacterial load. Under SPFA every profile gives the same rate
-ratio, equal to the marginal one in both populations, for the reason given
-under *Treatment effects*:
+with age or baseline decay. Under SPFA every profile gives the same rate
+ratio, equal to the marginal one in every population, for the reason given
+under *Treatment effects*. Under the relaxed model the contrasts between
+classes change from profile to profile:
 
-```{r conditional}
-profiles <- data.frame(age = c(4, 5, 6), log_cfu = c(9, 11, 13))
-knitr::kable(conditional_effects(fit_spfa, newdata = profiles),
-   caption = "Conditional rate ratios at three covariate profiles")
+```{r count-conditional}
+profiles <- data.frame(age = c(7, 9, 12), baseline = c(0, 4, 10))
+ce <- function(fit) {
+  x <- as.data.frame(conditional_effects(fit, newdata = profiles,
+                                         pool = "treatment", weights = "n"))
+  x[x$contrast == "F1000 vs F1450", ]
+}
+knitr::kable(rbind(cbind(Model = "SPFA", ce(fit_spfa)),
+                   cbind(Model = "Relaxed", ce(fit_relaxed)))[
+                     , c("Model", "profile", columns)],
+             digits = 3, row.names = FALSE,
+             caption = "Conditional rate ratios, 1000 vs 1450 ppm, at three covariate profiles")
 ```
 
 ## Model comparison
 
 Compare SPFA against the relaxed model with leave-one-out cross-validation and
-DIC. A markedly better relaxed fit would *suggest* effect modification, but the
-comparator coefficients are weakly identified from a single AgD row, so treat it
-as suggestive and check `prior_sensitivity()` (see
-`vignette("fitting-and-diagnostics")`).
+DIC. A markedly better relaxed fit would *suggest* effect modification; check
+`prior_sensitivity()` too (see `vignette("fitting-and-diagnostics")`).
 
-```{r compare}
+```{r count-compare}
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "loo")
 compare_models(SPFA = fit_spfa, Relaxed = fit_relaxed, criterion = "dic")
 ```
 
+The children were simulated with the same slopes in every arm, so there is no
+effect modification to find among them: neither criterion prefers the relaxed
+model. The trend of its conditional rate ratios across the three profiles above
+cannot come from the simulated children; do not read it as effect modification.
+
+## Two treatments: one study of patients against one aggregate study
+
+Often the evidence is the smallest case: one study with patient data on one
+treatment, the **index**, and one published study of another, the
+**comparator**. `combine_data()` then returns data of two treatments, and the
+two target populations have names of their own, `"index"` and `"comparator"`.
+The example is `caries_ipd` and `caries_agd`: the dmft count (decayed, missing
+and filled primary teeth) of young children treated with **silver diamine
+fluoride** (`SDF`, patients) or **nano-silver fluoride** (`NSF`, aggregate).
+
+> **Simulated data.** `caries_ipd` / `caries_agd` are *simulated* (not real
+> patient records): they are generated with the `synthpop` package (sequential
+> CART) [@Nowok2016] from a silver-diamine-fluoride vs nano-silver-fluoride
+> dental caries trial [@Ammar2025] (CC BY 4.0), preserving its covariate
+> relationships (fidelity validated with the `syntheticdata` package), much as
+> `multinma` builds its own example data. Because dmft was a balanced *baseline*
+> characteristic in that trial, a plausible caries-arresting effect for SDF was
+> imposed so the worked example has a meaningful treatment contrast. The source
+> trial is randomized; reading its two arms as hypothetical single-arm trials is
+> again for illustration only.
+
+```{r count-pair-data}
+data("caries_ipd")     # index IPD (SDF)
+data("caries_agd")     # comparator AgD (NSF)
+knitr::kable(data.frame(
+  Arm = c("Index (SDF, IPD)", "Comparator (NSF, AgD)"),
+  Children = c(nrow(caries_ipd), caries_agd$n),
+  Mean_dmft = c(mean(caries_ipd$dmft), caries_agd$r / caries_agd$E),
+  Age = c(mean(caries_ipd$age), caries_agd$age_mean),
+  Log_CFU = c(mean(caries_ipd$log_cfu), caries_agd$log_cfu_mean)
+), digits = 2, caption = "dmft counts and prognostic factors, index vs comparator")
+
+pair <- combine_data(
+  set_ipd(caries_ipd, treatment = "treatment", outcome = "dmft",
+          family = "poisson", exposure = "exposure",
+          covariates = c("age", "log_cfu")),
+  set_agd(caries_agd, treatment = "treatment", family = "poisson",
+          outcome_r = "r", outcome_E = "E",
+          cov_means = c("age_mean", "log_cfu_mean"),
+          cov_sds   = c("age_sd", "log_cfu_sd"),
+          cov_types = c("continuous", "continuous")))
+pair <- add_integration(
+  pair,
+  age     = distr(qnorm, mean = age_mean, sd = age_sd),
+  log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
+```
+
+The Pearson ratio of these counts is close to 1, unlike that of the toothpaste
+trials, so the Poisson family serves:
+
+```{r count-pair-dispersion}
+pair_glm <- glm(dmft ~ age + log_cfu + offset(log(exposure)),
+                family = poisson, data = caries_ipd)
+sum(residuals(pair_glm, type = "pearson")^2) / df.residual(pair_glm)
+```
+
+For data of two treatments `naive()` and `stc()` return one estimate each, on
+the **log-rate** (link) scale, so we exponentiate them to the rate-ratio scale.
+STC is standardized to the comparator population. The relaxed model needs no
+slope classes; it uses a tighter prior and a higher `adapt_delta` because its
+comparator-specific coefficients lean on one aggregate row.
+
+```{r count-pair-fit}
+pair_naive <- naive(pair)
+pair_stc   <- stc(pair)
+pair_spfa <- mlumr(pair, model = "spfa", link = "log",
+                   prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                   chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+pair_relaxed <- mlumr(pair, model = "relaxed", link = "log",
+                      prior_beta = prior_normal(0, 0.5, autoscale = TRUE),
+                      chains = 4, iter = 2000, warmup = 1000,
+                      adapt_delta = 0.99, seed = 2026, refresh = 0)
+```
+
+```{r count-pair-forest, fig.height = 3.6}
+pair_rows <- function(fit, label) {
+  d <- as.data.frame(marginal_effects(fit, population = "both"))
+  data.frame(label = paste0("ML-UMR ", label, " (", tolower(d$population), ")"),
+             est = d$mean, lo = d$q2.5, hi = d$q97.5)
+}
+pair_table <- rbind(
+  data.frame(label = c("Naive (unstandardized)", "STC (comparator)"),
+             est = exp(c(pair_naive$estimate, pair_stc$estimate)),
+             lo  = exp(c(pair_naive$ci_lower, pair_stc$ci_lower)),
+             hi  = exp(c(pair_naive$ci_upper, pair_stc$ci_upper))),
+  pair_rows(pair_spfa, "SPFA"), pair_rows(pair_relaxed, "relaxed"))
+mlumr_forest(pair_table, ref_line = 1, log_x = TRUE,
+             x = "Rate ratio (SDF vs NSF)",
+             title = "dmft count rate ratio",
+             subtitle = "Unadjusted vs population-adjusted, in both target populations")
+```
+
+A rate ratio below 1 favors SDF (fewer affected teeth) here. The expected count
+of each treatment in each population:
+
+```{r count-pair-predict, fig.height = 3}
+knitr::kable(predict(pair_spfa, population = "both", type = "response"),
+             digits = 3, caption = "Standardized expected dmft by treatment")
+plot(predict(pair_spfa, population = "both", type = "response"))
+```
+
+Two things differ from the larger analysis. The relaxed model gives the
+comparator slopes of its own, which one aggregate row cannot identify; its
+interval in the index population, where those slopes must be extrapolated over
+the patients, says more about the prior than about effect modification. And one
+arm per treatment leaves nothing to say about the variation between studies: the
+contrast is that of the two arms, whatever other studies of the same treatments
+would have shown. The toothpaste trials show how much that can be.
+
 ## Interpretation
 
-* The **naive** rate ratio mixes the treatment contrast with between-study
-  differences, including baseline bacterial-load imbalance.
-* In this example **STC** and **ML-UMR SPFA** both standardize over the named
-  covariates and broadly agree. ML-UMR reports posterior uncertainty and effects
-  in *both* populations, which matters when the decision population is not the
-  comparator's.
-* The **relaxed** model frees the shared-effect assumption but pays for it in
-  precision here, because the comparator-specific coefficients lean on one
-  aggregate row.
-* A rate ratio below 1 favors SDF (fewer affected teeth) here. Use an anchored
-  network meta-analysis when the network is connected; reserve ML-UMR for the
+* The **naive** rate ratios mix the treatment contrasts with between-study
+  differences, including age and baseline decay.
+* **STC** and **ML-UMR SPFA** both standardize over the named covariates.
+  ML-UMR reports posterior uncertainty, one joint model of every arm, and
+  effects in *every* population. STC can place an aggregate arm only in its own.
+* The **relaxed** model frees the shared-effect assumption between classes of
+  strength and pays for it in precision. Every class has patients here, so its
+  slopes are identified; in the two-treatment example the comparator's are not.
+* The counts are **overdispersed**, so the negative binomial fit is the one to
+  report. The Poisson fit has nearly the same estimates and intervals that are
+  too narrow.
+* Covariate adjustment does not replace randomization. Set beside the
+  comparisons within trials, the adjusted contrasts with study intercepts are
+  too sure of themselves; the hierarchical fit, which counts the variation
+  between studies, is the more honest summary of unanchored evidence.
+* These trials are connected, so ML-NMR or a network meta-analysis with the
+  placebo arms is the analysis to do for a decision. Reserve ML-UMR for the
   unanchored case, accepting wider intervals as the price of discarding
   within-trial randomization.
 
-> **Data provenance.** `caries_ipd` / `caries_agd` are simulated (mlumr's own
-> work, GPL-3), generated with `synthpop` (sequential CART) [@Nowok2016] from a
-> silver-diamine-fluoride vs nano-silver-fluoride dental caries trial
-> [@Ammar2025] (CC BY 4.0) while preserving its covariate relationships, with a
-> plausible SDF treatment effect imposed for illustration; they are not real
-> patient data. See `data-raw/simulate_external_data.R`.
+> **Data provenance.** `caries_studies_agd` is extracted from the analyses and
+> the tables of study characteristics of @Walsh2019; `caries_studies_ipd` is
+> simulated from the same source with seed 2026. See
+> `data-raw/prepare_caries_studies.R`, which holds every extracted number, and
+> the help pages for the rules behind the derived ones. `caries_ipd` /
+> `caries_agd` are simulated (mlumr's own work, GPL-3) from the trial of
+> @Ammar2025; see `data-raw/simulate_external_data.R`.
 
 ## References

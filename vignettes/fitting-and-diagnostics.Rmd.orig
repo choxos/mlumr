@@ -14,7 +14,6 @@ knitr::opts_chunk$set(
   # broken chunk, so fail the build instead.
   error = FALSE,
   message = FALSE,
-  warning = FALSE,
   fig.width = 7,
   fig.height = 4.5,
   fig.align = "center",
@@ -38,7 +37,7 @@ options(mc.cores = parallel::detectCores())
 
 This vignette covers the mechanics of fitting an ML-UMR model with `mlumr()`:
 sampler control, backends, priors, inspecting a fit, and MCMC diagnostics. It is
-family-agnostic, we illustrate with the real plaque-psoriasis binary example
+family-agnostic, we illustrate with the plaque-psoriasis binary example
 from `vignette("binary-outcomes")`, but the workflow is identical for
 continuous, count, and survival outcomes. For *which* method to report, see
 `vignette("choosing-a-method")`.
@@ -53,44 +52,45 @@ defaults prints rstan's equivalents instead.
 
 ## A model to work with
 
-We reuse the plaque-psoriasis binary example, a compact ML-UMR fit that the rest
-of this vignette inspects, tunes, and diagnoses (the data preparation is covered
-in `vignette("binary-outcomes")`).
+We reuse the plaque-psoriasis binary example, an ML-UMR fit of six treatments
+in nine studies that the rest of this vignette inspects, tunes, and diagnoses
+(the data preparation is covered in `vignette("binary-outcomes")`).
 
-> **Hypothetical single-arm trials.** UNCOVER-2 and FIXTURE are randomized
-> trials. Dropping their common reference arms (placebo and etanercept) turns
-> them into hypothetical single-arm trials and leaves fully disconnected
-> evidence; we do this only to illustrate ML-UMR. In practice, randomized
-> trials should never be analyzed this way: ML-NMR (for example with
+> **Hypothetical single-arm trials.** All nine studies are randomized trials.
+> Their placebo arms are dropped here and each active arm is read as a
+> single-arm trial, with an intercept of its own, only to illustrate ML-UMR; the
+> randomization between the arms of a trial is not used. In practice, connected
+> randomized trials should never be analyzed this way: ML-NMR (for example with
 > `multinma`) or another appropriate method should be used for them. ML-UMR
 > should only be used for fully unanchored, single-arm comparisons.
 
 ```{r data}
-data("psoriasis_ipd")   # bundled with mlumr (from multinma, GPL-3)
-data("psoriasis_agd")
+data("psoriasis_studies_ipd")   # bundled with mlumr (from multinma, GPL-3)
+data("psoriasis_studies_agd")
 
 covs <- c("age", "bsa", "weight")
-ipd <- psoriasis_ipd
+ipd <- psoriasis_studies_ipd
 ipd$bsa <- ipd$bsa / 100          # body-surface area: % -> proportion
-ipd <- ipd[ipd$study == "UNCOVER-2" & ipd$treatment == "IXE_Q4W", ]
-ipd <- ipd[stats::complete.cases(ipd[, c("pasi75", covs)]), ]
+ipd <- ipd[stats::complete.cases(ipd[, covs]), ]
 
-agd <- psoriasis_agd
+agd <- psoriasis_studies_agd
 agd$bsa_mean <- agd$bsa_mean / 100; agd$bsa_sd <- agd$bsa_sd / 100
-agd <- agd[agd$study == "FIXTURE" & agd$treatment == "SEC_300", ]
 
-dat <- combine_data(
-  set_ipd(ipd, treatment = "treatment", outcome = "pasi75", covariates = covs),
-  set_agd(agd, treatment = "treatment", outcome_n = "pasi75_n", outcome_r = "pasi75_r",
-          cov_means = c("age_mean", "bsa_mean", "weight_mean"),
-          cov_sds   = c("age_sd", "bsa_sd", "weight_sd"),
-          cov_types = c("continuous", "continuous", "continuous")))
-dat <- add_integration(dat, n_int = 64,
+net <- combine_data(
+  ipd = unname(lapply(split(ipd, ipd$study), set_ipd, treatment = "treatment",
+                      outcome = "pasi75", covariates = covs, study = "study")),
+  agd = set_agd(agd, treatment = "treatment", study = "study",
+                outcome_n = "pasi75_n", outcome_r = "pasi75_r",
+                cov_means = c("age_mean", "bsa_mean", "weight_mean"),
+                cov_sds   = c("age_sd", "bsa_sd", "weight_sd"),
+                cov_types = c("continuous", "continuous", "continuous")))
+# The default number of points (256).
+net <- add_integration(net,
   age    = distr(qgamma,     mean = age_mean,    sd = age_sd),
   bsa    = distr(qlogitnorm, mean = bsa_mean,    sd = bsa_sd),
   weight = distr(qgamma,     mean = weight_mean, sd = weight_sd))
 
-fit <- mlumr(dat, model = "spfa",
+fit <- mlumr(net, model = "spfa",
              prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
              chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
 ```
@@ -124,7 +124,8 @@ fit_cmd <- mlumr(dat, model = "spfa", engine = "cmdstanr", seed = 2026, refresh 
 ```
 
 `cmdstanr` is often faster once compiled, especially with parallel chains and
-long runs. Posterior estimates agree up to Monte Carlo error.
+long runs. Posterior estimates agree up to Monte Carlo error. mlumr runs with
+`cmdstanr` 1.0.0.
 
 ## Priors
 
@@ -149,7 +150,7 @@ Overlaying the prior on the posterior shows how much the data have updated each
 parameter, the intercepts move sharply away from their $\mathrm{N}(0,10)$ prior:
 
 ```{r prior-post, fig.height = 2.6}
-plot_prior_posterior(fit, pars = c("mu_index", "mu_comparator"))
+plot_prior_posterior(fit, pars = c("mu[1]", "mu[11]"))
 ```
 
 ## Inspecting a fit
@@ -163,20 +164,38 @@ print(fit)
 summary(fit)
 ```
 
-Population-averaged effects, absolute predictions, and the raw posterior draws
-are available from `marginal_effects()` and `predict()` (the available measures
-and prediction types depend on the family, see the per-outcome vignettes):
+The fit keeps the names of the Stan program. `mu[a]` is the intercept of arm
+`a`, a treatment within a study, and `beta[s,c]` the slope of covariate `c` in
+slope group `s` (one group here, since the slopes are shared). `print()` labels
+them; `fit$layout` holds the tables that map the indices to arms, studies,
+treatments and slope groups. A fit of two treatments from one patient-level and
+one aggregate source names them `mu_index`, `mu_comparator` and `beta` instead.
 
-```{r effects}
-knitr::kable(marginal_effects(fit, effect = "lor"), caption = "Marginal log odds ratios")
+```{r layout}
+head(fit$layout$mu)
+fit$layout$groups
 ```
 
-Both return **both** target populations by default, the index and the
-comparator, which is what separates ML-UMR from the frequentist benchmarks:
+Population-averaged effects, absolute predictions, and the raw posterior draws
+are available from `marginal_effects()` and `predict()` (the available measures
+and prediction types depend on the family, see the per-outcome vignettes). Both
+need a target `population` when there are several studies, a study, `".ipd"`,
+`".agd"`, `".all"`, or `newdata`; a two-treatment fit gives both of its
+populations by default. `pool = "treatment"` averages the arms of each
+treatment with stated weights:
 
-```{r predict-both}
-knitr::kable(predict(fit, type = "response"),
-   caption = "Standardized response probabilities, both populations")
+```{r effects}
+effects_of <- function(fit) {
+  marginal_effects(fit, population = "FIXTURE", effect = "lor",
+                   pool = "treatment", weights = "n")
+}
+knitr::kable(effects_of(fit), digits = 3,
+             caption = "Pooled marginal log odds ratios, population of FIXTURE")
+```
+
+```{r predict-arms}
+knitr::kable(predict(fit, population = "FIXTURE", type = "response"),
+   digits = 3, caption = "Standardized response probabilities, population of FIXTURE")
 ```
 
 ## MCMC diagnostics
@@ -194,8 +213,8 @@ min(fit$summary$n_eff, na.rm = TRUE)
 Posterior intervals for the key effects come straight from `marginal_effects()`
 and its `plot()` method:
 
-```{r intervals, fig.height = 2.4}
-plot(marginal_effects(fit, effect = "lor"))
+```{r intervals, fig.height = 5}
+plot(effects_of(fit))
 ```
 
 For convergence diagnostics on the raw draws, `bayesplot` needs to know which
@@ -208,7 +227,7 @@ draws in `fit$chain_ids`, so reshape into the iteration by chain by parameter
 array `bayesplot` expects:
 
 ```{r trace, fig.height = 3}
-pars <- c("lor_index", "lor_comparator")
+pars <- c("mu[1]", "mu[21]", "beta[1,1]")
 chain <- fit$chain_ids
 # NULL means the backend could not label the draws, which is itself worth
 # knowing: without labels there is no chain comparison to draw.
@@ -239,6 +258,52 @@ diagnostic: chains that settled in different places show up as separated bands.
 `check_diagnostics()` answers the same question numerically through split-Rhat
 and effective sample size, and the two should agree.
 
+## The resolution of the integration points
+
+The fit integrates each aggregate row over its `n_int` integration points (256
+here, the default for a binary outcome). Whether more points would move what
+it reports is a separate question from convergence, and the fit carries one
+status line about it, which `mlumr()` prints after fitting and
+`check_diagnostics()` prints again with its other lines:
+
+```{r resolution-status, message = TRUE, warning = TRUE}
+check_diagnostics(fit)
+```
+
+The line says that the check has not been run, not that the points are too
+few. `check_resolution()` runs it: it rebuilds the data at twice the points,
+evaluates the fit's Stan program at every draw on both sets, reweights the
+draws by the change of the aggregate likelihood, and reports how far each
+watched estimand moves, in posterior SDs, against a tolerance of 0.05. By
+default it watches the effects and predictions of every study population. With
+21 arms and nine populations that is a long list, so the check here watches the
+pooled log odds ratios in the population of FIXTURE, given as the arguments of
+`marginal_effects()`, and no predictions:
+
+```{r resolution-check}
+res <- check_resolution(fit,
+                        effects = list(population = "FIXTURE", effect = "lor",
+                                       pool = "treatment", weights = "n"),
+                        predictions = NULL)
+res
+res$estimands[, c("estimand", "mean", "sd", "shift", "mcse", "integral",
+                  "posterior", "verdict")]
+```
+
+The shift has two parts: `integral`, the move of the estimand's own integral
+over the finer points, and `posterior`, the move of the posterior that the
+reweighting estimates. Read the verdict line. Within tolerance, the points
+resolve these estimands, and the fit in `res$fit` carries the result, so its
+status line is silent. Beyond tolerance, refit with more points,
+`check_resolution(fit, refit = TRUE)`, which refits at the finer number with
+the fit's own arguments and seed until the verdict is within tolerance or
+`max_n_int` is reached, and returns the last fit in `$fit`. Not assessed, read
+`res$estimands$reason`: a Monte Carlo error that does not place the shift
+calls for more draws, chains that have not converged for a longer run first,
+and weights that are not trusted for a refit with more points, since the
+posterior then moves too far to be reweighted.
+
+
 ## Prior sensitivity
 
 `prior_sensitivity()` refits across a grid of `prior_beta` scales, holding every
@@ -247,22 +312,246 @@ the prior alone. The fit used here is the SPFA model built above, where the
 coefficients are identified by the IPD and the sweep is expected to be flat:
 
 ```{r sensitivity}
-prior_sensitivity(fit, prior_beta_scales = c(1, 2.5, 5))
+prior_sensitivity(fit, prior_beta_scales = c(1, 5),
+                  estimand = list(population = "FIXTURE", effect = "lor",
+                                  pool = "treatment", weights = "n"))
 ```
 
 The case that motivates the check is the relaxed model, whose comparator
 coefficients are informed only through the aggregate likelihood and can
-therefore be prior-sensitive. For a relaxed binomial, normal, or count fit, run
+therefore be prior-sensitive. For a relaxed fit of any family, run
 `check_identification()` on the data first, since a sweep cannot repair a design
 that carries no information about a coefficient, then pass the relaxed fit to
-`prior_sensitivity()` and sweep the comparator prior alongside the index one
-with `prior_beta_comparator_scales`. See
-`vignette("subgroup-identification", "mlumr")`. Survival is the exception:
-`check_identification()` refuses it, because a reconstructed comparator curve is
-not a set of scalar subgroup summaries and a row count neither bounds nor
-certifies what it identifies. For a relaxed survival fit, inspect the coefficient
-posterior and use the prior sweep. The reported marginal posterior-to-prior
-variance change is descriptive and is not a fraction learned from the data.
+`prior_sensitivity()`. With two treatments, sweep the comparator prior alongside
+the index one with `prior_beta_comparator_scales`; a fit of several treatments
+has one prior for the slopes of every group, which `prior_beta_scales` sweeps.
+See `vignette("subgroup-identification", "mlumr")`. For survival data each
+reconstructed comparator curve counts as one arm, whatever its number of
+events: its covariate means locate it, and a slope that the arms' locations do
+not determine is reported as not established rather than as identified, since
+what a curve says beyond its location rests on the parametric baseline. With
+the one comparator curve of two-treatment data that is always the case for a
+relaxed survival fit, so inspect the coefficient posterior and use the prior
+sweep. The reported marginal posterior-to-prior variance change is descriptive
+and is not a fraction learned from the data.
+
+## Hierarchical intercepts
+
+The fit above gives each arm an intercept with no pooling. When treatments have
+arms in several studies, `intercepts = "hierarchical"` draws those of a
+treatment around a mean, with one between-study SD for all. It is controlled,
+inspected and diagnosed with the same functions; what changes is that there are
+more parameters and one more prior to check. In these data every treatment has
+arms in two to five studies.
+
+```{r fit-several-hier}
+fit_hier <- mlumr(net, model = "spfa", intercepts = "hierarchical",
+                  prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                  prior_het = prior_normal(0, 0.5),
+                  chains = 4, iter = 2000, warmup = 1000,
+                  seed = 2026, refresh = 0)
+```
+
+### Parameters and layout
+
+Each arm's intercept is now `mu_0 + d_trt + tau * z_mu`: `mu_0` is the mean
+intercept of the first treatment, `d_trt` each other treatment's difference
+from it, `tau` the between-study SD and `z_mu[a]` the standardized residual of
+arm `a`. The arms of one trial have residuals of their own, so the pooling is
+between the arms of a treatment, not within a trial.
+
+```{r fit-several-inspect}
+fit_hier
+```
+
+`plot_study_intercepts()` draws the study intercepts beside their treatment's
+mean and the predictive interval for the intercept of a new study. The interval
+holds two uncertainties: that of the treatment's mean, and the variation between
+studies, whose SD is `tau`:
+
+```{r fit-several-intercepts, fig.height = 5}
+plot_study_intercepts(fit_hier)
+```
+
+These are intercepts adjusted for the covariates, at the profile the fit is
+centered at. A study far from its treatment's mean is one whose outcomes the
+covariates do not explain, and a wide band says that the next study could differ
+as much, which speaks against constancy of the adjusted outcomes between
+studies. A study-level variable, given in `by`, shows whether the intercepts
+drift with it; it is a vector named by study, or a column of a data frame.
+The year a trial was published is the usual candidate. Here it is the
+number of patients in the study, which is known for all nine:
+
+```{r fit-several-intercepts-by, fig.height = 5}
+size <- c(table(ipd$study), tapply(agd$pasi75_n, agd$study, sum))
+plot_study_intercepts(fit_hier, by = size) +
+  labs(x = "Patients in the active arms of the study")
+```
+
+A trend with a study-level variable is a reason to look for what differs
+between the studies, not an estimate of its effect: there are few studies, and
+the variable is not in the model.
+
+### Priors
+
+`prior_summary()` lists every prior the program used: `prior_intercept` for
+`mu_0`, `prior_trt` for each `d_trt`, `prior_het` for `tau`, and `prior_beta`
+for the slopes of every group. `prior_het` has no default; it is the prior
+that separates the treatment differences from the variation between studies,
+so it is the one to check first.
+
+```{r fit-several-priors}
+prior_summary(fit_hier)
+```
+
+```{r fit-several-prior-post, fig.height = 2.6}
+plot_prior_posterior(fit_hier, pars = c("tau[1]", "d_trt[1]", "d_trt[4]"))
+```
+
+With two to five studies per treatment the data say something about `tau`, but
+not everything. Compare the posterior of `tau` with its prior in the plot: where the two
+are close, the prior carries most of what the fit says about the variation
+between studies, which is why the estimands should be refitted under other
+`prior_het` scales.
+
+### Diagnostics
+
+`check_diagnostics()` gives the verdict `mlumr()` printed after sampling; it
+warns about each problem it finds and is silent when every check passes.
+Hierarchical intercepts are sampled through the standardized residuals
+`z_mu`, which avoids the funnel between `tau` and the study effects that
+divergent transitions usually signal in such models; if divergences remain,
+raise `adapt_delta`.
+
+```{r fit-several-diagnostics, message = TRUE, warning = TRUE}
+check_diagnostics(fit_hier)
+```
+
+```{r fit-several-rhat}
+s <- fit_hier$summary
+s[grepl("^(mu_0|d_trt|tau|beta)\\[", s$variable),
+  c("variable", "mean", "sd", "Rhat", "n_eff")]
+```
+
+The resolution of the integration points is checked in the same way, here for
+the log odds ratios of the typical study in the population of FIXTURE.
+
+```{r fit-several-resolution}
+res_hier <- check_resolution(fit_hier,
+                             effects = list(population = "FIXTURE",
+                                            effect = "lor"),
+                             predictions = NULL)
+res_hier
+```
+
+The verdict reads as for the fit above, and the remedies are the same. Under
+hierarchical intercepts the reweighted draws include `tau` and the study
+effects, which the aggregate rows inform.
+
+### Sensitivity to the between-study prior
+
+`prior_sensitivity()` refits under a grid of `prior_het` scales, holding every
+other setting fixed. `estimand` names the effects summarized for each refit, in
+the terms of `marginal_effects()`: here the log odds ratios of the typical
+study in the population of FIXTURE. `prior_beta_scales = NULL` leaves the slope
+prior at the fit's own.
+
+```{r fit-several-sensitivity}
+prior_sensitivity(fit_hier, prior_beta_scales = NULL,
+                  prior_het_scales = c(0.25, 1),
+                  estimand = list(population = "FIXTURE", effect = "lor"))
+```
+
+Where the contrasts move with the scale, the prior on `tau` is doing work the
+data cannot do, and the results should be reported under each scale, or with
+the study-intercept fit as the primary analysis.
+
+### Leave-one-out by study
+
+`calculate_loo()` with `unit = "study"` holds out each study's patients and
+aggregate rows as one unit, with each study's intercept integrated over the
+between-study distribution. Every Pareto k then describes a whole study,
+whose removal can move the posterior far, so values above 0.7 can be expected;
+read the estimate as a rough check.
+
+The integral is taken for every arm at every draw, with the likelihood of all
+3323 patients evaluated at each of its points, so the time grows with the
+number of draws: about a second or more for each draw of these data. A sample
+of the draws is enough for a rough check. `thin = 10`, passed to the sampler,
+runs the same chains and stores one draw in ten. The warnings after it count the
+400 draws that are stored; the chains are those of `fit_hier`, which passed:
+
+```{r fit-several-loo}
+fit_hier_thin <- mlumr(net, model = "spfa", intercepts = "hierarchical",
+                       prior_beta = prior_normal(0, 2.5, autoscale = TRUE),
+                       prior_het = prior_normal(0, 0.5),
+                       chains = 4, iter = 2000, warmup = 1000, thin = 10,
+                       seed = 2026, refresh = 0)
+calculate_loo(fit_hier_thin, unit = "study")
+```
+
+The unit needs a treatment to have other studies to be predicted from, so it is
+for treatment or hierarchical intercepts with two or more studies of every
+treatment. A two-treatment fit takes it too, when both sources hold two or more
+`study` labels: its one intercept per treatment is then what the other studies
+of the treatment inform.
+
+### Moment matching and refits
+
+Where Pareto k values are high, `moment_match = TRUE` moves the draws toward
+each such unit's leave-one-out posterior and weights the moved draws again.
+Under hierarchical intercepts with `unit = "study"`, each study is matched on
+its term integrated over the between-study distribution. Every matched unit
+gets a status, the first that applies: `"sole informer"` when the unit alone
+informs some parameter, so that its held-out prediction rests on that
+parameter's prior, which moved draws never reach; `"high k"` when its k is
+still above the threshold after matching; and `"matched"` otherwise. None is
+called reliable. A k at or below the threshold after matching shows that the
+weights of the moved draws can be smoothed, not that those draws cover the
+posterior without the unit, so the estimate of a unit whose removal moves the
+posterior far can be off, usually too high, with a low k. Matching takes the
+units above `min(0.5, 1 - 1 / log10(S))` for `S` draws, a lower threshold
+than the one loo's printed table uses, so a unit can be matched, and keep the
+status `"high k"`, while that table calls every k good. The message counts
+the matched units by status, and the `moment_match` element lists them; when
+no unit is above the threshold the message says so and the result is returned
+as it is, without that element. For whole studies the integrals are computed
+again at every set of moved draws, which takes several times as long as the
+call above, so this one is shown and not run:
+
+```{r fit-several-loo-mm, eval = FALSE}
+loo_mm <- calculate_loo(fit_hier_thin, unit = "study", moment_match = TRUE)
+loo_mm
+loo_mm$moment_match[, c("unit", "label", "status", "k_before", "k")]
+```
+
+Where a matched unit could change a conclusion, refit without it:
+`moment_match = list(refit = "flagged")` refits every matched unit whose status
+is not `"matched"`, and unit numbers name others. The fit's own program is
+sampled on its stored data with that unit's likelihood terms taken out and
+nothing else changed (integration points, centering and priors included). The
+refit's chains must pass stricter checks than `check_diagnostics()` applies to
+a fit, a refit with a divergent transition is declined, and the unit's
+leave-one-out density is then estimated from the refit's draws. A unit that
+passes gets the status `"refitted"`; one that does not keeps its matched
+estimate, and the message gives the reason. Each refit costs about one fit of
+the model with `refit_chains` chains of `refit_iter` iterations, so none is run
+here.
+
+One kind of row needs the refit whatever its Pareto k. Under
+`agd_likelihood = "binomial2"` or `"binomial_moments"` the likelihood of a
+binary aggregate row can be zero at some parameter values, and those values are
+part of the posterior without the row but never of the posterior with it.
+Importance sampling cannot see them and overstates the row's score without any
+warning from the diagnostic, so `calculate_loo()` refuses such fits by default.
+With `moment_match = list(refit = "flagged")` it scores each unit that holds
+such a row from a refit without it, one refit per unit, and stops, naming the
+unit, if a refit gives no estimate; the patients keep their importance sampling
+estimates:
+
+```{r fit-exact-refit, eval = FALSE}
+calculate_loo(fit_two_parameter, moment_match = list(refit = "flagged"))
+```
 
 ## Troubleshooting
 
