@@ -31,11 +31,23 @@ samples a model. The whole suite runs in a separate CI job with
 
 * local macOS 27.2.1 (aarch64-apple-darwin23), R 4.6.2
 * GitHub Actions, `R CMD check --no-manual --as-cran`, R release: macOS,
-  Windows and Ubuntu. Status FILL_IN.
-* GitHub Actions, `R CMD check --no-manual --as-cran`, Ubuntu: R devel and
-  R oldrel-1. Status FILL_IN.
+  Windows and Ubuntu. Status OK on each.
+* GitHub Actions, `R CMD check --no-manual --as-cran`, Ubuntu: R oldrel-1,
+  Status OK, and R devel (2026-12-22 r91143), 1 NOTE, explained below.
 * GitHub Actions, Ubuntu, R release, full test suite with the Stan tests
-  enabled under CmdStan: FILL_IN passed, FILL_IN failed, FILL_IN skipped.
+  enabled under CmdStan: 45367 passed, 0 failed, 0 skipped.
+
+The note on R devel comes from the check of native routine registration added
+in r91138:
+
+    Please ensure forceSymbols = TRUE in dynlib 'mlumr'.
+
+The package registers its routines and turns dynamic lookup off. It cannot
+force symbols yet: its Stan models are Rcpp modules, and `Rcpp::Module()` looks
+up the entry point of a module by name, which fails once symbols are forced, so
+the package would not load. The Rcpp maintainers are changing this
+(<https://github.com/RcppCore/Rcpp/issues/1539>), and we will force symbols
+once a released Rcpp allows it.
 
 ## Reverse dependencies
 
