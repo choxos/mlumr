@@ -33,6 +33,14 @@ expect_frozen_fits <- function(group) {
   for (id in intersect(names(frozen), names(cases))) {
     case <- cases[[id]]
     was <- frozen[[id]]
+    # A default prior records the version of the package that set it, which is
+    # the running one and not the one the references were made with.
+    was$metadata$priors[] <- lapply(was$metadata$priors, function(prior) {
+      if (is.list(prior) && !is.null(prior$version)) {
+        prior$version <- as.character(utils::packageVersion("mlumr"))
+      }
+      prior
+    })
     now <- .two_treatment_capture_fit(data[[case$data]]$integrated, case$args)
     expect_identical(now$program, was$program, label = paste0(id, ": program"))
     expect_frozen(.qr_sign_convention(now$sampler_data),
